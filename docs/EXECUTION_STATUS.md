@@ -233,3 +233,6 @@
 ### 2026-11-25 — FIN-V2 G01-QA checkpoint (#262)
 - Isolated parent PR261 911e01df2e4d0c29edeb96cee68d91b8053a6263, main dab1a45; all four parent gates PASS. Decision 24abb758ff1cce8a66a9d7e1c230ca93ba2c79d1, test commit 65acbb13118fa7133125cb3d9b22cccb0b7aab24. Only existing Phase6 behavior test and append-only checkpoint files changed. Loads actual journal-engine.js and phase6-reporting.js in VM with synthetic ledger input; asserts draft exclusion, historical reversal and replacement, cutoff, gross debit/credit 490, signed balance and loss 50, and read-only input. Existing scenarios unchanged.
 - Execution: no local full repo execution; run node scripts/phase6-behavior-check.mjs in existing Quality CI and verify exact final SHA. No claim of PASS until observed. Fixture is a read-model test, not actual posting, real browser/DB or complete report-status UX. Codex-main review; financial #229 remains open and separate. No runtime/SQL/production/merge/release.
+
+### ۲۰۲۶-۱۱-۲۹ — ادامهٔ مستقیم C01 توسط Codex اصلی
+مالک خواست خود این محیط ادامه دهد؛ انتظار برای محیط بیرونی برداشته شد. فهرست تعریف‌های مؤثر توابع مالی در `docs/agent-workflow/C01_EFFECTIVE_FUNCTIONS_2026-11-29.md` ثبت شد. گام بعد تأیید catalog آزمایشی و پیاده‌سازی تراکنش منبع+سند موقت و تأیید مستقل است. این checkpoint صرفاً پیش‌نیاز بررسی است؛ رفع Issue229 یا تغییر دیتابیس واقعی ادعا نمی‌شود.
