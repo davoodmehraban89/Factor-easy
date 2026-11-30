@@ -771,3 +771,10 @@ Next action: run and inspect Quality on the latest PR212 head. If any browser te
 ### 2026-11-30 — Owner requests completed small GitHub phases
 - Owner explicitly authorizes integrating completed work on GitHub and asks that completed phases not remain open. Review open PR dependencies and exact verification before merging; unresolved issues remain truthful rather than being closed administratively.
 - First bounded integration: reviewed report fix PR264 into its declared QA base, preserving the existing financial candidate stack. This is not a main/production release; C01 server and client implementation continues separately. Record merge receipt and remaining dependencies after verification.
+
+### 2026-11-30 — C01 atomic trade Save implementation contract
+- Implementing one authoritative source+balanced-draft transaction with stable request identity, exact source/voucher revisions, server-derived lines and no final number. Separate approval finalizes the linked pair. New records use revision zero; existing drafts require positive exact revisions. Posted correction and draft deletion remain separate dependencies, not silently supported. Disposable-only migration and tests; no production history or hosted database changes.
+
+- Nov30 GitHub receipts: PR264 merged at59e662df0489ef0bd1ffd2363308db2a88f635a2 into declared QA base; PR263 merged at90f4cec803eda5505d4d44383f5da8f3e35f083c into declared recovery base. Both resulting trees match tested a9a7473; main not changed by those merges.
+- Small main-based G01 release PR265 at029fd7d7ce9e245a53b43f201133453b04293bbd isolates report-only runtime/test changes.53 local commands and independent review PASS; full browser and exact PR CI in progress.
+- Retire superseded unsafe alternative lifecycle proposals PR214/215/217/219/249, preserving their branches/history and unresolved requirements. Closing rejected proposals is not completion of lifecycle/history conversion: selected C01 continues on reviewed PR218/234 lineage. No historical conversion or automatic migration authorized by this housekeeping.
