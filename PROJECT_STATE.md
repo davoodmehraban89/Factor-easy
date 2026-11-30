@@ -767,3 +767,7 @@ Next action: run and inspect Quality on the latest PR212 head. If any browser te
 - Owner explicitly asks this environment to continue itself; root resumes implementation ownership from tested PR264 a9a74735f82536690efdd23bcd056b8ac0fd9fef. External handoff is no longer a reason to wait. No newer remote code observed after fetch.
 - First prerequisite: inventory effective source-draft/finalization definitions in the inherited migration chain before changing SQL. Scope is isolated candidate and disposable validation, no hosted migration/history conversion. Preserve PR264 and its successful Quality/Security/WP1 evidence.
 - Source inspection confirms existing autopost atomically links and posts an already-persisted source; it is not atomic source+draft Save. Do not replace this with a client-only status change or merely remove posting permission.
+
+### 2026-11-30 — Owner requests completed small GitHub phases
+- Owner explicitly authorizes integrating completed work on GitHub and asks that completed phases not remain open. Review open PR dependencies and exact verification before merging; unresolved issues remain truthful rather than being closed administratively.
+- First bounded integration: reviewed report fix PR264 into its declared QA base, preserving the existing financial candidate stack. This is not a main/production release; C01 server and client implementation continues separately. Record merge receipt and remaining dependencies after verification.
