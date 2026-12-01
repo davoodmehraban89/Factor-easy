@@ -309,3 +309,7 @@ Owner requests layer-by-layer click/functional testing of all controls and compa
 - Independent read-only review found no application/security defect and one CI gap: source-only invocation omitted the generated artifact. Added a dedicated generated-Pages invocation to the existing Quality job; no assertion or security gate weakened. Exact PR/main CI and publication evidence will be maintained in this fix PR. Financial work remains separate and incomplete.
 
 - Release gate found an unrelated baseline test-harness race in main201 and PR202: Docker PostgreSQL's temporary Unix-socket initialization server answered pg_isready, then stopped before fixture inserts (psql socket missing, job132399047199). Read the actual image entrypoint: temporary init uses listen_addresses='', while the final server listens on loopback. Correct readiness and test SQL connections to container-local TCP127.0.0.1; preserve network=none, all financial assertions and no host port. This is a test-only prerequisite repair, not a financial query/schema change.
+
+### 2026-11-30 — Small report release phase authorized
+- Owner requests completed small phases integrated on GitHub. PR264 and PR263 now merged in development stack; do not promote the whole financial candidate.
+- Isolate reviewed G01 opening-balance report fix plus regression coverage from a9a7473 onto main dab1a45. No financial write, SQL or schema change. Revalidate on this exact main-based branch before merge/release. C01 atomic draft Save and independent Finalize remains separate.
