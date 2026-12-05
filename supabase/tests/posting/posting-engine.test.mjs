@@ -21,7 +21,7 @@ const stableDetail = (detail = '') => String(detail).replace(/[0-9a-f]{8}-[0-9a-
 function record(id, title, ok, detail = '') {
   detail = ok ? stableDetail(detail) : detail;
   if (process.env.PROGRESS) console.error('> ' + id);
-  results.push({id, title, ok, detail});
+  results.push({id, title, ok, code: errorCode(detail)});
   if (!ok) failures++;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${errorCode(detail) ? ' — ' + errorCode(detail) : ''}`);
 }
@@ -395,7 +395,7 @@ const passed = results.filter(r => r.ok).length;
 console.log(`TOTAL ${results.length} | PASS ${passed} | FAIL ${results.length - passed}`);
 if (failures) {
   console.log('\nFAILED:');
-  results.filter(r => !r.ok).forEach(r => console.log(` - ${r.id} ${r.title} :: ${r.detail}`));
+  results.filter(r => !r.ok).forEach(r => console.log(` - ${r.id} ${r.code || 'no-code'}`));
 }
 
   process.exit(failures ? 1 : 0);
