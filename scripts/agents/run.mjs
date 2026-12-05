@@ -9,9 +9,9 @@ import {AGENTS} from './index.mjs';
 const REPO = process.cwd();
 const OUT = join(REPO, '.finora-evidence');
 for (const d of [OUT, join(OUT, 'adr')]) mkdirSync(d, {recursive: true});
-const CTX = {root: REPO, repo: REPO, artifacts: OUT, db: join(REPO, 'supabase'), tests: join(REPO, 'supabase/tests/posting'), packets: join(OUT, 'packets')};
-mkdirSync(CTX.packets, {recursive: true});
 const LEDGER = join(OUT, 'ledger.jsonl');
+const CTX = {root: REPO, repo: REPO, artifacts: OUT, db: join(REPO, 'supabase'), tests: join(REPO, 'supabase/tests/posting'), packets: join(OUT, 'packets'), ledger: LEDGER};
+mkdirSync(CTX.packets, {recursive: true});
 const sha = (x) => createHash('sha256').update(x).digest('hex');
 
 const PLAN = [

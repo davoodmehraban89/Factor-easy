@@ -6,8 +6,9 @@ const FA = (x) => String(x).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Numb
 
 export const report = {
   async run({artifacts, ledger, packets, root}) {
-    const entries = existsSync(ledger)
-      ? readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    const LEDGER_PATH = ledger || join(artifacts, 'ledger.jsonl');
+    const entries = existsSync(LEDGER_PATH)
+      ? readFileSync(LEDGER_PATH, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
       : [];
     const latest = {};
     for (const e of entries) latest[e.task] = e;
@@ -73,15 +74,24 @@ export const report = {
     writeFileSync(join(root, 'R0-R1-EXECUTION-REPORT-FA.md'), md);
     return {summary: `${verified} VERIFIED / ${failed} FAILED / ${blocked} BLOCKED · gates ${gates.pass}/${gates.total}`, artifact: 'R0-R1-EXECUTION-REPORT-FA.md'};
   },
-  async verify({root, artifacts}) {
+  async verify({root, artifacts, ledger}) {
     const fs = await import('node:fs');
     const p = join(root, 'R0-R1-EXECUTION-REPORT-FA.md');
     if (!fs.existsSync(p)) return [{name: 'گزارش موجود', ok: false, detail: 'missing'}];
     const md = fs.readFileSync(p, 'utf8');
+    // گیت حیاتی: عدد گزارش باید از دفتر واقعی آمده باشد؛ گزارش «۰ VERIFIED» با دفتر زنده یعنی دروغ.
+    const L = fs.existsSync(ledger || join(artifacts, 'ledger.jsonl'))
+      ? fs.readFileSync(ledger || join(artifacts, 'ledger.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      : [];
+    const latest = {}; for (const e of L) latest[e.task] = e;
+    const realVerified = Object.values(latest).filter((e) => e.status === 'VERIFIED').length;
+    const fa = (x) => String(x).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+    const reportedOk = md.includes(`${fa(realVerified)} VERIFIED`);
     const gates = JSON.parse(fs.readFileSync(join(artifacts, 'posting-engine-gates.json'), 'utf8'));
     return [
       {name: 'گزارش ساخته شد', ok: md.length > 1500, detail: `${md.length} char`},
-      {name: 'هر ۳۹ gate در گزارش آمده', ok: gates.gates.every((g) => md.includes(g.id)), detail: `${gates.gates.length} gates`},
+      {name: 'همهٔ gateهای اندازه‌گیری‌شده در گزارش آمده', ok: gates.gates.length > 0 && gates.gates.every((g) => md.includes(g.id)), detail: `${gates.gates.length} gates`},
+      {name: 'عدد VERIFIED گزارش با دفتر شواهد مطابق است', ok: reportedOk, detail: `${realVerified} در دفتر`},
       {name: 'محدودیت‌های باقی‌مانده صریح آمده', ok: /چه چیزی هنوز انجام نشده/.test(md), detail: 'honest section'},
       {name: 'ادعای نصب Production نشده', ok: /نصب نشده/.test(md), detail: 'not deployed'},
       {name: 'ارجاع به دفتر شواهد', ok: /ledger\/ledger\.jsonl/.test(md), detail: 'ledger reference'},
