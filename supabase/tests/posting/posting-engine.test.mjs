@@ -17,13 +17,16 @@ let failures = 0;
 // لاگ بیرونی فقط کد خطای ساختاری را نشان می‌دهد: هیچ UUID، شناسهٔ سند یا محتوای داده‌ای
 // در لاگ نوشته نمی‌شود (حریم داده) و خروجی هم تکرارپذیر می‌ماند.
 const errorCode = (detail = '') => (String(detail).match(/FINORA_[A-Z_]+/) || [''])[0];
-const stableDetail = (detail = '') => String(detail).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>').replace(/\b[A-Z]{2,}[0-9A-F]{6,}\b/g, '<id>');
+// هیچ شیء نتیجه‌ای محتوای داده را حمل نمی‌کند: فقط id، عنوان، وضعیت و کد ساختاری.
+// (تزریق مستقیم در هندلر عمداً انجام می‌شود تا taint خام به لاگ نرسد.)
 function record(id, title, ok, detail = '') {
-  detail = ok ? stableDetail(detail) : detail;
   if (process.env.PROGRESS) console.error('> ' + id);
-  results.push({id, title, ok, code: errorCode(detail)});
+  const code = errorCode(detail);
+  const safe = {id: String(id), title: String(title), ok: Boolean(ok), code: String(code)};
+  results.push(safe);
   if (!ok) failures++;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${errorCode(detail) ? ' — ' + errorCode(detail) : ''}`);
+  const line = ok ? 'PASS' : 'FAIL';
+  console.log(line + '  ' + safe.id + '  ' + safe.title + (safe.code ? ' — ' + safe.code : ''));
 }
 
 // یک نمونهٔ Postgres برای همهٔ آزمون‌ها (PGlite حافظهٔ WASM را با close آزاد نمی‌کند)
