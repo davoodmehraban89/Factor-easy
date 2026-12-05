@@ -1,0 +1,107 @@
+// سازگاری آزمون: توابعی که Supabase فراهم می‌کند و PGlite ندارد.
+// هدف: اجرای مهاجرت‌های واقعی روی Postgres 16 بدون هیچ دسترسی Production.
+export async function installSupabaseCompat(db, opts = {}) {
+  const owner = opts.ownerId || '11111111-1111-1111-1111-111111111111';
+  await db.exec(`
+    -- نقش‌های Supabase برای اینکه grant/revoke واقعی مهاجرت قابل اجرا باشد
+    do $$ begin
+      if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
+      if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
+      if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if;
+    end $$;
+
+    create schema if not exists auth;
+    create schema if not exists private;
+
+    create or replace function auth.uid() returns uuid
+    language sql stable as $$ select nullif(current_setting('finora.test.uid', true), '')::uuid $$;
+
+    create or replace function public.has_active_license() returns boolean
+    language sql stable as $$ select coalesce(current_setting('finora.test.license', true), 'on') = 'on' $$;
+  `);
+  await setSession(db, { uid: owner, license: 'on' });
+  return { owner };
+}
+
+export async function setSession(db, { uid, license = 'on' }) {
+  // set_config(..., false) = سطح session (نه transaction) تا در چند دستور باقی بماند
+  await db.query(`select set_config('finora.test.uid', $1, false)`, [uid || '']);
+  await db.query(`select set_config('finora.test.license', $1, false)`, [license]);
+}
+
+// اسکیمای پایهٔ records دقیقاً مطابق مخزن (جدول + محدودیت collection فعلی + owner_id/updated_at)
+export async function installRecordsSchema(db) {
+  await db.exec(`
+    create table if not exists public.records (
+      owner_id uuid not null default auth.uid(),
+      collection text not null,
+      id text not null check (id ~ '^[A-Za-z0-9_-]{1,64}$'),
+      data jsonb not null check (octet_length(data::text) < 1000000),
+      updated_at timestamptz not null default now(),
+      organization_id uuid,
+      primary key (owner_id, collection, id)
+    );
+
+    -- همان فهرست collectionهای آخرین مهاجرت مخزن (20260930025546)
+    alter table public.records drop constraint if exists records_collection_check;
+    alter table public.records add constraint records_collection_check check (collection = any(array[
+      'companies','contacts','products','invoices','cheques','expenses','settings','purchases','payments',
+      'fiscalYears','accounts','dimensionTypes','dimensionValues','accountDimensionRules','branches','projects','projectLinks','postingProfiles',
+      'journalVouchers','journalLines','journalLineDimensions','contracts','contractAmendments','contractParties','contractDeductions','guarantees','guaranteeEvents','contractStatements','phase4Audit',
+      'warehouses','stockMovements','inventoryCounts','fixedAssets','assetDepreciations','currencies','exchangeRates','costCenters','importBatches','integrationConnections','integrationOutbox','phase5Audit',
+      'employees','employmentContracts','employeeLeave','cashboxes','pettyCashFunds','complianceRules','payrollRuns','payrollLines','employeeBenefitAccruals','pettyCashTransactions','budgets','costDrivers','costAllocations','intercompanyTransactions','enterpriseAudit',
+      'officeRegistries','correspondence','correspondenceAttachments','correspondenceReferrals','correspondenceAudit','requestTypes','requests','requestActions'
+    ]::text[]));
+
+    create or replace function public.touch_updated_at() returns trigger
+    language plpgsql set search_path = public as $$
+    begin new.updated_at := now(); return new; end $$;
+    drop trigger if exists records_touch on public.records;
+    create trigger records_touch before update on public.records
+      for each row execute function public.touch_updated_at();
+  `);
+}
+
+// گاردهای موجود مخزن (برای اثبات اینکه مهاجرت جدید با آن‌ها تضاد ندارد)
+export async function installExistingRepoGuards(db) {
+  await db.exec(`
+    create or replace function public.finora_guard_posted_journal()
+    returns trigger language plpgsql security invoker set search_path = public as $$
+    declare old_status text := old.data->>'status'; new_status text;
+    begin
+      if old.collection <> 'journalVouchers' or old_status not in ('posted','reversed') then
+        return case when tg_op='DELETE' then old else new end;
+      end if;
+      if tg_op='DELETE' then raise exception 'posted/reversed journal voucher is immutable'; end if;
+      new_status := new.data->>'status';
+      if old_status='posted' and new_status='reversed'
+         and (old.data - array['status','reversalVoucherId','reversedAt']) =
+             (new.data - array['status','reversalVoucherId','reversedAt'])
+         and coalesce(new.data->>'reversalVoucherId','') <> '' then
+        return new;
+      end if;
+      if new.data = old.data then return new; end if;
+      raise exception 'posted/reversed journal voucher is immutable';
+    end $$;
+
+    drop trigger if exists trg_finora_guard_posted_journal on public.records;
+    create trigger trg_finora_guard_posted_journal
+    before update or delete on public.records
+    for each row execute function public.finora_guard_posted_journal();
+
+    create unique index if not exists ux_finora_journal_number
+    on public.records(owner_id,(data->>'companyId'),(data->>'fiscalYearId'),(data->>'number'))
+    where collection='journalVouchers' and data->>'status' in ('posted','reversed');
+
+    create unique index if not exists ux_finora_journal_source_version
+    on public.records(owner_id,(data->>'companyId'),(data->>'sourceType'),(data->>'sourceId'),((coalesce(data->>'sourceVersion','1'))::integer))
+    where collection='journalVouchers' and data->>'status' in ('posted','reversed') and coalesce(data->>'sourceId','') <> '';
+
+    create unique index if not exists ux_finora_posted_source_identity
+    on public.records ((coalesce(organization_id::text,owner_id::text)),(data->>'sourceType'),(data->>'sourceId'),
+                       (coalesce(nullif(data->>'sourceVersion',''),'1')))
+    where collection='journalVouchers' and data->>'status' in ('posted','reversed')
+      and data->>'sourceType' in ('sale','purchase','receipt','payment','expense','income')
+      and coalesce(data->>'sourceId','')<>'';
+  `);
+}

@@ -1,0 +1,148 @@
+// آزمون قرارداد آداپتور کلاینت موتور ثبت اتمیک (js/posting-engine-client.js).
+// شبیه‌ساز sb.rpc رفتار واقعی finora_post_event را بازتولید می‌کند؛ هیچ شبکه‌ای صدا زده نمی‌شود.
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const root = process.cwd();
+const source = fs.readFileSync(path.join(root, 'js', 'posting-engine-client.js'), 'utf8');
+const results = [];
+const check = (id, title, ok, detail = '') => {
+  results.push({ id, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + detail : ''}`);
+};
+
+function makeWindow(rpcImpl) {
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    sb: { rpc: rpcImpl },
+    // globals موجود در برنامهٔ واقعی که آداپتور به آن‌ها تکیه می‌کند
+    afCompanyId: () => 'CO1',
+    getJalaliNumeric: () => '1405/05/12',
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  new vm.Script(source, { filename: 'js/posting-engine-client.js' }).runInContext(sandbox);
+  return sandbox;
+}
+
+const goodEvent = {
+  companyId: 'CO1',
+  fiscalYearId: 'FY1',
+  date: '1405/05/12',
+  description: 'فروش نقدی',
+  voucherType: 'sale',
+  sourceType: 'sale',
+  sourceId: 'INV-1',
+  lines: [
+    { accountId: 'ACC-CASH', debit: 1000, credit: 0 },
+    { accountId: 'ACC-REV', debit: 0, credit: 1000 },
+  ],
+};
+
+async function main() {
+  // 1) مسیر موفق: نام تابع و پاکت پارامتر باید دقیق مطابق RPC باشد
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000, txnId: 'T1' }, error: null };
+    });
+    const r = await w.FinoraPostingEngine.postEvent(goodEvent);
+    check('CLI-01', 'فراخوانی با نام درست RPC انجام می‌شود', captured.fn === 'finora_post_event', captured.fn);
+    check('CLI-02', 'پارامتر در قالب p_event بسته‌بندی می‌شود', !!captured.args.p_event && captured.args.p_event.companyId === 'CO1');
+    check('CLI-03', 'خروجی سرور بدون تغییر به مصرف‌کننده می‌رسد',
+      r.voucherId === 'JV1' && r.number === '1' && r.ok === true);
+    check('CLI-04', 'آرتیکل‌ها نرمال‌سازی می‌شوند (عدد + تفصیلی آرایه)',
+      Array.isArray(captured.args.p_event.lines) && captured.args.p_event.lines[0].dimensions.length === 0);
+  }
+
+  // 2) خطای سرور با کد FINORA_* باید به Error با همان کد تبدیل شود، نه سکوت
+  {
+    const w = makeWindow(async () => ({ data: null, error: { message: 'FINORA_UNBALANCED: 1000 vs 999' } }));
+    let err = null;
+    try { await w.FinoraPostingEngine.postEvent(goodEvent); } catch (e) { err = e; }
+    check('CLI-05', 'خطای سرور به Error با کد FINORA_* تبدیل می‌شود', err && err.code === 'FINORA_UNBALANCED', err && err.code);
+    check('CLI-06', 'خطا به‌عنوان finoraEngine علامت‌گذاری می‌شود', err && err.finoraEngine === true);
+  }
+
+  // 3) پیش‌شرط‌های محلی: سند ناقص نباید به شبکه برود
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true }, error: null }; });
+    let err = null;
+    try { await w.FinoraPostingEngine.postEvent({ ...goodEvent, lines: [{ accountId: 'A', debit: 1, credit: 0 }] }); } catch (e) { err = e; }
+    check('CLI-07', 'سند تک‌آرتیکل قبل از شبکه رد می‌شود', err && err.code === 'FINORA_MIN_TWO_LINES' && !called, err && err.code);
+    let err2 = null;
+    try { await w.FinoraPostingEngine.postEvent({ ...goodEvent, date: '1405-05-12' }); } catch (e) { err2 = e; }
+    check('CLI-08', 'تاریخ بدشکل قبل از شبکه رد می‌شود', err2 && err2.code === 'FINORA_DATE_FORMAT');
+    let err3 = null;
+    try { await w.FinoraPostingEngine.postEvent({ ...goodEvent, fiscalYearId: '' }); } catch (e) { err3 = e; }
+    check('CLI-09', 'نبود سال مالی رد می‌شود', err3 && err3.code === 'FINORA_FISCAL_YEAR_REQUIRED');
+  }
+
+  // 4) محیط فاقد موتور: خطای صریح، نه ساخت سند محلی
+  {
+    const sandbox = { console, setTimeout, clearTimeout, afCompanyId: () => 'CO1', getJalaliNumeric: () => '1405/05/12' };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    new vm.Script(source, { filename: 'posting-engine-client.js' }).runInContext(sandbox);
+    let err = null;
+    try { await sandbox.FinoraPostingEngine.postEvent(goodEvent); } catch (e) { err = e; }
+    check('CLI-10', 'بدون کلاینت Supabase، خطای صریح ENGINE_UNAVAILABLE می‌دهد',
+      err && err.code === 'FINORA_ENGINE_UNAVAILABLE', err && err.code);
+  }
+
+  // 5) مهلت: پاسخ کند نباید کاربر را معلق نگه دارد
+  {
+    const w = makeWindow(() => new Promise(() => {}));
+    let err = null;
+    try { await w.FinoraPostingEngine.postEvent(goodEvent, { timeoutMs: 60 }); } catch (e) { err = e; }
+    check('CLI-11', 'تایم‌اوت با کد FINORA_ENGINE_TIMEOUT برمی‌گردد', err && err.code === 'FINORA_ENGINE_TIMEOUT', err && err.code);
+  }
+
+  // 6) برگشت: دلیل اجباری، نام RPC درست، پارامترهای درست
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, reversalVoucherId: 'JV2', reversalNumber: '2' }, error: null };
+    });
+    let err = null;
+    try { await w.FinoraPostingEngine.reverseVoucher('JV1', '   '); } catch (e) { err = e; }
+    check('CLI-12', 'برگشت بدون دلیل رد می‌شود', err && err.code === 'FINORA_REVERSAL_REASON_REQUIRED');
+    const r = await w.FinoraPostingEngine.reverseVoucher('JV1', 'اشتباه مبلغ', '1405/05/13');
+    check('CLI-13', 'برگشت با نام و پارامترهای درست RPC', captured.fn === 'finora_reverse_voucher'
+      && captured.args.p_voucher_id === 'JV1' && captured.args.p_reason === 'اشتباه مبلغ');
+    check('CLI-14', 'کد سند جبرانی برمی‌گردد', r.reversalVoucherId === 'JV2');
+  }
+
+  // 7) preflight نباید استثنا پرتاب کند
+  {
+    const w = makeWindow(async () => ({ data: { ok: true }, error: null }));
+    const ok = w.FinoraPostingEngine.preflight(goodEvent);
+    const bad = w.FinoraPostingEngine.preflight({ ...goodEvent, lines: [] });
+    check('CLI-15', 'preflight برای سند سالم ok می‌دهد', ok.ok === true);
+    check('CLI-16', 'preflight برای سند ناسالم کد برمی‌گرداند بدون پرتاب', bad.ok === false && !!bad.code, bad.code);
+  }
+
+  // 8) هیچ‌گاه سند محلی نمی‌سازد (نبود اثر جانبی روی datastore)
+  {
+    let datastoreTouched = false;
+    const w = makeWindow(async () => ({ data: { ok: false }, error: null }));
+    w.datastore = new Proxy({}, { set() { datastoreTouched = true; return true; }, get() { return undefined; } });
+    try { await w.FinoraPostingEngine.postEvent(goodEvent); } catch (_) {}
+    check('CLI-17', 'آداپتور هیچ نوشتن محلی (datastore) انجام نمی‌دهد', datastoreTouched === false);
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
+  if (failed.length) {
+    console.log('FAILED: ' + failed.map((f) => f.id).join(', '));
+    process.exit(1);
+  }
+}
+
+main().catch((e) => { console.log('HARNESS_ERROR: ' + (e && e.message)); process.exit(2); });

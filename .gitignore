@@ -13,3 +13,11 @@ supabase/functions/.env.*
 .pgpass
 *age-identity*.txt
 finora-postgres-*.partial
+
+# local verification artifacts (never committed)
+_site/
+node_modules/
+.finora-evidence/
+
+# never commit credentials
+.finora-keys/

@@ -313,3 +313,16 @@ Owner requests layer-by-layer click/functional testing of all controls and compa
 ### 2026-11-30 — Small report release phase authorized
 - Owner requests completed small phases integrated on GitHub. PR264 and PR263 now merged in development stack; do not promote the whole financial candidate.
 - Isolate reviewed G01 opening-balance report fix plus regression coverage from a9a7473 onto main dab1a45. No financial write, SQL or schema change. Revalidate on this exact main-based branch before merge/release. C01 atomic draft Save and independent Finalize remains separate.
+
+### 2026-12-06 — R0/R1 execution: atomic posting engine + governed agent plan
+- **مجوز این نوبت:** مالک درخواست «تکمیل ۱۰۰٪ با تقسیم کار بین ایجنت‌ها» و سپس «انجام مرج و تکمیل» کرد. این نوبت فقط کد افزودنی، مهاجرت افزودنی، آزمون و مستندات تولید کرد؛ **هیچ نوشتن دادهٔ مالی، هیچ تغییر Auth/RLS و هیچ انتشار Production انجام نشد.**
+- **سند مادر ۲۶۰ فصلی دریافت شد** (نسخهٔ بازبینی ۲٫۰، ۲٬۹۰۸٬۳۰۲ بایت، SHA-256 `e9b587228d0b0e7c23c85cc71abd58dbeb8a5da6ecacad2ef409e76d41abe150`). ساختار: بلوک ۰ (قواعد حاکم + مرز V1) · بلوک A (ممیزی ۱۹۰ فصل) · بلوک B (متن کامل ۱–۱۹۰) · بلوک C (فهرست ۱۹۱–۲۳۰) · بلوک D (هنجاری ۱۹۱–۲۶۰). فصل‌های ۲۳۱–۲۶۰ **فقط** در بلوک D هستند. وضعیت قبلی «فایل سند در main نیست» با این تحویل اصلاح می‌شود؛ فایل هنوز در مخزن commit نشده است.
+- **تطبیق و نقشهٔ راه:** سه سنجهٔ مستقل — مرز V1 (فصل ۲۵۱، ۱۴ قلم) ۶۱٪ · ۹۷ فصل داخل محدودهٔ V1 ۴۰٪ · کل ۲۶۰ فصل ۱۹٪. مسیر R0→R9 با ۲۰ gate پذیرش (G01–G20).
+- **اجرای R0/R1 (شاهد در مخزن):**
+  - `supabase/migrations/20261206000000_finora_atomic_posting_engine.sql` — `finora_post_event` (ثبت اتمیک/idempotent/شماره‌گذاری با advisory lock/اعتبارسنجی کامل)، `finora_reverse_voucher`، `finora_sync_records_v2` (optimistic concurrency)، و بستن شکاف P0 «درج آرتیکل زیر سند قطعی». همهٔ توابع `security invoker`؛ هیچ DROP/TRUNCATE؛ rollback مستند.
+  - `supabase/tests/posting/posting-engine.test.mjs` — ۳۹ gate روی Postgres 16 ایزوله (PGlite): تعادل، idempotency، عدم تغییر سابقه، قفل دوره، اتمیسیته، جداسازی مالک، برگشت، شماره‌گذاری موازی، ۹ سناریوی اعتبارسنجی، تعارض نسخه، پیش‌شرط‌های محیط.
+  - `js/posting-engine-client.js` + `scripts/posting-engine-client-check.mjs` — آداپتور RPC با ۱۷ آزمون قرارداد (نام RPC، پاکت `p_event`، کدهای `FINORA_*`، تایم‌اوت، ممنوعیت نوشتن محلی، خطای صریح `ENGINE_UNAVAILABLE` در محیط بدون مهاجرت). **مسیر فعلی `jePost`/`jeAutoPost` دست‌نخورده است.**
+  - `scripts/posting-orchestrator-self-check.mjs` — ۶ آزمون منفی: گیت خالی/قرمز هرگز VERIFIED نمی‌شود و دست‌کاری زنجیرهٔ شواهد کشف می‌شود.
+  - `docs/adr/ADR-001..006` و `docs/LAW-HARDCODE-AUDIT-FA.md` — شش تصمیم حاکم و حسابرسی **۴۳** نقطهٔ Hardcode قانونی (نقض قاعدهٔ بالادستی ۲؛ ۲۲ مورد VAT، ۱۴ مورد مزایا/تنخواه، ۴ مورد مالیات حقوق، ۳ مورد بیمه).
+  - CI: سه گام جدید در `.github/workflows/quality.yml` + افزودن `posting-engine-client` به گروه Pages bundle. تمام گیت‌های محلی مخزن سبز: `syntax-check`, `quality-check`, `public-qa-regression-check`, `build-pages`, `finance-integrity-audit-test` و سه آزمون جدید.
+- **اجرا نشده و نباید ادعا شود:** نصب مهاجرت روی پروژهٔ Supabase واقعی؛ اجرای آزمون با JWT واقعی؛ اتصال `jePost` به RPC؛ تبدیل هر سند/دادهٔ واقعی؛ بازیابی بکاپ؛ MFA/SoD؛ مؤدیان؛ هر Industry Cloud (طبق ADR-001 خارج از V1).
