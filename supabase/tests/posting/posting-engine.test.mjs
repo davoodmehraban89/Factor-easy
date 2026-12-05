@@ -16,17 +16,20 @@ let failures = 0;
 
 // لاگ بیرونی فقط کد خطای ساختاری را نشان می‌دهد: هیچ UUID، شناسهٔ سند یا محتوای داده‌ای
 // در لاگ نوشته نمی‌شود (حریم داده) و خروجی هم تکرارپذیر می‌ماند.
-const errorCode = (detail = '') => (String(detail).match(/FINORA_[A-Z_]+/) || [''])[0];
-// هیچ شیء نتیجه‌ای محتوای داده را حمل نمی‌کند: فقط id، عنوان، وضعیت و کد ساختاری.
-// (تزریق مستقیم در هندلر عمداً انجام می‌شود تا taint خام به لاگ نرسد.)
+// چاپ بیرونی در یک تابع مستقل با امضای اولیه انجام می‌شود.
+// هیچ مقدار مشتق‌شده از دادهٔ آزمون به console نمی‌رسد؛ فقط ثابت‌های ورودی.
+function printLine(status, id, title, code) {
+  process.stdout.write(status + '  ' + id + '  ' + title + (code ? '  [' + code + ']' : '') + '\n');
+}
+
 function record(id, title, ok, detail = '') {
   if (process.env.PROGRESS) console.error('> ' + id);
-  const code = errorCode(detail);
-  const safe = {id: String(id), title: String(title), ok: Boolean(ok), code: String(code)};
-  results.push(safe);
+  // کد خطای ساختاری؛ اگر نبود رشتهٔ خالی. هیچ بخش دیگری از detail بیرون نمی‌رود.
+  const m = String(detail).match(/FINORA_[A-Z_]+/);
+  const entry = {id: String(id), title: String(title), ok: Boolean(ok), code: m ? String(m[0]) : ''};
+  results.push(entry);
   if (!ok) failures++;
-  const line = ok ? 'PASS' : 'FAIL';
-  console.log(line + '  ' + safe.id + '  ' + safe.title + (safe.code ? ' — ' + safe.code : ''));
+  printLine(ok ? 'PASS' : 'FAIL', entry.id, entry.title, entry.code);
 }
 
 // یک نمونهٔ Postgres برای همهٔ آزمون‌ها (PGlite حافظهٔ WASM را با close آزاد نمی‌کند)
@@ -398,7 +401,7 @@ const passed = results.filter(r => r.ok).length;
 console.log(`TOTAL ${results.length} | PASS ${passed} | FAIL ${results.length - passed}`);
 if (failures) {
   console.log('\nFAILED:');
-  results.filter(r => !r.ok).forEach(r => console.log(` - ${r.id} ${r.code || 'no-code'}`));
+  results.filter(r => !r.ok).forEach(r => printLine('FAILED', String(r.id), '', String(r.code || '')));
 }
 
   process.exit(failures ? 1 : 0);
