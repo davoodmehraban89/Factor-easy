@@ -224,6 +224,24 @@ async function expectRaw(db, sql) {
   record('G07-d', 'برگشت بدون دلیل رد می‌شود', noReason.ok, noReason.detail);
 }
 
+// ============================ G07-e برگشتِ برگشت ============================
+{
+  const db = await freshDb();
+  const a = await call(db, 'finora_post_event', goodEvent({sourceId: 'RR-1'}));
+  const r1 = (await db.query(`select public.finora_reverse_voucher($1,'1405/05/13','برگشت') res`, [a.voucherId])).rows[0].res;
+  // برگشتِ سند جبرانی، اثر اصلی را بازمی‌گرداند: اثر خالص باید برابر سند اصلی باشد
+  const r2 = (await db.query(`select public.finora_reverse_voucher($1,'1405/05/14','لغو برگشت') res`, [r1.reversalVoucherId])).rows[0].res;
+  const net = await db.query(`select
+      (select coalesce(sum((l.data->>'debit')::numeric - (l.data->>'credit')::numeric),0) from public.records l
+        where l.collection='journalLines' and l.data->>'accountId'='ACC-CASH'
+          and l.data->>'voucherId' in ($1,$2,$3))::text cash_net,
+      (select count(*)::int from public.records v where v.collection='journalVouchers') vouchers`,
+    [a.voucherId, r1.reversalVoucherId, r2.reversalVoucherId]);
+  record('G07-e', 'برگشتِ برگشت اثر اصلی را بازمی‌گرداند و کاملاً ردیابی‌پذیر است',
+    Number(net.rows[0].cash_net) === 1000000 && net.rows[0].vouchers === 3,
+    `cash_net=${net.rows[0].cash_net}, vouchers=${net.rows[0].vouchers}`);
+}
+
 // ============================ G08 شماره‌گذاری ============================
 {
   const db = await freshDb();
