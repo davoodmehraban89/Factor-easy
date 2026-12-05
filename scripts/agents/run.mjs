@@ -17,11 +17,13 @@ const sha = (x) => createHash('sha256').update(x).digest('hex');
 const PLAN = [
   {id: 'GOV-01', agent: 'governor', title: 'تثبیت مبنا', deps: [], maxAttempts: 1},
   {id: 'SQL-01', agent: 'migrationSafety', title: 'ایمنی مهاجرت', deps: ['GOV-01'], maxAttempts: 2},
-  {id: 'SQL-02', agent: 'postingEngineTests', title: '۴۰ gate موتور ثبت', deps: ['SQL-01'], maxAttempts: 2},
+  {id: 'SQL-02', agent: 'postingEngineTests', title: '۴۰ gate موتور ثبت', deps: ['SQL-01'], maxAttempts: 2, alwaysRerun: true},
   {id: 'LAW-01', agent: 'lawHardcodeAudit', title: 'حسابرسی Hardcode قانون', deps: ['GOV-01'], maxAttempts: 2},
   {id: 'DOC-01', agent: 'adrSet', title: 'ADR-001..006', deps: ['GOV-01'], maxAttempts: 2},
   {id: 'PKT-01', agent: 'packets', title: 'بسته‌های تحویل', deps: ['SQL-02', 'LAW-01', 'DOC-01'], maxAttempts: 2},
-  {id: 'REP-01', agent: 'report', title: 'گزارش با شاهد', deps: ['PKT-01'], maxAttempts: 1},
+  {id: 'REP-01', agent: 'report', title: 'گزارش با شاهد', deps: ['PKT-01'], maxAttempts: 1, alwaysRerun: true},
+  // دروازهٔ آخر: هیچ خروجی‌ای بدون صحت‌سنجی مستقل پذیرفته نیست.
+  {id: 'AUD-01', agent: 'audit', title: 'صحت‌سنجی مستقل (بدون اعتماد به شاهد)', deps: ['REP-01', 'SQL-02', 'PKT-01'], maxAttempts: 1, alwaysRerun: true},
 ];
 
 function ledgerEntries() {
@@ -59,7 +61,8 @@ async function runTask(task, force) {
   if (!force) for (const e of ledgerEntries()) done[e.task] = e;
   const status = {};
   for (const task of PLAN) {
-    if (!force && done[task.id] && done[task.id].status === 'VERIFIED') {
+    // شاهد قدیمی، شاهد درخت فعلی نیست: کارهای صحت‌سنجی هرگز از کش رد نمی‌شوند.
+    if (!force && !task.alwaysRerun && done[task.id] && done[task.id].status === 'VERIFIED') {
       status[task.id] = 'VERIFIED';
       console.log(`= ${task.id}  VERIFIED (از اجرای قبلی)`);
       continue;
@@ -79,6 +82,7 @@ async function runTask(task, force) {
       (bad.length ? ' → ' + bad.map((b) => `${b.name}: ${b.detail}`).join(' | ') : ''));
   }
   const ok = Object.values(status).filter((s) => s === 'VERIFIED').length;
-  console.log(`\n— ${ok}/${PLAN.length} VERIFIED · شواهد: ${OUT}`);
-  process.exit(ok === PLAN.length ? 0 : 1);
+  const auditOk = status['AUD-01'] === 'VERIFIED';
+  console.log(`\n— ${ok}/${PLAN.length} VERIFIED · صحت‌سنجی مستقل: ${auditOk ? 'تأیید' : 'رد'} · شواهد: ${OUT}`);
+  process.exit(ok === PLAN.length && auditOk ? 0 : 1);
 })();

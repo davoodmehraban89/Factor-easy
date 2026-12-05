@@ -37,6 +37,8 @@ jobs:
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)
         run: node scripts/posting-orchestrator-self-check.mjs
+      - name: Independent auditor self-check (must catch faked claims)
+        run: node scripts/agents/audit-self-check.mjs
       - name: Application invariants
         run: node scripts/quality-check.mjs
       - name: Independent accounting integrity fixture

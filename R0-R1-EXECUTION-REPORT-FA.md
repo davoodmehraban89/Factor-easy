@@ -13,8 +13,9 @@
 | DOC-01 | adrSet | **VERIFIED** | 1 | artifacts/adr/ADR-001.md |
 | PKT-01 | packets | **VERIFIED** | 1 | packets/MANIFEST.json |
 | REP-01 | report | **VERIFIED** | 1 | R0-R1-EXECUTION-REPORT-FA.md |
+| AUD-01 | audit | **VERIFIED** | 1 | independent-audit.json |
 
-جمع: ۷ VERIFIED · ۰ FAILED · ۰ BLOCKED
+جمع: ۸ VERIFIED · ۰ FAILED · ۰ BLOCKED
 
 ## ۲) موتور ثبت اتمیک (قلب R1)
 
@@ -65,7 +66,7 @@
 
 ## ۳) مبنای سنجش (بدون فرض)
 
-- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `work/finora-r0-r1-atomic-posting-20261206` · HEAD `af1843a`
+- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `work/finora-r0-r1-atomic-posting-20261206` · HEAD `49e2f07`
 - مایگریشن‌ها: ۸۲ (آخرین: `20261206000000_finora_atomic_posting_engine.sql`)
 - ادعای «موتور ثبت سرور وجود ندارد»: **PRESENT** (اندازه‌گیری‌شده، نه نقل‌شده)
 - فایل‌های دارای نرخ قانونی Hardcode: ۱

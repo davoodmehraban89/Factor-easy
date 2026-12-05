@@ -16,3 +16,5 @@ export const AGENTS = {
   packets,
   report,
 };
+import { audit } from './audit.mjs';
+AGENTS.audit = audit;
