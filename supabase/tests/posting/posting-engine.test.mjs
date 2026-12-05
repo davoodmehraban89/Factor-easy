@@ -14,7 +14,10 @@ const results = [];
 
 let failures = 0;
 
+// شناسه‌های تولیدشده (UUID وتری) در متن گزارش نمی‌آیند تا خروجی تکرارپذیر بماند.
+const stableDetail = (detail = '') => String(detail).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>').replace(/\b[A-Z]{2,}[0-9A-F]{6,}\b/g, '<id>');
 function record(id, title, ok, detail = '') {
+  detail = ok ? stableDetail(detail) : detail;
   if (process.env.PROGRESS) console.error('> ' + id);
   results.push({id, title, ok, detail});
   if (!ok) failures++;

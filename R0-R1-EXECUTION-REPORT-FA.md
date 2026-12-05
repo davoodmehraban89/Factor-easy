@@ -28,9 +28,9 @@
 | G02-b | ✅ | PASS  G02-b  نسخهٔ جدید منبع، سند جدید می‌سازد (version-aware) — v2=2 |
 | G03-a | ✅ | PASS  G03-a  ویرایش سند posted توسط گارد موجود مسدود می‌شود — posted/reversed journal voucher is immutable |
 | G03-b | ✅ | PASS  G03-b  حذف سند posted مسدود می‌شود — posted/reversed journal voucher is immutable |
-| G03-c | ✅ | PASS  G03-c  افزودن آرتیکل به سند posted مسدود می‌شود (شکاف P0 قبلی) — FINORA_POSTED_CHILDREN_IMMUTABLE: JV72C |
-| G03-d | ✅ | PASS  G03-d  افزودن تفصیلی به سند posted مسدود می‌شود — FINORA_POSTED_CHILDREN_IMMUTABLE: JV72C03D5D338E418788 |
-| G04-a | ✅ | PASS  G04-a  سال مالی قفل‌شده سند نمی‌پذیرد — FINORA_PERIOD_LOCKED: 33333333-3333-3333-3333-333333333333 |
+| G03-c | ✅ | PASS  G03-c  افزودن آرتیکل به سند posted مسدود می‌شود (شکاف P0 قبلی) — FINORA_POSTED_CHILDREN_IMMUTABLE: <id> |
+| G03-d | ✅ | PASS  G03-d  افزودن تفصیلی به سند posted مسدود می‌شود — FINORA_POSTED_CHILDREN_IMMUTABLE: <id> |
+| G04-a | ✅ | PASS  G04-a  سال مالی قفل‌شده سند نمی‌پذیرد — FINORA_PERIOD_LOCKED: <uuid> |
 | G04-b | ✅ | PASS  G04-b  تاریخ خارج از بازهٔ سال مالی رد می‌شود — FINORA_DATE_OUT_OF_PERIOD: 1406/01/05 |
 | G05-a | ✅ | PASS  G05-a  خطای وسط ثبت، هیچ سند/آرتیکل/ممیزی نیمه‌کاره باقی نمی‌گذارد — vouchers 1→1, lines 2→2 |
 | G05-b | ✅ | PASS  G05-b  شمارهٔ تکراری صریحاً رد می‌شود — FINORA_DUPLICATE_NUMBER: 77 |
@@ -61,11 +61,11 @@
 | G11-d | ✅ | PASS  G11-d  شرکت ناموجود رد می‌شود — FINORA_COMPANY_NOT_FOUND: CO-X |
 | G12-a | ✅ | PASS  G12-a  هر ثبت، یک رکورد ممیزی append-only تولید می‌کند — audit=1 |
 | G12-b | ✅ | PASS  G12-b  محدودیت collection موجود شکسته نشده (بدون نیاز به ALTER) — schema untouched |
-| G12-c | ✅ | PASS  G12-c  هر سند، txnId و امضای موتور ثبت را حمل می‌کند — 7a2a32cf-51db-4e54-b644-3dcf33203573 |
+| G12-c | ✅ | PASS  G12-c  هر سند، txnId و امضای موتور ثبت را حمل می‌کند — <uuid> |
 
 ## ۳) مبنای سنجش (بدون فرض)
 
-- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `work/finora-r0-r1-atomic-posting-20261206` · HEAD `fb06c14`
+- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `work/finora-r0-r1-atomic-posting-20261206` · HEAD `af1843a`
 - مایگریشن‌ها: ۸۲ (آخرین: `20261206000000_finora_atomic_posting_engine.sql`)
 - ادعای «موتور ثبت سرور وجود ندارد»: **PRESENT** (اندازه‌گیری‌شده، نه نقل‌شده)
 - فایل‌های دارای نرخ قانونی Hardcode: ۱
