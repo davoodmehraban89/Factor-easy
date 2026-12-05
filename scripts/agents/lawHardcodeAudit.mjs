@@ -4,6 +4,9 @@ import {execSync} from 'node:child_process';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 
+// فرار دادن سلول جدول Markdown: ابتدا backslash سپس pipe، وگرنه \| دوباره شکسته می‌شود.
+const escapeCell = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+
 function grep(repo, pattern) {
   try {
     return execSync(`grep -rnoE ${JSON.stringify(pattern)} js/ 2>/dev/null | head -40`,
@@ -43,7 +46,7 @@ export const lawHardcodeAudit = {
       '',
       '| قاعده | کلید قانون نسخه‌دار | فصل‌های مرتبط | تعداد یافته | نمونه |',
       '|---|---|---|---|---|',
-      ...findings.map((f) => `| ${f.label} | \`${f.ruleKey}\` | ${f.chapters} | ${f.hitCount} | ${f.samples[0] ? '`' + f.samples[0].replace(/\|/g, '\\|').slice(0, 90) + '`' : '—'} |`),
+      ...findings.map((f) => `| ${f.label} | \`${f.ruleKey}\` | ${f.chapters} | ${f.hitCount} | ${f.samples[0] ? '`' + escapeCell(f.samples[0]).slice(0, 90) + '`' : '—'} |`),
       '',
       `**جمع یافته‌ها: ${total}** — هر ردیف باید به یک رکورد قانون نسخه‌دار منتقل شود و کد فقط آن را بخواند.`,
       '',

@@ -2,6 +2,9 @@
 import {readFileSync, writeFileSync, existsSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
 
+// فرار دادن سلول جدول Markdown: ابتدا backslash سپس pipe.
+const escapeCell = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+
 const FA = (x) => String(x).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
 export const report = {
@@ -43,7 +46,7 @@ export const report = {
       '',
       '| gate | نتیجه | جزئیات |',
       '|---|---|---|',
-      ...gates.gates.map((g) => `| ${g.id} | ${g.ok ? '✅' : '❌'} | ${(g.text || '').replace(/\|/g, '\\|').slice(0, 110)} |`),
+      ...gates.gates.map((g) => `| ${g.id} | ${g.ok ? '✅' : '❌'} | ${escapeCell(g.text).slice(0, 110)} |`),
       '',
       '## ۳) مبنای سنجش (بدون فرض)',
       '',
