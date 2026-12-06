@@ -29,11 +29,13 @@ jobs:
         run: node scripts/public-qa-regression-check.mjs
       - name: Offline encrypted backup safety contracts
         run: python3 scripts/finora_local_backup_test.py -v
+      - name: Workflow syntax guard (a malformed name silently yields zero jobs)
+        run: node scripts/workflow-syntax-check.mjs
       - name: Install isolated PostgreSQL engine (PGlite, no host service)
         run: npm install --no-save --no-audit --no-fund @electric-sql/pglite@0.2.17
       - name: Atomic posting engine invariants on isolated PostgreSQL
         run: node --test supabase/tests/posting/posting-engine.test.mjs
-      - name: Invoice allocation guard (R2/G08: settleable ceiling, lock, isolation)
+      - name: Invoice allocation guard (R2 gate G08 - settleable ceiling, lock, isolation)
         run: node --test supabase/tests/posting/allocation-guard.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
