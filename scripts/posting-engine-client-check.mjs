@@ -137,6 +137,28 @@ async function main() {
     check('CLI-17', 'آداپتور هیچ نوشتن محلی (datastore) انجام نمی‌دهد', datastoreTouched === false);
   }
 
+  // 9) تخصیص R2/G08 — پیش‌بررسی سمت کلاینت
+  {
+    const w = makeWindow(async () => ({ data: { ok: true }, error: null }));
+    const E = w.FinoraPostingEngine;
+    const okAlloc = E.checkAllocation({invoiceId: 'INV-1', amount: 600000, alreadyAllocated: 0, settleable: 1000000});
+    check('CLI-18', 'تخصیص داخل سقف، ماندهٔ باقی‌مانده را برمی‌گرداند',
+      okAlloc.ok === true && okAlloc.remaining === 400000, 'remaining=' + okAlloc.remaining);
+    let over = null;
+    try { E.checkAllocation({invoiceId: 'INV-1', amount: 600000, alreadyAllocated: 600000, settleable: 1000000}); } catch (e) { over = e; }
+    check('CLI-19', 'تخصیص بیش از مانده با کد روشن رد می‌شود',
+      over && over.code === 'FINORA_ALLOCATION_EXCEEDS_INVOICE', over && over.code);
+    let noInv = null;
+    try { E.checkAllocation({amount: 100, settleable: 1000}); } catch (e) { noInv = e; }
+    check('CLI-20', 'تخصیص بدون شناسهٔ فاکتور رد می‌شود', noInv && noInv.code === 'FINORA_INVOICE_ID_REQUIRED');
+    let zero = null;
+    try { E.checkAllocation({invoiceId: 'INV-1', amount: 0, settleable: 1000}); } catch (e) { zero = e; }
+    check('CLI-21', 'تخصیص غیرمثبت رد می‌شود', zero && zero.code === 'FINORA_ALLOCATION_POSITIVE_REQUIRED');
+    let ghost = null;
+    try { E.checkAllocation({invoiceId: 'X', amount: 10, settleable: 0}); } catch (e) { ghost = e; }
+    check('CLI-22', 'فاکتور با سقف صفر (ناموجود) رد می‌شود', ghost && ghost.code === 'FINORA_INVOICE_NOT_FOUND');
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {
