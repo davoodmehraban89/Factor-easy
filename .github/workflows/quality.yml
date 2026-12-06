@@ -57,6 +57,8 @@ jobs:
         run: node --test supabase/tests/posting/approval-inbox.test.mjs
       - name: Financial statements and drill-down (phase 9 - trial balance, balance sheet, chart alignment)
         run: node --test supabase/tests/posting/statements.test.mjs
+      - name: Hardening and V1 acceptance (phase 10 - identity, isolation, append-only migrations, no secrets)
+        run: node --test supabase/tests/posting/jwt-rls.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)

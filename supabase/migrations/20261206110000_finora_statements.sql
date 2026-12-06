@@ -180,7 +180,7 @@ $$;
 -- ---------------------------------------------------------------------------
 create or replace function public.finora_prev_day(p_date text)
 returns text
-language plpgsql immutable
+language plpgsql immutable set search_path = public
 as $$
 declare
   y int; m int; d int; pm int; pd int;
