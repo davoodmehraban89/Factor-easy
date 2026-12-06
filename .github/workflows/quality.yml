@@ -33,6 +33,8 @@ jobs:
         run: npm install --no-save --no-audit --no-fund @electric-sql/pglite@0.2.17
       - name: Atomic posting engine invariants on isolated PostgreSQL
         run: node --test supabase/tests/posting/posting-engine.test.mjs
+      - name: Invoice allocation guard (R2/G08: settleable ceiling, lock, isolation)
+        run: node --test supabase/tests/posting/allocation-guard.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)

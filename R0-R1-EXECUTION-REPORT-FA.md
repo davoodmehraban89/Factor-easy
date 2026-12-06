@@ -66,8 +66,8 @@
 
 ## ۳) مبنای سنجش (بدون فرض)
 
-- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `work/finora-r0-r1-atomic-posting-20261206` · HEAD `2dfc609`
-- مایگریشن‌ها: ۸۲ (آخرین: `20261206000000_finora_atomic_posting_engine.sql`)
+- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `docs/r0-r1-merged-status` · HEAD `aee4f45`
+- مایگریشن‌ها: ۸۳ (آخرین: `20261206010000_finora_payment_allocation_guard.sql`)
 - ادعای «موتور ثبت سرور وجود ندارد»: **PRESENT** (اندازه‌گیری‌شده، نه نقل‌شده)
 - فایل‌های دارای نرخ قانونی Hardcode: ۱
 

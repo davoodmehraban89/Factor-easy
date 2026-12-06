@@ -86,5 +86,26 @@
     try{buildEvent(input);return {ok:true};}
     catch(e){return {ok:false,code:e.code,message:e.message};}
   }
-  window.FinoraPostingEngine={version:ENGINE,postEvent,reverseVoucher,preflight,buildEvent,REAL_UNAVAILABLE};
+
+  // تخصیص دریافت/پرداخت به فاکتور (R2/G08). سرور مالک سقف است؛ این فقط پیش‌بررسی است.
+  // اگر تخصیص از ماندهٔ اعلام‌شده بیشتر باشد، همان‌جا با کد روشن رد می‌شود.
+  function checkAllocation(input){
+    const i=input||{};
+    const amount=Number(i.amount||0);
+    const already=Number(i.alreadyAllocated||0);
+    const settleable=Number(i.settleable||0);
+    if(!i.invoiceId)throw engineError('FINORA_INVOICE_ID_REQUIRED');
+    if(!(amount>0))throw engineError('FINORA_ALLOCATION_POSITIVE_REQUIRED',String(amount));
+    if(settleable<=0)throw engineError('FINORA_INVOICE_NOT_FOUND',String(i.invoiceId));
+    const remaining=settleable-already;
+    if(amount>remaining)throw engineError('FINORA_ALLOCATION_EXCEEDS_INVOICE',amount+' > '+remaining);
+    return {ok:true,remaining:remaining-amount};
+  }
+  // خواندن جمع تخصیص‌های یک فاکتور از سرور (مرجع نهایی، نه محاسبهٔ محلی)
+  async function invoiceAllocatedTotal(invoiceType,invoiceId,opts){
+    if(!invoiceType||!invoiceId)throw engineError('FINORA_INVOICE_ID_REQUIRED');
+    const data=await rpc('finora_allocation_totals',{p_invoice_type:String(invoiceType),p_invoice_id:String(invoiceId)},opts&&opts.timeoutMs);
+    return data;
+  }
+  window.FinoraPostingEngine={version:ENGINE,postEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,REAL_UNAVAILABLE};
 })();
