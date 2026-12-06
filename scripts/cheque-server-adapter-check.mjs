@@ -24,7 +24,9 @@ function makeWindow(opts = {}) {
         cleared: ['settled'],
         endorsed: ['cleared', 'bounced'],
       };
-      return (g[from] || []).includes(to);
+      // همان محدودیت جهت که سرور دارد — وگرنه گیت بالا را نمی‌گیرد
+      const dirOk = (to !== 'deposited' && to !== 'endorsed') || dir === 'received';
+      return dirOk && (g[from] || []).includes(to);
     },
     chequeTransition: async (input) => {
       calls.push(input);
@@ -50,6 +52,26 @@ async function main() {
     const rec = sandbox.FinoraChequeAdapter.initialChequeRecord(Object.assign({}, goodForm, { status: 'cancelled' }));
     check('CLQ-01', 'چک تازه همیشه registered متولد می‌شود (وضعیت فرم نادیده گرفته می‌شود)',
       rec.status === 'registered', 'status=' + rec.status);
+  }
+
+  // CLQ-01b: نگاشت جهت — جهت رابط کاربری باید به واژگان سرور ترجمه شود
+  {
+    const { sandbox } = makeWindow();
+    const adp = sandbox.FinoraChequeAdapter;
+    const map = { inbound: 'received', outbound: 'paid', received: 'received', paid: 'paid', '': '', junk: '' };
+    const bad = Object.keys(map).filter((k) => adp.toServerDirection(k) !== map[k]);
+    check('CLQ-01b', 'جهت inbound/outbound به received/paid سرور نگاشت می‌شود',
+      bad.length === 0, bad.length ? 'wrong: ' + bad.join(',') : 'all ok');
+  }
+
+  // CLQ-01c: با جهت inbound، دکمهٔ «خواباندن» باید مجاز باشد (باگ واقعی: رد می‌شد)
+  {
+    const { sandbox } = makeWindow();
+    const adp = sandbox.FinoraChequeAdapter;
+    const ok = adp.canChangeStatus('registered', 'deposited', 'inbound');
+    const deniedOutbound = adp.canChangeStatus('registered', 'deposited', 'outbound');
+    check('CLQ-01c', 'خواباندن برای چک دریافتی مجاز و برای پرداختی نامجاز است',
+      ok === true && deniedOutbound === false, 'inbound=' + ok + ' outbound=' + deniedOutbound);
   }
 
   // CLQ-02: ورودی نامعتبر رد می‌شود
@@ -103,7 +125,7 @@ async function main() {
   {
     const { sandbox } = makeWindow();
     const adp = sandbox.FinoraChequeAdapter;
-    const allowed = adp.canChangeStatus('registered', 'deposited', 'inbound');
+    const allowed = adp.canChangeStatus('registered', 'cleared', 'inbound');
     const denied = adp.canChangeStatus('settled', 'registered', 'inbound');
     const { sandbox: noEng } = makeWindow({ noEngine: true });
     const unknown = noEng.FinoraChequeAdapter.canChangeStatus('registered', 'deposited', 'inbound');
@@ -141,6 +163,62 @@ async function main() {
     const usesAdapter = /FinoraChequeAdapter/.test(fn);
     check('CLQ-10', 'commitSaveCheque وضعیت را از dropdown نمی‌خواند و از آداپتر استفاده می‌کند',
       !leaksStatus && usesAdapter, 'leak=' + leaksStatus + ' adapter=' + usesAdapter);
+  }
+
+  // CLQ-11b: جدول دکمه‌های UI با گراف سرور هم‌خوان است
+  // (اگر رابط کاربری انتقالی پیشنهاد دهد که سرور رد می‌کند، کاربر پیام خطا می‌گیرد
+  //  و گمان می‌کند برنامه خراب است — این گیت جلوی آن را می‌گیرد)
+  {
+    const ops = fs.readFileSync(path.join(root, 'js', 'operations.js'), 'utf8');
+    const block = ops.slice(ops.indexOf('const CHEQUE_NEXT'), ops.indexOf('function chequeEventButtons'));
+    const pairs = [...block.matchAll(/^\s*(\w+):\s*\[([^\]]+)\]/gm)].map((m) => ({
+      from: m[1],
+      to: m[2].split(',').map((x) => x.trim().replace(/['"\s]/g, '')).filter(Boolean),
+    }));
+    const serverGraph = {
+      registered: ['deposited', 'cleared', 'cancelled', 'endorsed'],
+      deposited: ['cleared', 'bounced', 'cancelled'],
+      bounced: ['returned', 'redeposited'],
+      redeposited: ['cleared', 'bounced'],
+      cleared: ['settled'],
+      endorsed: ['cleared', 'bounced'],
+    };
+    const bogus = [];
+    for (const p of pairs) {
+      if (!serverGraph[p.from]) { bogus.push(p.from + ' (وضعیت ناشناخته)'); continue; }
+      for (const to of p.to) {
+        if (!serverGraph[p.from].includes(to)) bogus.push(p.from + '→' + to);
+      }
+    }
+    const missing = [];
+    for (const from of Object.keys(serverGraph)) {
+      const ui = (pairs.find((x) => x.from === from) || {to: []}).to.slice().sort().join(',');
+      if (ui !== serverGraph[from].slice().sort().join(',')) missing.push(from);
+    }
+    check('CLQ-11b', 'دکمه‌های رابط کاربری دقیقاً همان انتقال‌های مجاز سرور را نشان می‌دهند',
+      bogus.length === 0 && missing.length === 0,
+      'bogus=' + bogus.join('|') + ' mismatch=' + missing.join('|'));
+  }
+
+  // CLQ-11c: انتقال‌هایی که دلیل می‌خواهند در UI هم دلیل می‌گیرند
+  {
+    const ops = fs.readFileSync(path.join(root, 'js', 'operations.js'), 'utf8');
+    const must = ['bounced', 'cancelled', 'returned', 'redeposited'];
+    const declared = (ops.match(/CHEQUE_NEEDS_REASON\s*=\s*\[([^\]]+)\]/) || [, ''])[1]
+      .split(',').map((x) => x.trim().replace(/['"\s]/g, '')).filter(Boolean);
+    const missing = must.filter((m) => !declared.includes(m));
+    const prompts = /prompt\(/.test(ops.slice(ops.indexOf('requestChequeEvent'), ops.indexOf('window.renderCheques')));
+    check('CLQ-11c', 'ابطال/برگشت/عودت در UI دلیل اجباری می‌گیرند',
+      missing.length === 0 && prompts, 'missing=' + missing.join(',') + ' prompt=' + prompts);
+  }
+
+  // CLQ-11d: تاریخچه خواندنی است و مسیر ویرایش/حذف رویداد در UI نیست
+  {
+    const ops = fs.readFileSync(path.join(root, 'js', 'operations.js'), 'utf8');
+    const reads = /renderChequeHistory/.test(ops) && /openChequeHistory/.test(ops);
+    const edits = /(update|delete)\s+public\.finora_cheque_events/i.test(ops);
+    check('CLQ-11d', 'تاریخچهٔ چک نمایش داده می‌شود و UI مسیر ویرایش/حذف رویداد ندارد',
+      reads && !edits, 'reads=' + reads + ' editPath=' + edits);
   }
 
   // CLQ-11: dropdown وضعیت در HTML غیرفعال است و ادعای درست دارد
