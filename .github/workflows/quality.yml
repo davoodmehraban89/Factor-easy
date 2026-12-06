@@ -61,6 +61,8 @@ jobs:
         run: node --test supabase/tests/posting/jwt-rls.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
+      - name: Cheque client adapter (ADR-018 - no direct status writes, server path only)
+        run: node scripts/cheque-server-adapter-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)
         run: node scripts/posting-orchestrator-self-check.mjs
       - name: Independent auditor self-check (must catch faked claims)

@@ -630,7 +630,7 @@ body{background:#f6f9fc}
 <div class="form-row">
 <div class="form-group"><label>مبلغ (<span class="cur-label">ریال</span>)</label><input type="text" inputmode="decimal" id="chq-amount-input" class="form-control" oninput="handleMoneyInput(this)" /></div>
 <div class="form-group"><label>سررسید</label><input type="text" id="chq-due-input" class="form-control" placeholder="1405/06/30" /></div>
-<div class="form-group"><label>وضعیت</label><select id="chq-status-input" class="form-control"><option value="registered">در جریان</option><option value="cleared">وصول / پرداخت شده</option><option value="bounced">برگشتی / ناموفق</option><option value="cancelled">باطل شده</option></select></div>
+<div class="form-group"><label>وضعیت (فقط نمایشی — تغییر با رویداد)</label><select id="chq-status-input" class="form-control" disabled title="وضعیت چک فقط با ثبت رویداد تغییر می‌کند؛ انتخاب دستی مجاز نیست."><option value="registered">در جریان</option><option value="cleared">وصول / پرداخت شده</option><option value="bounced">برگشتی / ناموفق</option><option value="cancelled">باطل شده</option></select><small style="color:var(--text-muted);display:block;margin-top:4px">تغییر وضعیت از دکمه‌های رویداد انجام می‌شود، نه از این فهرست.</small></div>
 </div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="cheque-save-btn" class="btn btn-success" onclick="commitSaveCheque()">➕ ثبت چک</button><button id="cheque-edit-cancel-btn" class="btn btn-secondary" style="display:none" onclick="cancelChequeEdit()">انصراف از اصلاح</button></div>
 </div>
@@ -971,6 +971,7 @@ body{background:#f6f9fc}
 <script src="js/accounting-foundation.js?v=20261007-p0-r1"></script>
 <script src="js/journal-engine.js?v=20261007-p0-r1"></script>
   <script src="js/posting-engine-client.js?v=20261206-r1-v1"></script>
+<script src="js/cheque-server-adapter.js"></script>
 <script src="js/context-help.js?v=20261007-help-v1"></script>
 <script src="js/accounting-foundation-ui.js?v=20261007-guidance-v1"></script>
 <script src="js/accounting-foundation-render.js?v=20260928-phase2-v1"></script>

@@ -36,7 +36,51 @@ const rp=window.renderProducts;window.renderProducts=function(){rp();document.qu
 function resetCheque(){eq='';clr(['chq-sayad-input','chq-bank-input','chq-amount-input','chq-due-input']);if($('chq-direction-input'))$('chq-direction-input').value='inbound';if($('chq-status-input'))$('chq-status-input').value='registered';btn('cheque-save-btn','cheque-edit-cancel-btn',false,'➕ ثبت چک','💾 ذخیره اصلاحات');}
 window.cancelChequeEdit=resetCheque;
 window.editCheque=function(id){const q=getMyCheques().find(x=>x.id===id);if(!q)return;if(q.status&&q.status!=='registered')return alert('چک تعیین‌تکلیف‌شده قابل بازنویسی نیست؛ اصلاح باید با رویداد/رکورد اصلاحی انجام شود.');eq=id;const v={'chq-direction-input':q.direction||'inbound','chq-contact-select':q.contactId||'','chq-sayad-input':q.sayad_id||'','chq-bank-input':q.bank||'','chq-amount-input':fmt(q.amount),'chq-due-input':q.due_date||'','chq-status-input':q.status||'registered'};Object.keys(v).forEach(k=>{if($(k))$(k).value=v[k];});btn('cheque-save-btn','cheque-edit-cancel-btn',true,'','💾 ذخیره اصلاحات');switchView('view-cheques');};
-window.commitSaveCheque=function(){if(!requireWrite()||!currentUser)return;const s=$('chq-contact-select'),amount=parseFormattedNumber($('chq-amount-input').value),sayad=$('chq-sayad-input').value.trim();if(!sayad||amount<=0){alert('اطلاعات چک نامعتبر است.');return;}const companyId=getMySettings().default_company_id||getMyCompanies()[0]?.id||'';const p={direction:$('chq-direction-input').value,companyId,contactId:s?.value||'',contactName:s?.options[s.selectedIndex]?.text||'',sayad_id:sayad,bank:$('chq-bank-input').value||'',amount,due_date:$('chq-due-input').value||'',status:$('chq-status-input').value};if(getMyCheques().some(x=>x.id!==eq&&String(x.sayad_id||'')===sayad)){alert('شناسه صیادی تکراری است.');return;}if(eq){const q=datastore.cheques.find(x=>x.id===eq&&x.ownerUserId===currentUser.id);if(!q)return;if(q.status&&q.status!=='registered')return alert('چک تعیین‌تکلیف‌شده قابل بازنویسی نیست.');Object.assign(q,p);alert('چک اصلاح شد.');}else datastore.cheques.push({id:'CHQ_'+Date.now(),ownerUserId:currentUser.id,...p});saveDatastore();resetCheque();refreshAllSurfaces();};
+window.commitSaveCheque=function(){
+  if(!requireWrite()||!currentUser)return;
+  // ADR-018: وضعیت از فرم خوانده نمی‌شود. چک همیشه registered متولد می‌شود و
+  // تغییر وضعیت فقط از تابع سرور (`finora_cheque_transition`) انجام می‌شود.
+  // نسخهٔ قبلی این dropdown را مستقیم در datastore می‌نوشت و ماشین حالت را
+  // دور می‌زد (گیت G10-w/v).
+  const s=$('chq-contact-select');
+  const amount=parseFormattedNumber($('chq-amount-input').value);
+  const sayad=$('chq-sayad-input').value.trim();
+  const adp=window.FinoraChequeAdapter;
+  if(!adp){alert('آداپتر چک بارگذاری نشده است.');return;}
+  let base;
+  try{
+    base=adp.initialChequeRecord({
+      direction:$('chq-direction-input').value,contactId:s?.value||'',
+      contactName:s?.options[s.selectedIndex]?.text||'',sayad_id:sayad,
+      bank:$('chq-bank-input').value||'',amount,due_date:$('chq-due-input').value||''});
+  }catch(e){alert(e.message);return;}
+  const companyId=getMySettings().default_company_id||getMyCompanies()[0]?.id||'';
+  const p={...base,companyId};
+  if(getMyCheques().some(x=>x.id!==eq&&String(x.sayad_id||'')===sayad)){alert('شناسهٔ صیادی تکراری است.');return;}
+  if(eq){
+    const q=datastore.cheques.find(x=>x.id===eq&&x.ownerUserId===currentUser.id);
+    if(!q)return;
+    if(!adp.isChequeEditable(q.status))return alert('چک تعیین‌تکلیف‌شده قابل بازنویسی نیست؛ تغییر وضعیت فقط از مسیر رویداد مجاز است.');
+    Object.assign(q,adp.applyEditableFields(q,p));
+    alert('چک اصلاح شد.');
+  }else datastore.cheques.push({id:'CHQ_'+Date.now(),ownerUserId:currentUser.id,...p});
+  saveDatastore();resetCheque();refreshAllSurfaces();
+};
+// تغییر وضعیت چک — فقط از سرور. تابع همگام نیست و نتیجهٔ سرور منبع حقیقت است.
+window.changeChequeStatus=async function(id,toStatus,reason){
+  if(!requireWrite()||!currentUser)return;
+  const adp=window.FinoraChequeAdapter;
+  if(!adp){alert('آداپتر چک بارگذاری نشده است.');return;}
+  const q=getMyCheques().find(x=>x.id===id);
+  if(!q)return;
+  try{
+    const res=await adp.changeChequeStatus(id,toStatus,{reason});
+    // آینهٔ محلی فقط پس از تأیید سرور به‌روز می‌شود (نه پیش از آن)
+    q.status=(res&&res.toStatus)||toStatus;
+    saveDatastore();refreshAllSurfaces();
+    return res;
+  }catch(e){alert('تغییر وضعیت انجام نشد: '+e.message);}
+};
 window.deleteCheque=function(id){if(!requireWrite())return;const q=getMyCheques().find(x=>x.id===id);if(!q)return;if(q.status&&q.status!=='registered')return alert('چک تعیین‌تکلیف‌شده برای حفظ سابقه قابل حذف نیست.');if(!confirm('این چک ثبت‌شده حذف شود؟'))return;if(eq===id)resetCheque();datastore.cheques=datastore.cheques.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
 function chequeStatusLabel(status){return status==='cleared'?'وصول / پرداخت شده':status==='bounced'?'برگشتی / ناموفق':status==='cancelled'?'باطل شده':'در جریان';}
 window.renderCheques=function(){const tb=$('cheques-ledger-table-body'),list=getMyCheques();if(!tb)return;tb.innerHTML=list.length?list.map(q=>`<tr><td>${q.direction==='inbound'?'دریافتی':'پرداختی'}</td><td>${esc(q.contactName||'—')}</td><td>${esc(q.bank)} - ${esc(q.sayad_id)}</td><td>${fmt(q.amount)}</td><td>${esc(q.due_date)}</td><td>${esc(chequeStatusLabel(q.status))}</td><td><button class="btn btn-secondary btn-inline" onclick="editCheque('${q.id}')">✏️ اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deleteCheque('${q.id}')">حذف</button></td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px">چکی ثبت نشده است.</td></tr>';};

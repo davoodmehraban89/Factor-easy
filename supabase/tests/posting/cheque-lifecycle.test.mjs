@@ -5,6 +5,7 @@ import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, 
 
 const M1 = readFileSync(new URL('../../migrations/20261206000000_finora_atomic_posting_engine.sql', import.meta.url), 'utf8');
 const M4 = readFileSync(new URL('../../migrations/20261206030000_finora_cheque_lifecycle.sql', import.meta.url), 'utf8');
+const M_GUARD = readFileSync(new URL('../../migrations/20261206120000_finora_cheque_status_guard.sql', import.meta.url), 'utf8');
 
 const U_AUTHOR = '11111111-1111-1111-1111-111111111111';
 const U_MATE   = '33333333-3333-3333-3333-333333333333';
@@ -32,8 +33,7 @@ async function bootDb() {
   await installRecordsSchema(db);
   await installExistingRepoGuards(db);
   await installProfilesSchema(db);
-  await db.exec(M1);
-  await db.exec(M4);
+  await db.exec(M1); await db.exec(M4); await db.exec(M_GUARD);
   SHARED = db;
   return db;
 }
@@ -261,6 +261,92 @@ async function main() {
     const cancel = await step(db, 'CHQ-17', 'cancelled', 'ابطال به‌دلیل اشتباه ثبت');
     record('G10-u', 'چک پرداختنی ابطال می‌شود و دلیل لازم دارد',
       !cancelNoReason.ok && cancel.ok, 'final=' + (await statusOf(db, 'CHQ-17')));
+  }
+
+  // G10-v: ثبت اولیهٔ چک با وضعیت غیرِ registered رد می‌شود
+  //       (کلاینت dropdown وضعیت دارد؛ نباید بتوان چک را «وصول‌شده» به دنیا آورد)
+  {
+    const db = await freshDb();
+    const results = {};
+    for (const st of ['registered', 'cleared', 'bounced', 'cancelled', 'settled']) {
+      pendingErr = '';
+      try {
+        await db.query("insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'cheques',$3,$4::jsonb)",
+          [U_AUTHOR, ORG, 'CHQ-I-' + st, JSON.stringify({id: 'CHQ-I-' + st, direction: 'inbound', amount: 100, status: st})]);
+        await new Promise((r) => setTimeout(r, 0));
+        results[st] = 'accepted';
+      } catch (e) {
+        results[st] = codeOf(e) || codeOf(pendingErr) || 'blocked-by-unknown-error';
+      }
+    }
+    record('G10-v', 'چک فقط با وضعیت registered متولد می‌شود (وگرنه سند و تاریخچه ندارد)',
+      results.registered === 'accepted'
+        && results.cleared === 'FINORA_CHEQUE_INITIAL_STATUS'
+        && results.cancelled === 'FINORA_CHEQUE_INITIAL_STATUS'
+        && results.settled === 'FINORA_CHEQUE_INITIAL_STATUS',
+      JSON.stringify(results));
+  }
+
+  // G10-w: تغییر وضعیت بدون رویداد، حتی به وضعیت مجاز، رد می‌شود
+  //       (مسیر کلاینت: dropdown «وصول شده» و save ← بدون سند، بدون تاریخچه)
+  {
+    const db = await freshDb();
+    await db.query("insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'cheques','CHQ-U',$3::jsonb)",
+      [U_AUTHOR, ORG, JSON.stringify({id: 'CHQ-U', direction: 'inbound', amount: 100, status: 'registered'})]);
+    pendingErr = '';
+    let code = '', bypassed = false;
+    try {
+      await db.query("update public.records set data = jsonb_set(data,'{status}','\"cleared\"') where collection='cheques' and id='CHQ-U'");
+      const r = await db.query("select data->>'status' s from public.records where collection='cheques' and id='CHQ-U'");
+      bypassed = r.rows[0].s === 'cleared';
+    } catch (e) { await new Promise((r) => setTimeout(r, 0)); code = codeOf(e) || codeOf(pendingErr); }
+    record('G10-w', 'تغییر وضعیت چک بدون رویداد رد می‌شود (حتی به وضعیت مجاز)',
+      !bypassed && ['FINORA_CHEQUE_STATUS_DIRECT_EDIT', 'FINORA_CHEQUE_EVENT_REQUIRED'].includes(code),
+      bypassed ? 'bypassed' : code);
+  }
+
+  // G10-x: شاهد قابل جعل نیست — تلاش برای ست‌کردن GUC یا درج رویداد جعلی
+  //       (نسخهٔ اول گارد من بر GUC تکیه داشت و همین گیت آن را رد کرد)
+  {
+    const db = await freshDb();
+    await makeCheque(db, 'CHQ-F');
+    let gucWorked = false, forged = false;
+
+    // ۱) تلاش برای ست‌کردن نشانهٔ GUC از مسیر کلاینت
+    pendingErr = '';
+    try {
+      await db.exec("set finora.cheque_transition = '1'");
+      await db.query("update public.records set data = data || '{\"status\":\"cleared\"}'::jsonb where collection='cheques' and id='CHQ-F'");
+      gucWorked = true;
+    } catch (e) { await new Promise((r) => setTimeout(r, 0)); }
+
+    // ۲) تلاش برای درج رویداد جعلی به‌عنوان شاهد
+    //    ⚠️ آزمون باید با نقش واقعی کلاینت اجرا شود؛ با نقش سوپرآدم، بررسی
+    //    مجوز بی‌معناست (همان اشتباهی که گیت P04-p در فاز ۴ داشت).
+    pendingErr = '';
+    let forgeCode = '';
+    await db.exec("drop role if exists finora_client_test; create role finora_client_test; grant select on public.finora_cheque_events to finora_client_test;");
+    try {
+      await db.exec('set role finora_client_test;');
+      await db.query(`insert into public.finora_cheque_events(owner_id, company_id, cheque_id, from_status, to_status, amount, actor_id, txid)
+                      values ($1, 'CO-1', 'CHQ-F', 'registered', 'cleared', 100, $1, txid_current())`, [U_AUTHOR]);
+      forged = true;
+    } catch (e) { await new Promise((r) => setTimeout(r, 0)); forgeCode = codeOf(e) || codeOf(pendingErr) || 'denied'; }
+    await db.exec('reset role;');
+
+    record('G10-x', 'شاهد تغییر وضعیت قابل جعل نیست (نه با GUC، نه با درج رویداد از نقش کلاینت)',
+      !gucWorked && !forged, 'guc=' + gucWorked + ' forged=' + forged + ' code=' + forgeCode);
+  }
+
+  // G10-y: مسیر مجاز (تابع انتقال) در همان تراکنش شاهد می‌گذارد و کار می‌کند
+  {
+    const db = await freshDb();
+    await makeCheque(db, 'CHQ-W');
+    const a = await step(db, 'CHQ-W', 'deposited');
+    const ev = await db.query("select txid from public.finora_cheque_events where cheque_id='CHQ-W'");
+    record('G10-y', 'رویداد مجاز، شاهد تراکنشی دارد و وضعیت را تغییر می‌دهد',
+      a.ok && ev.rows.length === 1 && ev.rows[0].txid !== null,
+      'txid=' + (ev.rows[0] && ev.rows[0].txid !== null));
   }
 
   finish();

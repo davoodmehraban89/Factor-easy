@@ -1,0 +1,94 @@
+/* Finora — آداپتر چک: کلاینت دیگر وضعیت را نمی‌نویسد (ADR-018)
+ *
+ * چرا: نسخهٔ قبلی commitSaveCheque وضعیت را مستقیم از dropdown در datastore
+ * می‌نوشت. یعنی چک می‌توانست «باطل» یا «وصول‌شده» به دنیا بیاید و وضعیت بدون
+ * هیچ سند یا رویدادی عوض شود. سرور (فاز ۲ و R3) این را ممنوع می‌کند؛ کلاینت
+ * باید همان مسیر مجاز را صدا بزند.
+ *
+ * قاعده‌های این فایل:
+ *   ۱) هیچ نوشتن مستقیم وضعیت روی datastore — نه در ثبت، نه در ویرایش.
+ *   ۲) تغییر وضعیت فقط با `chequeTransition` (تابع سرور).
+ *   ۳) نبود موتور = خطای صریح، نه نوشتن محلی «موقت».
+ */
+(function (root) {
+  'use strict';
+
+  function engine() {
+    if (typeof root.FinoraPostingEngine !== 'object' || !root.FinoraPostingEngine) {
+      throw new Error('FINORA_ENGINE_UNAVAILABLE: posting engine is not loaded');
+    }
+    return root.FinoraPostingEngine;
+  }
+
+  // چک تازه همیشه در وضعیت registered متولد می‌شود؛ وضعیت از فرم خوانده نمی‌شود.
+  function initialChequeRecord(form) {
+    const amount = Number(form.amount) || 0;
+    if (!form || !form.sayad_id || amount <= 0) {
+      throw new Error('FINORA_CHEQUE_INPUT_INVALID: شناسهٔ صیادی و مبلغ مثبت لازم است');
+    }
+    return {
+      direction: form.direction === 'outbound' ? 'outbound' : 'inbound',
+      contactId: form.contactId || '',
+      contactName: form.contactName || '',
+      sayad_id: String(form.sayad_id),
+      bank: form.bank || '',
+      amount: amount,
+      due_date: form.due_date || '',
+      status: 'registered', // ثابت — نه از فرم
+    };
+  }
+
+  // تغییر وضعیت: فقط از مسیر سرور. خروجی سرور منبع حقیقت است، نه حدس کلاینت.
+  async function changeChequeStatus(chequeId, toStatus, opts) {
+    const o = opts || {};
+    const result = await engine().chequeTransition({
+      chequeId: chequeId,
+      toStatus: toStatus,
+      reason: o.reason || null,
+      occurredAt: o.occurredAt || null,
+    }, o);
+    if (!result || result.ok !== true) {
+      throw new Error('FINORA_CHEQUE_TRANSITION_FAILED: ' + JSON.stringify(result || {}).slice(0, 200));
+    }
+    return result;
+  }
+
+  // پیش‌بینی محلی فقط برای UX است؛ تصمیم نهایی با سرور است.
+  function canChangeStatus(from, to, direction) {
+    try {
+      return engine().chequeTransitionAllowed(from, to, direction) === true;
+    } catch (e) {
+      return false; // موتور نیست ⇒ «نمی‌دانم» را «مجاز» نمی‌خوانیم
+    }
+  }
+
+  // آیا این چک ویرایش آزاد دارد؟ پس از تعیین‌تکلیف، هیچ.
+  function isChequeEditable(status) {
+    return !status || status === 'registered';
+  }
+
+  // فیلدهایی که ویرایششان وضعیت را تغییر نمی‌دهد و مجاز است
+  const EDITABLE_FIELDS = ['contactId', 'contactName', 'sayad_id', 'bank', 'amount', 'due_date'];
+
+  function applyEditableFields(record, form) {
+    if (!isChequeEditable(record.status)) {
+      throw new Error('FINORA_CHEQUE_LOCKED: چک تعیین‌تکلیف‌شده قابل بازنویسی نیست');
+    }
+    const out = Object.assign({}, record);
+    for (const f of EDITABLE_FIELDS) {
+      if (form[f] !== undefined) out[f] = form[f];
+    }
+    // وضعیت هرگز از فرم گرفته نمی‌شود
+    out.status = record.status || 'registered';
+    return out;
+  }
+
+  root.FinoraChequeAdapter = {
+    initialChequeRecord,
+    changeChequeStatus,
+    canChangeStatus,
+    isChequeEditable,
+    applyEditableFields,
+    EDITABLE_FIELDS,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
