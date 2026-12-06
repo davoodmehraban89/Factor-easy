@@ -41,6 +41,10 @@ jobs:
         run: node --test supabase/tests/posting/sod-approval.test.mjs
       - name: Cheque lifecycle state machine (R3 gate G10 - transitions, reason, append-only history)
         run: node --test supabase/tests/posting/cheque-lifecycle.test.mjs
+      - name: Cheque to general ledger (phase 2 - posting per transition, idempotent, account map)
+        run: node --test supabase/tests/posting/cheque-ledger.test.mjs
+      - name: Three-way bank reconciliation (phase 3 - statement, exact match, explicit difference)
+        run: node --test supabase/tests/posting/bank-reconciliation.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)
