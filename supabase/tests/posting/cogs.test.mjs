@@ -47,7 +47,7 @@ async function fresh() {
     [U, ORG, col, id, JSON.stringify(data)]);
   await put('companies', CO, {id: CO, name: 'x'});
   await put('fiscalYears', FY, {id: FY, companyId: CO, startDate: '1405/01/01', endDate: '1405/12/29', status: 'open'});
-  for (const [id, code, t] of [['ACC1102','1102','بانک'],['ACC1103','1103','موجودی کالا'],['ACC1104','1104','حساب‌های دریافتنی'],['ACC4101','4101','فروش'],['ACC5101','5101','بهای تمام‌شدهٔ کالای فروش‌رفته']]) {
+  for (const [id, code, t] of [['ACC1101','1101','صندوق و بانک'],['ACC1102','1102','حساب‌های دریافتنی'],['ACC1103','1103','موجودی کالا'],['ACC4101','4101','فروش'],['ACC5101','5101','بهای تمام‌شدهٔ کالای فروش‌رفته']]) {
     await put('accounts', id, {id, companyId: CO, code, title: t, active: true, postingAllowed: true});
   }
   await db.query("insert into public.finora_warehouses(owner_id,company_id,code,title) values($1,$2,'W1','انبار')", [U, CO]);
@@ -57,7 +57,7 @@ async function fresh() {
 const buy = (db, qty, cost, date = '1405/01/01') => call(db, 'select public.finora_stock_move($1::jsonb) j',
   [JSON.stringify({warehouseCode:'W1', itemCode:'A', kind:'in', qty, unitCost: cost, date, idempotencyKey: 'buy:'+date+':'+qty+':'+cost})]);
 const sale = (db, body) => call(db, 'select public.finora_sale_with_cogs($1::jsonb) j',
-  [JSON.stringify(Object.assign({companyId: CO, fiscalYearId: FY, date: '1405/02/01', warehouseCode: 'W1', itemCode: 'A', customerAccountCode: '1104'}, body))]);
+  [JSON.stringify(Object.assign({companyId: CO, fiscalYearId: FY, date: '1405/02/01', warehouseCode: 'W1', itemCode: 'A', customerAccountCode: '1102'}, body))]);
 // ماندهٔ حساب مستقیماً از آرتیکل‌های posted (فاز ۵ نباید به فاز ۳ وابسته باشد)
 const bal = async (db, code) => {
   const r = await db.query(

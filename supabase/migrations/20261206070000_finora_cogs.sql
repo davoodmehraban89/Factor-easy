@@ -30,7 +30,7 @@ create table if not exists public.finora_cogs_account_map (
 );
 
 comment on table public.finora_cogs_account_map is
-  'نقشهٔ حساب برای فروش کالا. پیش‌فرض: inventory=1103, cogs=5101, sales=4101 (گیت P05-b).';
+  'نقشهٔ حساب برای فروش کالا. پیش‌فرض‌ها بر کدینگ js/accounting-foundation.js: 1103 موجودی، 5101 COGS، 4101 فروش (گیت P05-b).';
 
 alter table public.finora_cogs_account_map enable row level security;
 drop policy if exists finora_cogs_account_map_owner on public.finora_cogs_account_map;
@@ -72,9 +72,9 @@ as $$
     (select m.account_code from public.finora_cogs_account_map m
       where m.owner_id = auth.uid() and m.company_id = p_company and m.role = p_role limit 1),
     case p_role
-      when 'inventory' then '1103'
-      when 'cogs'      then '5101'
-      when 'sales'     then '4101'
+      when 'inventory' then '1103'   -- موجودی کالا و مواد
+      when 'cogs'      then '5101'   -- بهای تمام‌شده کالای فروش‌رفته
+      when 'sales'     then '4101'   -- فروش / درآمد خدمات
       else null
     end
   );
@@ -99,7 +99,9 @@ declare
   v_item    text := p_payload->>'itemCode';
   v_qty     numeric := nullif(p_payload->>'qty','')::numeric;
   v_price   numeric := nullif(p_payload->>'unitPrice','')::numeric;
-  v_cust    text := coalesce(p_payload->>'customerAccountCode','1104');
+  -- پیش‌فرض مشتری/دریافتنی: ۱۱۰۲ «حساب‌های دریافتنی» در کدینگ مخزن است؛
+  -- ۱۱۰۴ «پیش‌پرداخت‌ها» است و استفاده از آن یک اشتباه حسابداری بود (گیت P09-m).
+  v_cust    text := coalesce(p_payload->>'customerAccountCode','1102');
   v_inv_acc text;
   v_cogs_acc text;
   v_sale_acc text;
