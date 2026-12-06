@@ -66,7 +66,7 @@
 
 ## ۳) مبنای سنجش (بدون فرض)
 
-- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `main` · HEAD `b9a2e9e`
+- مخزن: `davoodmehraban89/Factor-easy` · شاخهٔ `main` · HEAD `6328e1c`
 - مایگریشن‌ها: ۸۵ (آخرین: `20261206030000_finora_cheque_lifecycle.sql`)
 - ادعای «موتور ثبت سرور وجود ندارد»: **PRESENT** (اندازه‌گیری‌شده، نه نقل‌شده)
 - فایل‌های دارای نرخ قانونی Hardcode: ۱
