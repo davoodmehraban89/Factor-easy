@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 // These are original contiguous, parser-blocking <script> runs in index.html.
 // Preserve all CSS boundaries and early CSP/auth binding scripts unchanged.
 const groups=[
-  {name:'foundation',files:['admin','sync','ui','invoices','print','products','contacts','cheques','expenses','companies','backup','words']},
+  {name:'foundation',files:['admin','sync','ui','invoices','print','products','contacts','expenses','companies','backup','words']},
   {name:'business',files:['patches','idle-and-reports','money-format','projects','invoice-excel-import','purchases','commercial-rnd','operations','payments','accounting']},
   {name:'accounting',files:['accounting-foundation','journal-engine','posting-engine-client','cheque-server-adapter','context-help','accounting-foundation-ui','accounting-foundation-render','journal-ui','document-management','drilldown','phase4-contracting','phase5-domain','phase5-enterprise','phase6-reporting','enterprise-iran','enterprise-iran-v2','selfcheck','ux-hardening-r2']}
 ];

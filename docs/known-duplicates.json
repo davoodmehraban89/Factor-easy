@@ -1,0 +1,164 @@
+{
+ "note": "بدهی شناخته‌شدهٔ تعریف‌های تکراری سراسری؛ این فایل فقط می‌تواند کوچک‌تر شود، نه بزرگ‌تر.",
+ "known": [
+  {
+   "name": "handleInvoiceContactChange",
+   "sites": [
+    "accounting-foundation-render.js:26",
+    "projects.js:46"
+   ]
+  },
+  {
+   "name": "refreshExpenseProjects",
+   "sites": [
+    "accounting-foundation-render.js:34",
+    "operations.js:159"
+   ]
+  },
+  {
+   "name": "commitSaveContact",
+   "sites": [
+    "contacts.js:1",
+    "operations.js:11"
+   ]
+  },
+  {
+   "name": "enterpriseRender",
+   "sites": [
+    "enterprise-iran-v2.js:31",
+    "enterprise-iran.js:15"
+   ]
+  },
+  {
+   "name": "commitSaveExpense",
+   "sites": [
+    "expenses.js:1",
+    "operations.js:175"
+   ]
+  },
+  {
+   "name": "renderExpenses",
+   "sites": [
+    "expenses.js:13",
+    "operations.js:177"
+   ]
+  },
+  {
+   "name": "statusLabel",
+   "sites": [
+    "office-automation.js:10",
+    "request-workflow-d3b.js:25"
+   ]
+  },
+  {
+   "name": "officeRender",
+   "sites": [
+    "office-automation.js:14",
+    "office-mature.js:62",
+    "office-mature.js:173",
+    "office-mature.js:242",
+    "office-mature.js:308",
+    "office-mature.js:372",
+    "office-rbac.js:50"
+   ]
+  },
+  {
+   "name": "officeSaveRegistry",
+   "sites": [
+    "office-automation.js:21",
+    "office-rbac.js:19"
+   ]
+  },
+  {
+   "name": "officeSaveDraft",
+   "sites": [
+    "office-automation.js:24",
+    "office-rbac.js:26"
+   ]
+  },
+  {
+   "name": "officeRegister",
+   "sites": [
+    "office-automation.js:25",
+    "office-rbac.js:32"
+   ]
+  },
+  {
+   "name": "officeOpenRecord",
+   "sites": [
+    "office-automation.js:28",
+    "office-mature.js:14",
+    "office-mature.js:313"
+   ]
+  },
+  {
+   "name": "requestsRender",
+   "sites": [
+    "office-automation.js:40",
+    "request-workflow-d2.js:55",
+    "request-workflow-d3b.js:29",
+    "request-workflow-d3c.js:32",
+    "request-workflow-d4a.js:14"
+   ]
+  },
+  {
+   "name": "officeReferPrompt",
+   "sites": [
+    "office-mature.js:72",
+    "office-rbac.js:37"
+   ]
+  },
+  {
+   "name": "editProduct",
+   "sites": [
+    "operations.js:25",
+    "products.js:104"
+   ]
+  },
+  {
+   "name": "commitSaveProduct",
+   "sites": [
+    "operations.js:26",
+    "products.js:10"
+   ]
+  },
+  {
+   "name": "showOrganizationAccessManager",
+   "sites": [
+    "organization-enterprise-ux.js:46",
+    "organization-invitations.js:32",
+    "organization-rbac.js:171"
+   ]
+  },
+  {
+   "name": "requestD2NewType",
+   "sites": [
+    "request-workflow-d2.js:66",
+    "request-workflow-d3b.js:31",
+    "request-workflow-d3c.js:31"
+   ]
+  },
+  {
+   "name": "requestD2EditType",
+   "sites": [
+    "request-workflow-d2.js:67",
+    "request-workflow-d3b.js:30",
+    "request-workflow-d3c.js:30"
+   ]
+  },
+  {
+   "name": "requestD3bPublishCombined",
+   "sites": [
+    "request-workflow-d3b.js:24",
+    "request-workflow-d3c.js:18"
+   ]
+  },
+  {
+   "name": "requestD3bOpenTimeline",
+   "sites": [
+    "request-workflow-d3b.js:27",
+    "request-workflow-d3c.js:28"
+   ]
+  }
+ ]
+}
