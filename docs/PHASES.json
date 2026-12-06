@@ -1,0 +1,111 @@
+{
+  "project": "finora-v1",
+  "specRef": "docs/master-spec/Finora_Master_Specification_Final_Chapters_001_260.txt",
+  "v1BoundaryChapter": 251,
+  "acceptanceChapter": 259,
+  "phases": [
+    {
+      "n": 1,
+      "title": "مبنا و حافظهٔ پروژه",
+      "gate": {
+        "kind": "files-exist",
+        "paths": [
+          "PROJECT_LOG.md",
+          "docs/PHASES.json",
+          "scripts/phase-gate.mjs",
+          "docs/master-spec/README.md"
+        ]
+      },
+      "tests": [
+        "node scripts/workflow-syntax-check.mjs"
+      ]
+    },
+    {
+      "n": 2,
+      "title": "پول: چک به دفترکل",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/cheque-ledger.test.mjs",
+        "minGates": 12
+      }
+    },
+    {
+      "n": 3,
+      "title": "تسویهٔ سه‌طرفهٔ بانک",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/bank-reconciliation.test.mjs",
+        "minGates": 12
+      }
+    },
+    {
+      "n": 4,
+      "title": "انبار: Kardex سروری",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/inventory-kardex.test.mjs",
+        "minGates": 12
+      }
+    },
+    {
+      "n": 5,
+      "title": "COGS خودکار",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/cogs.test.mjs",
+        "minGates": 10
+      }
+    },
+    {
+      "n": 6,
+      "title": "بستهٔ قانون نسخه‌دار",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/law-package.test.mjs",
+        "minGates": 12
+      }
+    },
+    {
+      "n": 7,
+      "title": "VAT دوره‌ای و گزارش رسمی",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/vat-period.test.mjs",
+        "minGates": 10
+      }
+    },
+    {
+      "n": 8,
+      "title": "کارتابل تأیید",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/approval-inbox.test.mjs",
+        "minGates": 10
+      }
+    },
+    {
+      "n": 9,
+      "title": "گزارش‌های مدیریتی و drill-down",
+      "gate": {
+        "kind": "test",
+        "cmd": "node --test supabase/tests/posting/statements.test.mjs",
+        "minGates": 12
+      }
+    },
+    {
+      "n": 10,
+      "title": "سخت‌سازی و پذیرش V1",
+      "gate": {
+        "kind": "files-exist",
+        "paths": [
+          "FINAL_REPORT.md",
+          "docs/ACCEPTANCE-MATRIX.md",
+          "supabase/tests/posting/jwt-rls.test.mjs"
+        ]
+      },
+      "tests": [
+        "node --test supabase/tests/posting/jwt-rls.test.mjs"
+      ]
+    }
+  ]
+}
