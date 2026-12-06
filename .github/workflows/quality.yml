@@ -39,6 +39,8 @@ jobs:
         run: node --test supabase/tests/posting/allocation-guard.test.mjs
       - name: Segregation of duties gates (R2 gate G09 - amount threshold, no self-approval)
         run: node --test supabase/tests/posting/sod-approval.test.mjs
+      - name: Cheque lifecycle state machine (R3 gate G10 - transitions, reason, append-only history)
+        run: node --test supabase/tests/posting/cheque-lifecycle.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)

@@ -107,5 +107,43 @@
     const data=await rpc('finora_allocation_totals',{p_invoice_type:String(invoiceType),p_invoice_id:String(invoiceId)},opts&&opts.timeoutMs);
     return data;
   }
-  window.FinoraPostingEngine={version:ENGINE,postEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,REAL_UNAVAILABLE};
+
+  // چرخهٔ عمر چک (R3/G10). وضعیت فقط با تابع سروری تغییر می‌کند؛ این لایه فقط
+  // انتقال را درخواست می‌دهد و خطای سرور را با کد FINORA_* برمی‌گرداند.
+  const CHEQUE_TERMINAL=['settled','returned','cancelled'];
+  function chequeTransitionAllowed(from,to,direction){
+    const g=new Set([
+      'registered>deposited','registered>cleared','registered>cancelled','registered>endorsed',
+      'deposited>cleared','deposited>bounced','deposited>cancelled',
+      'bounced>returned','bounced>redeposited','redeposited>cleared','redeposited>bounced',
+      'cleared>settled','endorsed>cleared','endorsed>bounced'
+    ]);
+    if(CHEQUE_TERMINAL.includes(from))return false;
+    if(!g.has(from+'>'+to))return false;
+    if(to==='deposited'&&direction!=='received')return false;
+    if(to==='endorsed'&&direction!=='received')return false;
+    return true;
+  }
+  function preflightCheque(input){
+    const i=input||{};
+    const from=String(i.from||'');const to=String(i.to||'');
+    if(!i.chequeId)return {ok:false,code:'FINORA_CHEQUE_ID_REQUIRED'};
+    if(!to)return {ok:false,code:'FINORA_CHEQUE_STATUS_REQUIRED'};
+    if(from===to)return {ok:false,code:'FINORA_CHEQUE_NO_TRANSITION'};
+    if(CHEQUE_TERMINAL.includes(from))return {ok:false,code:'FINORA_CHEQUE_TERMINAL_STATE'};
+    if(!chequeTransitionAllowed(from,to,String(i.direction||'')))return {ok:false,code:'FINORA_CHEQUE_TRANSITION_INVALID'};
+    if(['bounced','cancelled','returned','redeposited'].includes(to)&&!String(i.reason||'').trim())
+      return {ok:false,code:'FINORA_CHEQUE_REASON_REQUIRED'};
+    return {ok:true};
+  }
+  async function chequeTransition(input,opts){
+    const pre=preflightCheque(input);
+    if(!pre.ok)throw engineError(pre.code);
+    return rpc('finora_cheque_transition',{
+      p_cheque_id:String(input.chequeId),
+      p_to_status:String(input.to),
+      p_reason:String(input.reason||'')
+    },opts&&opts.timeoutMs);
+  }
+  window.FinoraPostingEngine={version:ENGINE,postEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();

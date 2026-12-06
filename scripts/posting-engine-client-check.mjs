@@ -159,6 +159,39 @@ async function main() {
     check('CLI-22', 'فاکتور با سقف صفر (ناموجود) رد می‌شود', ghost && ghost.code === 'FINORA_INVOICE_NOT_FOUND');
   }
 
+  // 10) چرخهٔ چک (R3/G10)
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => { captured = {fn, args}; return {data: {ok: true, from: 'registered', to: 'deposited'}, error: null}; });
+    const E = w.FinoraPostingEngine;
+    const r = await E.chequeTransition({chequeId: 'C1', from: 'registered', to: 'deposited', direction: 'received'});
+    check('CLI-23', 'انتقال مجاز چک با نام RPC درست فراخوانی می‌شود',
+      captured.fn === 'finora_cheque_transition' && captured.args.p_to_status === 'deposited');
+    check('CLI-24', 'نتیجهٔ سرور به مصرف‌کننده می‌رسد', r.ok === true);
+    const cases = [
+      // نکته: «cleared» پایانی نیست (فقط settled/returned/cancelled)؛ انتقال معکوسش
+      // صرفاً در گراف نیست، پس کد درست INVALID است نه TERMINAL.
+      [{chequeId: 'C1', from: 'cleared', to: 'deposited'}, 'FINORA_CHEQUE_TRANSITION_INVALID'],
+      [{chequeId: 'C1', from: 'settled', to: 'cleared'}, 'FINORA_CHEQUE_TERMINAL_STATE'],
+      [{chequeId: 'C1', from: 'registered', to: 'cleared', direction: 'x'}, null],
+      [{chequeId: 'C1', from: 'registered', to: 'registered'}, 'FINORA_CHEQUE_NO_TRANSITION'],
+      [{chequeId: 'C1', from: 'bounced', to: 'deposited'}, 'FINORA_CHEQUE_TRANSITION_INVALID'],
+      [{chequeId: 'C1', from: 'deposited', to: 'bounced'}, 'FINORA_CHEQUE_REASON_REQUIRED'],
+      [{from: 'registered', to: 'cleared'}, 'FINORA_CHEQUE_ID_REQUIRED'],
+    ];
+    let allOk = true, detail = [];
+    for (const [inp, expected] of cases) {
+      const pre = E.preflightCheque(inp);
+      const got = pre.ok ? null : pre.code;
+      if (got !== expected) { allOk = false; detail.push(JSON.stringify([inp.from, inp.to, got, expected])); }
+    }
+    check('CLI-25', 'پیش‌بررسی چک همان قواعد سرور را آینه می‌کند (۵ سناریو)', allOk, allOk ? 'all match' : detail.join(' '));
+    let threw = null;
+    try { await E.chequeTransition({chequeId: 'C1', from: 'deposited', to: 'bounced'}); } catch (e) { threw = e; }
+    check('CLI-26', 'انتقال نامجاز به شبکه نمی‌رود و کد می‌دهد',
+      threw && threw.code === 'FINORA_CHEQUE_REASON_REQUIRED', threw && threw.code);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {
