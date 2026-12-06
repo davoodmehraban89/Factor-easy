@@ -53,6 +53,8 @@ jobs:
         run: node --test supabase/tests/posting/law-package.test.mjs
       - name: Period VAT and official return (phase 7 - rate from law package, filing lock, settlement)
         run: node --test supabase/tests/posting/vat-period.test.mjs
+      - name: Approval inbox and post-time SoD (phase 8 - threshold enforced, no self-approval, inbox)
+        run: node --test supabase/tests/posting/approval-inbox.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)
