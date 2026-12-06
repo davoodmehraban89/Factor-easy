@@ -130,26 +130,44 @@ window.requestChequeEvent = async function(id, to){
   }
   try{
     await window.changeChequeStatus(id, to, reason);
-    if(typeof renderChequeHistory === 'function') renderChequeHistory(id);
+    if(typeof renderChequeHistory === 'function') Promise.resolve(renderChequeHistory(id)).catch(() => {});
   }catch(e){ /* changeChequeStatus خودش پیام می‌دهد */ }
 };
 
 window.renderCheques=function(){const tb=$('cheques-ledger-table-body'),list=getMyCheques();if(!tb)return;tb.innerHTML=list.length?list.map(q=>`<tr><td>${q.direction==='inbound'?'دریافتی':'پرداختی'}</td><td>${esc(q.contactName||'—')}</td><td>${esc(q.bank)} - ${esc(q.sayad_id)}</td><td>${fmt(q.amount)}</td><td>${esc(q.due_date)}</td><td>${esc(chequeStatusLabel(q.status))}</td><td><button class="btn btn-secondary btn-inline" onclick="openChequeHistory('${q.id}')">🕘 تاریخچه</button> ${q.status==='registered'?`<button class="btn btn-secondary btn-inline" onclick="editCheque('${q.id}')">✏️ اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deleteCheque('${q.id}')">حذف</button>`:''} ${chequeEventButtons(q)}</td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px">چکی ثبت نشده است.</td></tr>';};
-window.renderChequeHistory = function(id){
+// تاریخچه: منبع حقیقت جدول سرور است، نه آینهٔ محلی.
+// آینهٔ محلی (datastore.chequeEvents) فقط بازتاب لحظه‌ای است و با رویدادهای
+// ثبت‌شده در دستگاه دیگر هم‌گام نمی‌شود؛ پس اگر اتصال باشد از سرور می‌خوانیم.
+window.renderChequeHistory = async function(id){
   const q = getMyCheques().find(x => x.id === id);
   const box = $('cheque-history-body');
   if(!box || !q) return;
-  const evs = (datastore.chequeEvents || []).filter(e => e.chequeId === id);
-  box.innerHTML = evs.length
-    ? evs.map(e => `<div class="mini-row"><span>${esc(chequeStatusLabel(e.fromStatus))} → ${esc(chequeStatusLabel(e.toStatus))}</span><span>${esc(e.reason || '—')}</span><span style="color:var(--text-muted)">${esc(e.at || '')}</span></div>`).join('')
-    : '<div style="color:var(--text-muted);padding:8px">رویدادی ثبت نشده است.</div>';
+  const row = (e) => `<div class="mini-row"><span>${esc(chequeStatusLabel(e.from_status || e.fromStatus))} → ${esc(chequeStatusLabel(e.to_status || e.toStatus))}</span><span>${esc(e.reason || '—')}</span><span style="color:var(--text-muted)">${esc(e.created_at || e.at || '')}</span></div>`;
+  box.innerHTML = '<div style="color:var(--text-muted);padding:8px">در حال خواندن…</div>';
+  const mirror = (datastore.chequeEvents || []).filter(e => e.chequeId === id);
+  let server = null;
+  try{
+    if(typeof sb !== 'undefined' && sb && typeof sb.from === 'function'){
+      const {data, error} = await sb.from('finora_cheque_events')
+        .select('from_status,to_status,reason,created_at')
+        .eq('cheque_id', id)
+        .order('created_at', {ascending: true});
+      if(!error) server = data || [];
+    }
+  }catch(e){ /* پایین‌تر صادقانه اعلام می‌شود */ }
+  const list = server && server.length ? server : mirror;
+  const source = server && server.length
+    ? 'منبع: سرور'
+    : (server ? 'سرور: بدون رویداد' : 'سرور در دسترس نیست — نمایش از نسخهٔ محلی');
+  box.innerHTML = (list.length ? list.map(row).join('') : '<div style="color:var(--text-muted);padding:8px">رویدادی ثبت نشده است.</div>')
+    + `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;color:var(--text-muted)">${esc(source)}</div>`;
 };
 window.openChequeHistory = function(id){
   const q = getMyCheques().find(x => x.id === id);
   if(!q) return;
   if(!$('cheque-history-modal')) return;
   $('cheque-history-title').textContent = 'تاریخچهٔ چک ' + (q.sayad_id || '');
-  window.renderChequeHistory(id);
+  Promise.resolve(window.renderChequeHistory(id)).catch(() => {});
   $('cheque-history-modal').classList.add('active');
 };
 window.closeChequeHistory = function(){ if($('cheque-history-modal')) $('cheque-history-modal').classList.remove('active'); };

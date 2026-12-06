@@ -221,6 +221,17 @@ async function main() {
       reads && !edits, 'reads=' + reads + ' editPath=' + edits);
   }
 
+  // CLQ-11e: تاریخچه از سرور خوانده می‌شود و منبع نمایش صادقانه اعلام می‌شود
+  {
+    const ops = fs.readFileSync(path.join(root, 'js', 'operations.js'), 'utf8');
+    const readsServer = /from\(\s*'finora_cheque_events'\s*\)/.test(ops);
+    const declaresSource = /منبع: سرور/.test(ops) && /در دسترس نیست/.test(ops);
+    const fallsBack = /mirror/.test(ops);
+    check('CLQ-11e', 'تاریخچه از سرور خوانده می‌شود، بازگشت به آینه دارد و منبع را اعلام می‌کند',
+      readsServer && declaresSource && fallsBack,
+      'server=' + readsServer + ' source=' + declaresSource + ' fallback=' + fallsBack);
+  }
+
   // CLQ-11: dropdown وضعیت در HTML غیرفعال است و ادعای درست دارد
   {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
