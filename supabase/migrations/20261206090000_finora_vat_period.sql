@@ -41,9 +41,12 @@ as $$
     (select m.account_code from public.finora_tax_account_map m
       where m.owner_id = auth.uid() and m.company_id = p_company and m.role = p_role limit 1),
     case p_role
-      when 'vat_output'     then '2203'
-      when 'vat_input'      then '1105'
-      when 'vat_settlement' then '1102'
+      -- بر کدینگ واقعی مخزن: ۲۱۰۲ مالیات و عوارض پرداختنی، ۱۱۰۸ مالیات و
+      -- عوارض دریافتنی، ۱۱۰۱ صندوق و بانک. (پیش‌فرض‌های اولیهٔ من غلط بود:
+      -- ۲۲۰۳ «اسناد پرداختنی بلندمدت» است، نه VAT — گیت P09-m.)
+      when 'vat_output'     then '2102'
+      when 'vat_input'      then '1108'
+      when 'vat_settlement' then '1101'
       else null
     end);
 $$;
@@ -294,7 +297,8 @@ begin
   v_vat := round(v_net * v_rate, 0);   -- ریال؛ قاعدهٔ گرد کردن در بستهٔ roundگذاری قابل تغییر است
 
   v_out_acc  := public.finora_require_account(v_company, public.finora_tax_account(v_company,'vat_output'));
-  v_cust_acc := public.finora_require_account(v_company, coalesce(p_payload->>'customerAccountCode','1104'));
+  -- پیش‌فرض ۱۱۰۲ «حساب‌های دریافتنی» است (نه ۱۱۰۴ که در کدینگ «پیش‌پرداخت‌ها» است)
+  v_cust_acc := public.finora_require_account(v_company, coalesce(p_payload->>'customerAccountCode','1102'));
   v_rev_acc  := public.finora_require_account(v_company, coalesce(p_payload->>'revenueAccountCode','4101'));
 
   v_voucher := public.finora_post_event(jsonb_build_object(

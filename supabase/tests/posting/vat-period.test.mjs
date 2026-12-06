@@ -55,7 +55,7 @@ async function fresh() {
     [U, ORG, col, id, JSON.stringify(data)]);
   await put('companies', CO, {id: CO, name: 'x'});
   await put('fiscalYears', FY, {id: FY, companyId: CO, startDate: '1405/01/01', endDate: '1405/12/29', status: 'open'});
-  for (const [id, code, t] of [['A1102','1102','بانک'],['A1103','1103','موجودی'],['A1104','1104','دریافتنی'],['A1105','1105','VAT خرید'],['A2203','2203','VAT فروش'],['A4101','4101','فروش'],['A5101','5101','COGS']]) {
+  for (const [id, code, t] of [['A1101','1101','صندوق و بانک'],['A1102','1102','حساب‌های دریافتنی'],['A1103','1103','موجودی'],['A1108','1108','VAT خرید'],['A2102','2102','VAT فروش'],['A4101','4101','فروش'],['A5101','5101','COGS']]) {
     await put('accounts', id, {id, companyId: CO, code, title: t, active: true, postingAllowed: true});
   }
   await db.query("select public.finora_law_publish($1,'vat',1,$2,$3,$4::jsonb) j",
@@ -85,7 +85,7 @@ async function main() {
        where l.collection='journalLines' and l.owner_id=$1 order by 1`, [U]);
     const map = Object.fromEntries(l.rows.map((x) => [x.c, [Number(x.d), Number(x.cr)]]));
     record('P07-b', 'سند فروش سه خط دارد: مشتری بدهکار، فروش و VAT بستانکار',
-      map['1104'][0] === 1090000 && map['4101'][1] === 1000000 && map['2203'][1] === 90000,
+      map['1102'][0] === 1090000 && map['4101'][1] === 1000000 && map['2102'][1] === 90000,
       JSON.stringify(map));
   }
 
@@ -136,8 +136,8 @@ async function main() {
       voucherType: 'purchase', sourceType: 'purchase', sourceId: 'P1', sourceVersion: 1,
       lines: [
         {accountId: ids['5101'], debit: 400000, credit: 0},
-        {accountId: ids['1105'], debit: 36000, credit: 0},
-        {accountId: ids['1102'], debit: 0, credit: 436000},
+        {accountId: ids['1108'], debit: 36000, credit: 0},
+        {accountId: ids['1101'], debit: 0, credit: 436000},
       ]})]);
     const r = await call(db, 'select public.finora_vat_return($1,$2) j', [CO, 'Q1']);
     record('P07-f', 'اعتبار VAT خرید کسر می‌شود (۹۰٬۰۰۰ − ۳۶٬۰۰۰ = ۵۴٬۰۰۰)',
