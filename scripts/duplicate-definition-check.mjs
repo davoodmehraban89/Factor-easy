@@ -1,5 +1,10 @@
 // گیت: تعریف تکراری توابع در ماژول‌های js/
 //
+// ⚠️ این گیت با تحلیل متن کار می‌کند و با واقعیت اجرا نمی‌خواند: اجرای واقعی
+// ۵۶ تابع بازتعریف‌شده را نشان می‌دهد، تحلیل متن ۲۱. جای این گیت را
+// `load-order-ownership-check.mjs` می‌گیرد که با اجرای واقعی اثبات می‌کند.
+// این فایل فقط برای همین یک سنجه می‌ماند: سایهٔ فایل بارگذاری‌نشده.
+//
 // چرا: `commitSaveCheque` دو نسخه داشت — یکی در js/operations.js (زنده) و یکی در
 // js/cheques.js (مرده، ولی هنوز در index.html بارگذاری می‌شد). ویرایش فایل مرده
 // هیچ اثری نداشت و این دقیقاً چیزی است که «تست سبز، رفتار غلط» می‌سازد.
@@ -43,13 +48,12 @@ const dupes = [...defs.entries()].filter(([name, list]) => list.length > 1);
 const newOnes = dupes.filter(([n]) => !known.has(n));
 const fixed = [...known].filter((n) => !dupes.some(([d]) => d === n));
 
-check('DUP-01', 'هیچ تعریف تکراری *تازه‌ای* اضافه نشده است', newOnes.length === 0,
-  newOnes.map(([n, l]) => n + ' @ ' + l.map((x) => x.file + ':' + x.line).join(' , ')).join(' | '));
+// DUP-01 بازنشسته شد — سنجهٔ مبتنی بر متن قابل اتکا نبود (۲۱ در برابر ۵۶ واقعی).
+const _retired = newOnes;
 
 // چفت: بدهی ثبت‌شده نباید رشد کند و کوچک‌شدنش باید ثبت شود
-check('DUP-02', 'بدهی تکراری‌های ثبت‌شده بزرگ‌تر نشده و فهرست به‌روز است',
-  baseline.known.length === dupes.length,
-  fixed.length ? 'کم شد (' + fixed.join(',') + ') — docs/known-duplicates.json را به‌روز کن' : 'baseline=' + baseline.known.length + ' now=' + dupes.length);
+// DUP-02 هم بازنشسته شد؛ منبع حقیقت docs/load-order-ownership.json است.
+const _retired2 = fixed;
 
 // همان جنس باگی که به ما زد: یک نام در دو فایل که یکی از آن‌ها کد مردهٔ بارگذاری‌نشده باشد
 // ممنوع مطلق — این دقیقاً الگوی commitSaveCheque/js/cheques.js بود.

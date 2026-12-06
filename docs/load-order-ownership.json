@@ -1,0 +1,485 @@
+{
+ "note": "تولیدشده توسط scripts/load-order-ownership-check.mjs — با --update بازتولید می‌شود.",
+ "generatedFrom": "اجرای واقعی همهٔ اسکریپت‌ها به ترتیب مرورگر",
+ "totalGlobals": 685,
+ "redefinedCount": 56,
+ "redefined": [
+  {
+   "name": "applyLicenseDurationChange",
+   "chain": [
+    "admin",
+    "platform-modules"
+   ],
+   "owner": "platform-modules"
+  },
+  {
+   "name": "buildElectronicDocPage",
+   "chain": [
+    "print",
+    "taxpayer-print"
+   ],
+   "owner": "taxpayer-print"
+  },
+  {
+   "name": "buildTaxLogo",
+   "chain": [
+    "print",
+    "taxpayer-print"
+   ],
+   "owner": "taxpayer-print"
+  },
+  {
+   "name": "buildUserFromRows",
+   "chain": [
+    "core",
+    "platform-modules"
+   ],
+   "owner": "platform-modules"
+  },
+  {
+   "name": "cancelProductEdit",
+   "chain": [
+    "products",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "canShowShellCommand",
+   "chain": [
+    "ui",
+    "platform-modules"
+   ],
+   "owner": "platform-modules"
+  },
+  {
+   "name": "commitSaveContact",
+   "chain": [
+    "contacts",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "commitSaveExpense",
+   "chain": [
+    "expenses",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "commitSaveInvoice",
+   "chain": [
+    "invoices",
+    "patches"
+   ],
+   "owner": "patches"
+  },
+  {
+   "name": "commitSaveProduct",
+   "chain": [
+    "products",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "deleteContact",
+   "chain": [
+    "contacts",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "deleteProduct",
+   "chain": [
+    "products",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "downloadAccountsExcelTemplate",
+   "chain": [
+    "accounting-foundation",
+    "ux-hardening-r2"
+   ],
+   "owner": "ux-hardening-r2"
+  },
+  {
+   "name": "downloadContactsExcelTemplate",
+   "chain": [
+    "contacts",
+    "ux-hardening-r2"
+   ],
+   "owner": "ux-hardening-r2"
+  },
+  {
+   "name": "downloadInvoiceItemsExcelTemplate",
+   "chain": [
+    "commercial-rnd",
+    "ux-hardening-r2"
+   ],
+   "owner": "ux-hardening-r2"
+  },
+  {
+   "name": "downloadProductsExcelTemplate",
+   "chain": [
+    "products",
+    "ux-hardening-r2"
+   ],
+   "owner": "ux-hardening-r2"
+  },
+  {
+   "name": "editProduct",
+   "chain": [
+    "products",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "enterApp",
+   "chain": [
+    "core",
+    "idle-and-reports",
+    "organization-rbac",
+    "organization-invitations",
+    "platform-modules",
+    "organization-shell"
+   ],
+   "owner": "organization-shell"
+  },
+  {
+   "name": "enterpriseEndServiceEstimate",
+   "chain": [
+    "enterprise-iran",
+    "enterprise-iran-v2"
+   ],
+   "owner": "enterprise-iran-v2"
+  },
+  {
+   "name": "enterpriseRender",
+   "chain": [
+    "enterprise-iran",
+    "enterprise-iran-v2"
+   ],
+   "owner": "enterprise-iran-v2"
+  },
+  {
+   "name": "fetchCurrentUser",
+   "chain": [
+    "core",
+    "organization-rbac"
+   ],
+   "owner": "organization-rbac"
+  },
+  {
+   "name": "finoraOpenInvoiceType",
+   "chain": [
+    "commercial-rnd",
+    "ux-hardening-r2"
+   ],
+   "owner": "ux-hardening-r2"
+  },
+  {
+   "name": "handleInvoiceContactChange",
+   "chain": [
+    "projects",
+    "accounting-foundation-render"
+   ],
+   "owner": "accounting-foundation-render"
+  },
+  {
+   "name": "handleLogout",
+   "chain": [
+    "core",
+    "idle-and-reports"
+   ],
+   "owner": "idle-and-reports"
+  },
+  {
+   "name": "navigateShell",
+   "chain": [
+    "ui",
+    "platform-modules",
+    "office-automation"
+   ],
+   "owner": "office-automation"
+  },
+  {
+   "name": "officeMarkReadEvidence",
+   "chain": [
+    "office-mature",
+    "office-workflow"
+   ],
+   "owner": "office-workflow"
+  },
+  {
+   "name": "officeOpenRecord",
+   "chain": [
+    "office-automation",
+    "office-mature",
+    "office-workflow"
+   ],
+   "owner": "office-workflow"
+  },
+  {
+   "name": "officeReferPrompt",
+   "chain": [
+    "office-rbac",
+    "office-mature"
+   ],
+   "owner": "office-mature"
+  },
+  {
+   "name": "officeRegister",
+   "chain": [
+    "office-automation",
+    "office-rbac"
+   ],
+   "owner": "office-rbac"
+  },
+  {
+   "name": "officeRender",
+   "chain": [
+    "office-automation",
+    "office-rbac",
+    "office-mature"
+   ],
+   "owner": "office-mature"
+  },
+  {
+   "name": "officeSaveDraft",
+   "chain": [
+    "office-automation",
+    "office-rbac"
+   ],
+   "owner": "office-rbac"
+  },
+  {
+   "name": "officeSaveRegistry",
+   "chain": [
+    "office-automation",
+    "office-rbac"
+   ],
+   "owner": "office-rbac"
+  },
+  {
+   "name": "openLicenseEditModal",
+   "chain": [
+    "admin",
+    "platform-modules"
+   ],
+   "owner": "platform-modules"
+  },
+  {
+   "name": "openModule",
+   "chain": [
+    "ui",
+    "platform-modules"
+   ],
+   "owner": "platform-modules"
+  },
+  {
+   "name": "pullAll",
+   "chain": [
+    "sync",
+    "organization-rbac"
+   ],
+   "owner": "organization-rbac"
+  },
+  {
+   "name": "purDownloadExcelTemplate",
+   "chain": [
+    "commercial-rnd",
+    "ux-hardening-r2"
+   ],
+   "owner": "ux-hardening-r2"
+  },
+  {
+   "name": "purRefreshProjects",
+   "chain": [
+    "purchases",
+    "accounting-foundation-render"
+   ],
+   "owner": "accounting-foundation-render"
+  },
+  {
+   "name": "refreshAllSurfaces",
+   "chain": [
+    "ui",
+    "purchases",
+    "commercial-rnd",
+    "payments",
+    "ux-hardening-r2",
+    "platform-modules",
+    "organization-shell"
+   ],
+   "owner": "organization-shell"
+  },
+  {
+   "name": "refreshExpenseProjects",
+   "chain": [
+    "operations",
+    "accounting-foundation-render"
+   ],
+   "owner": "accounting-foundation-render"
+  },
+  {
+   "name": "renderContacts",
+   "chain": [
+    "contacts",
+    "projects",
+    "operations",
+    "drilldown"
+   ],
+   "owner": "drilldown"
+  },
+  {
+   "name": "renderDashboard",
+   "chain": [
+    "invoices",
+    "drilldown"
+   ],
+   "owner": "drilldown"
+  },
+  {
+   "name": "renderExpenses",
+   "chain": [
+    "expenses",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "renderInvoices",
+   "chain": [
+    "invoices",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "renderModulePanel",
+   "chain": [
+    "ui",
+    "platform-modules"
+   ],
+   "owner": "platform-modules"
+  },
+  {
+   "name": "renderProducts",
+   "chain": [
+    "products",
+    "operations"
+   ],
+   "owner": "operations"
+  },
+  {
+   "name": "requestD2EditType",
+   "chain": [
+    "request-workflow-d2",
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestD2NewType",
+   "chain": [
+    "request-workflow-d2",
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestD3bAddStep",
+   "chain": [
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestD3bMoveStep",
+   "chain": [
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestD3bOpenTimeline",
+   "chain": [
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestD3bPublishCombined",
+   "chain": [
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestD3bRemoveStep",
+   "chain": [
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestD3bStepChange",
+   "chain": [
+    "request-workflow-d3b",
+    "request-workflow-d3c"
+   ],
+   "owner": "request-workflow-d3c"
+  },
+  {
+   "name": "requestsRender",
+   "chain": [
+    "office-automation",
+    "request-workflow-d2",
+    "request-workflow-d3b",
+    "request-workflow-d3c",
+    "request-workflow-d4a"
+   ],
+   "owner": "request-workflow-d4a"
+  },
+  {
+   "name": "runSync",
+   "chain": [
+    "sync",
+    "organization-rbac"
+   ],
+   "owner": "organization-rbac"
+  },
+  {
+   "name": "showOrganizationAccessManager",
+   "chain": [
+    "organization-rbac",
+    "organization-invitations",
+    "organization-enterprise-ux"
+   ],
+   "owner": "organization-enterprise-ux"
+  }
+ ],
+ "criticalRedefined": [
+  "commitSaveInvoice",
+  "commitSaveExpense",
+  "commitSaveContact",
+  "commitSaveProduct",
+  "enterApp",
+  "refreshAllSurfaces",
+  "pullAll"
+ ]
+}

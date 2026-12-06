@@ -65,6 +65,8 @@ jobs:
         run: node scripts/cheque-server-adapter-check.mjs
       - name: Duplicate global definitions (a dead shadow copy is how we got burned)
         run: node scripts/duplicate-definition-check.mjs
+      - name: Runtime load-order ownership (which definition actually wins)
+        run: node scripts/load-order-ownership-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)
         run: node scripts/posting-orchestrator-self-check.mjs
       - name: Independent auditor self-check (must catch faked claims)
