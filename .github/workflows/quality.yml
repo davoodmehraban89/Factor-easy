@@ -37,6 +37,8 @@ jobs:
         run: node --test supabase/tests/posting/posting-engine.test.mjs
       - name: Invoice allocation guard (R2 gate G08 - settleable ceiling, lock, isolation)
         run: node --test supabase/tests/posting/allocation-guard.test.mjs
+      - name: Segregation of duties gates (R2 gate G09 - amount threshold, no self-approval)
+        run: node --test supabase/tests/posting/sod-approval.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)

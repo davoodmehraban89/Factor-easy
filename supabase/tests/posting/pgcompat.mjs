@@ -105,3 +105,16 @@ export async function installExistingRepoGuards(db) {
       and coalesce(data->>'sourceId','')<>'';
   `);
 }
+
+// جدول profiles (نقش کاربر) — معادل واقعی مخزن برای آزمون‌های SoD.
+export async function installProfilesSchema(db) {
+  await db.exec(`
+    create table if not exists public.profiles (
+      id uuid primary key,
+      username text,
+      role text not null default 'user' check (role in ('user','admin')),
+      organization_id uuid,
+      created_at timestamptz not null default now()
+    );
+  `);
+}
