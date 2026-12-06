@@ -795,6 +795,13 @@ body{background:#f6f9fc}
 
 <div class="modal-backdrop" id="modal-user-onboarding"><div class="modal-card" style="max-width:520px"><h3 style="font-size:18px;margin-bottom:6px">خوش آمدید به فینورا</h3><p style="font-size:12.5px;color:var(--text-muted);line-height:1.9;margin-bottom:14px">برای شخصی‌سازی محیط کاری، نام و نقش حرفه‌ای خودتان را مشخص کنید. این نقش فقط برای تجربه کاربری است و دسترسی «مدیر سیستم» ایجاد نمی‌کند.</p><div class="form-group"><label>نام و نام خانوادگی</label><input id="onboarding-full-name" class="form-control" maxlength="80" placeholder="مثلاً محمد رضایی" autocomplete="name"></div><div class="form-group"><label>در فینورا با چه نقشی کار می‌کنید؟</label><select id="onboarding-professional-role" class="form-control"><option value="business_owner">مالک / مدیر کسب‌وکار</option><option value="financial_manager">مدیر مالی</option><option value="chief_accountant">رئیس حسابداری</option><option value="accountant">حسابدار</option><option value="treasury">خزانه‌دار</option><option value="sales">فروش / بازرگانی</option><option value="warehouse">انباردار</option><option value="auditor">حسابرس / ناظر</option><option value="other">سایر</option></select></div><button class="btn btn-primary" style="width:100%;margin-top:12px" onclick="saveUserOnboarding()">ذخیره و ورود به محیط کار</button></div></div>
 
+<div class="modal-backdrop" id="cheque-history-modal">
+<div class="modal-card" style="max-width:560px">
+<h3 style="font-size:17px;margin-bottom:4px" id="cheque-history-title">تاریخچهٔ چک</h3>
+<p style="font-size:12px;color:var(--text-muted);margin-bottom:14px">هر تغییر وضعیت یک رویداد ثبت‌شده است؛ تاریخچه قابل ویرایش یا حذف نیست.</p>
+<div id="cheque-history-body" style="max-height:52vh;overflow-y:auto"></div>
+<button class="btn btn-secondary" style="width:100%;margin-top:14px" onclick="closeChequeHistory()">بستن</button>
+</div></div>
 <div class="modal-backdrop" id="modal-quick-contact">
 <div class="modal-card">
 <h3 style="font-size:16px;margin-bottom:12px">➕ تعریف سریع خریدار</h3>

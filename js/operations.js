@@ -73,17 +73,87 @@ window.changeChequeStatus=async function(id,toStatus,reason){
   if(!adp){alert('آداپتر چک بارگذاری نشده است.');return;}
   const q=getMyCheques().find(x=>x.id===id);
   if(!q)return;
+  const from=q.status||'registered';
   try{
-    const res=await adp.changeChequeStatus(id,toStatus,{reason});
+    const res=await adp.changeChequeStatus(id,toStatus,{reason,direction:q.direction,occurredAt:getJalaliNumeric()});
     // آینهٔ محلی فقط پس از تأیید سرور به‌روز می‌شود (نه پیش از آن)
     q.status=(res&&res.toStatus)||toStatus;
+    // تاریخچهٔ محلی فقط بازتاب رویداد تأییدشده است، نه منبع حقیقت
+    if(!Array.isArray(datastore.chequeEvents))datastore.chequeEvents=[];
+    datastore.chequeEvents.push({id:'CHEV_'+Date.now(),ownerUserId:currentUser.id,chequeId:id,
+      fromStatus:from,toStatus:q.status,reason:reason||'',at:getJalaliNumeric(),
+      voucherId:(res&&res.voucherId)||''});
     saveDatastore();refreshAllSurfaces();
     return res;
   }catch(e){alert('تغییر وضعیت انجام نشد: '+e.message);}
 };
 window.deleteCheque=function(id){if(!requireWrite())return;const q=getMyCheques().find(x=>x.id===id);if(!q)return;if(q.status&&q.status!=='registered')return alert('چک تعیین‌تکلیف‌شده برای حفظ سابقه قابل حذف نیست.');if(!confirm('این چک ثبت‌شده حذف شود؟'))return;if(eq===id)resetCheque();datastore.cheques=datastore.cheques.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
-function chequeStatusLabel(status){return status==='cleared'?'وصول / پرداخت شده':status==='bounced'?'برگشتی / ناموفق':status==='cancelled'?'باطل شده':'در جریان';}
-window.renderCheques=function(){const tb=$('cheques-ledger-table-body'),list=getMyCheques();if(!tb)return;tb.innerHTML=list.length?list.map(q=>`<tr><td>${q.direction==='inbound'?'دریافتی':'پرداختی'}</td><td>${esc(q.contactName||'—')}</td><td>${esc(q.bank)} - ${esc(q.sayad_id)}</td><td>${fmt(q.amount)}</td><td>${esc(q.due_date)}</td><td>${esc(chequeStatusLabel(q.status))}</td><td><button class="btn btn-secondary btn-inline" onclick="editCheque('${q.id}')">✏️ اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deleteCheque('${q.id}')">حذف</button></td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px">چکی ثبت نشده است.</td></tr>';};
+function chequeStatusLabel(status){return status==='cleared'?'وصول / پرداخت شده':status==='bounced'?'برگشتی / ناموفق':status==='cancelled'?'باطل شده':status==='deposited'?'خوابانده شده':status==='settled'?'تسویه‌شده':status==='endorsed'?'واگذارشده':status==='returned'?'عودت‌شده':status==='redeposited'?'وصول مجدد':status==='registered'?'در جریان':'—';}
+
+// دکمه‌های رویداد چک — هر دکمه فقط اگر سرور آن انتقال را مجاز بداند نشان داده
+// می‌شود (ADR-018). لیست انتقال‌ها آینهٔ گراف سرور است، نه حدس رابط کاربری.
+const CHEQUE_NEXT = {
+  registered: ['deposited', 'cleared', 'endorsed', 'cancelled'],
+  deposited: ['cleared', 'bounced', 'cancelled'],
+  bounced: ['returned', 'redeposited'],
+  redeposited: ['cleared', 'bounced'],
+  cleared: ['settled'],
+  endorsed: ['cleared', 'bounced'],
+};
+const CHEQUE_EVENT_LABEL = {
+  deposited: '🏦 خواباندن', cleared: '✅ وصول', bounced: '↩️ برگشت',
+  returned: '📤 عودت به مشتری', redeposited: '🔁 وصول مجدد',
+  settled: '🏁 تسویه', endorsed: '🤝 واگذاری', cancelled: '🚫 ابطال',
+};
+// این انتقال‌ها بی دلیل پذیرفته نمی‌شوند (سرور هم همین را می‌خواهد)
+const CHEQUE_NEEDS_REASON = ['bounced', 'cancelled', 'returned', 'redeposited'];
+
+function chequeEventButtons(q){
+  const adp = window.FinoraChequeAdapter;
+  if(!adp) return '';
+  const next = CHEQUE_NEXT[q.status || 'registered'] || [];
+  return next.filter(to => adp.canChangeStatus(q.status || 'registered', to, q.direction))
+    .map(to => `<button class="btn btn-secondary btn-inline" onclick="requestChequeEvent('${q.id}','${to}')">${CHEQUE_EVENT_LABEL[to] || to}</button>`)
+    .join(' ');
+}
+
+window.requestChequeEvent = async function(id, to){
+  if(!requireWrite() || !currentUser) return;
+  const q = getMyCheques().find(x => x.id === id);
+  if(!q) return;
+  let reason = null;
+  if(CHEQUE_NEEDS_REASON.includes(to)){
+    reason = prompt('دلیل «' + (CHEQUE_EVENT_LABEL[to] || to) + '» را بنویسید (اجباری):', '');
+    if(reason === null) return;                       // کاربر انصراف داد
+    reason = String(reason).trim();
+    if(!reason) return alert('این رویداد بدون دلیل ثبت نمی‌شود.');
+  }
+  try{
+    await window.changeChequeStatus(id, to, reason);
+    if(typeof renderChequeHistory === 'function') renderChequeHistory(id);
+  }catch(e){ /* changeChequeStatus خودش پیام می‌دهد */ }
+};
+
+window.renderCheques=function(){const tb=$('cheques-ledger-table-body'),list=getMyCheques();if(!tb)return;tb.innerHTML=list.length?list.map(q=>`<tr><td>${q.direction==='inbound'?'دریافتی':'پرداختی'}</td><td>${esc(q.contactName||'—')}</td><td>${esc(q.bank)} - ${esc(q.sayad_id)}</td><td>${fmt(q.amount)}</td><td>${esc(q.due_date)}</td><td>${esc(chequeStatusLabel(q.status))}</td><td><button class="btn btn-secondary btn-inline" onclick="openChequeHistory('${q.id}')">🕘 تاریخچه</button> ${q.status==='registered'?`<button class="btn btn-secondary btn-inline" onclick="editCheque('${q.id}')">✏️ اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deleteCheque('${q.id}')">حذف</button>`:''} ${chequeEventButtons(q)}</td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px">چکی ثبت نشده است.</td></tr>';};
+window.renderChequeHistory = function(id){
+  const q = getMyCheques().find(x => x.id === id);
+  const box = $('cheque-history-body');
+  if(!box || !q) return;
+  const evs = (datastore.chequeEvents || []).filter(e => e.chequeId === id);
+  box.innerHTML = evs.length
+    ? evs.map(e => `<div class="mini-row"><span>${esc(chequeStatusLabel(e.fromStatus))} → ${esc(chequeStatusLabel(e.toStatus))}</span><span>${esc(e.reason || '—')}</span><span style="color:var(--text-muted)">${esc(e.at || '')}</span></div>`).join('')
+    : '<div style="color:var(--text-muted);padding:8px">رویدادی ثبت نشده است.</div>';
+};
+window.openChequeHistory = function(id){
+  const q = getMyCheques().find(x => x.id === id);
+  if(!q) return;
+  if(!$('cheque-history-modal')) return;
+  $('cheque-history-title').textContent = 'تاریخچهٔ چک ' + (q.sayad_id || '');
+  window.renderChequeHistory(id);
+  $('cheque-history-modal').classList.add('active');
+};
+window.closeChequeHistory = function(){ if($('cheque-history-modal')) $('cheque-history-modal').classList.remove('active'); };
+
 
 // هزینه/درآمد
 function refreshExpenseProjects(){

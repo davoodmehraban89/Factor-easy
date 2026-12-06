@@ -38,12 +38,24 @@
     };
   }
 
+  // نگاشت جهت محلی به واژگان سرور.
+  // قرارداد سرور (finora_cheque_transition_allowed) برای انتقال‌های حساس
+  // 'received' می‌خواهد، ولی رابط کاربری 'inbound' ذخیره می‌کند. بی این نگاشت،
+  // دکمهٔ «خواباندن» در دنیای واقعی همیشه رد می‌شد — و گیت من آن را نمی‌گرفت
+  // چون موتور شبیه‌سازی‌شده‌اش بررسی جهت نداشت.
+  const SERVER_DIRECTION = { inbound: 'received', outbound: 'paid' };
+  function toServerDirection(direction) {
+    const d = String(direction || '').toLowerCase();
+    return SERVER_DIRECTION[d] || (d === 'received' || d === 'paid' ? d : '');
+  }
+
   // تغییر وضعیت: فقط از مسیر سرور. خروجی سرور منبع حقیقت است، نه حدس کلاینت.
   async function changeChequeStatus(chequeId, toStatus, opts) {
     const o = opts || {};
     const result = await engine().chequeTransition({
       chequeId: chequeId,
       toStatus: toStatus,
+      direction: toServerDirection(o.direction),
       reason: o.reason || null,
       occurredAt: o.occurredAt || null,
     }, o);
@@ -56,7 +68,7 @@
   // پیش‌بینی محلی فقط برای UX است؛ تصمیم نهایی با سرور است.
   function canChangeStatus(from, to, direction) {
     try {
-      return engine().chequeTransitionAllowed(from, to, direction) === true;
+      return engine().chequeTransitionAllowed(from, to, toServerDirection(direction)) === true;
     } catch (e) {
       return false; // موتور نیست ⇒ «نمی‌دانم» را «مجاز» نمی‌خوانیم
     }
@@ -87,6 +99,7 @@
     initialChequeRecord,
     changeChequeStatus,
     canChangeStatus,
+    toServerDirection,
     isChequeEditable,
     applyEditableFields,
     EDITABLE_FIELDS,
