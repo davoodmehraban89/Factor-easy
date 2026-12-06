@@ -43,7 +43,7 @@
       "title": "انبار: Kardex سروری",
       "gate": {
         "kind": "test",
-        "cmd": "node --test supabase/tests/posting/inventory-kardex.test.mjs",
+        "cmd": "node --test supabase/tests/posting/stock-kardex.test.mjs",
         "minGates": 12
       }
     },
