@@ -183,9 +183,9 @@ async function main() {
     await setThreshold(db, 100000000);
     const v = await post(db, 500000000);
     // سند را موقتاً در دسترس کاربر عادی می‌گذاریم تا نقش سنجیده شود، نه دسترسی.
-    try {
+    // گام آماده‌سازی باید صریح شکست بخورد؛ خطای بلعیده‌شده با یک console.log
+    // همان الگویی است که «سبز» را از «ناشناخته» غیرقابل تفکیک می‌کند (گیت P10-t).
     await db.query("insert into public.records(owner_id,organization_id,collection,id,data) select $1, organization_id, collection, id, data from public.records where id=$2 on conflict do nothing", [U_PLAIN, v.voucherId]);
-    } catch (e) { console.log('DIAG copy threw:', String(e.message).slice(0,60)); }
     let code = '';
     try { await approveAs(db, U_PLAIN, v.voucherId, 'reverse', 'تلاش'); }
     catch (e) { code = codeOf(e); }

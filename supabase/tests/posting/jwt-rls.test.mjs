@@ -220,6 +220,37 @@ async function main() {
       r.rows.length + ' تابع بدون search_path');
   }
 
+  // P10-s: دروازهٔ فاز، «نسنجیده» را با «سبز» یکی نمی‌گیرد
+  //      (خودم یک‌بار این اشتباه را کردم: با نبود pglite نوشت «۱/۱ برآورده می‌کند»)
+  {
+    const db = await boot();          // فقط برای زنده‌ماندن هارنس
+    const gateSrc = readFileSync(new URL('../../../scripts/phase-gate.mjs', import.meta.url), 'utf8');
+    const countsEnvAsDone = /const done = results\.filter\(\(r\) => r\.ok\)\.length/.test(gateSrc);
+    const excludesEnv = /filter\(\(r\) => r\.ok && !r\.env\)/.test(gateSrc);
+    const exitSeparates = /results\[0\]\.env \? 2/.test(gateSrc);
+    record('P10-s', 'دروازهٔ فاز، حالت «نسنجیده» را از «سبز» و «شکست» جدا می‌کند',
+      !countsEnvAsDone && excludesEnv && exitSeparates,
+      'excludesEnv=' + excludesEnv + ' exit=' + exitSeparates);
+  }
+
+  // P10-t: هیچ گیت ثبت، خطا را «سبز» نمی‌شمارد (بدون catch بی‌صدا)
+  {
+    const suites = readdirSync(new URL('.', import.meta.url)).filter((f) => f.endsWith('.test.mjs'));
+    const silent = [];
+    for (const f of suites) {
+      const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+      // هر catch که بدون exit کد غیرصفر یا بدون انتساب شکست، فقط لاگ کند
+      for (const m of src.matchAll(/catch\s*\([^)]*\)\s*\{([^}]{0,200})\}/g)) {
+        const body = m[1];
+        if (/console\.log/.test(body) && !/failures\+\+|process\.exit|record\(/.test(body)) {
+          silent.push(f);
+        }
+      }
+    }
+    record('P10-t', 'هیچ بستهٔ آزمونی خطا را بی‌صدا «سبز» نمی‌شمارد', silent.length === 0,
+      silent.slice(0, 3).join(' ') || 'checked ' + suites.length + ' suites');
+  }
+
   finish();
 }
 

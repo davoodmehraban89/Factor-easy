@@ -32,9 +32,21 @@ function evaluate(phase) {
       const out = (r.stdout || '') + (r.stderr || '');
       const gates = (out.match(/^# (PASS|FAIL)\s/gm) || []).length ||
                     (out.match(/^(PASS|FAIL)\s/gm) || []).length;
-      if (r.status !== 0) reasons.push(`آزمون قرمز است (exit=${r.status})`);
-      if (gates < (gate.minGates || 0)) reasons.push(`تعداد gate کم است: ${gates} < ${gate.minGates}`);
-      if (reasons.length === 0) reasons.push(`OK: ${gates} gate سبز`);
+
+      // تفکیک «محیط ناقص» از «آزمون قرمز».
+      // چرا: یک‌بار در همین پروژه، نبودن node_modules باعث شد دروازه ۱/۱۰ بدهد و
+      // به‌اشتباه «نقص کد» خوانده شود. یک دروازه که محیط ناقص را با شکست واقعی
+      // اشتباه می‌گیرد، خودش منبع نتیجهٔ گمراه‌کننده است.
+      const envBroken = /ERR_MODULE_NOT_FOUND|Cannot find (module|package)/.test(out);
+      if (envBroken) {
+        const dep = (out.match(/Cannot find package '([^']+)'/) || [])[1] || 'یک وابستگی‌';
+        reasons.push(`ENV: وابستگی نصب نیست (${dep}) — نقص کد نیست؛ ` +
+                     'اجرا کن: npm install --no-save @electric-sql/pglite@0.2.17');
+      } else {
+        if (r.status !== 0) reasons.push(`آزمون قرمز است (exit=${r.status})`);
+        if (gates < (gate.minGates || 0)) reasons.push(`تعداد gate کم است: ${gates} < ${gate.minGates}`);
+        if (reasons.length === 0) reasons.push(`OK: ${gates} gate سبز`);
+      }
     }
   }
 
@@ -44,8 +56,9 @@ function evaluate(phase) {
     if (r.status !== 0) reasons.push(`دستور شکست خورد: ${t}`);
   }
 
-  const ok = !reasons.some((x) => !x.startsWith('OK:'));
-  return {n: phase.n, title: phase.title, ok, reasons};
+  const env = reasons.some((x) => x.startsWith('ENV:'));
+  const ok = !reasons.some((x) => !x.startsWith('OK:') && !x.startsWith('ENV:'));
+  return {n: phase.n, title: phase.title, ok, env, reasons};
 }
 
 const list = only ? plan.phases.filter((p) => p.n === only) : plan.phases;
@@ -55,12 +68,23 @@ console.log(`دروازهٔ فاز — ${plan.project}`);
 for (const phase of list) {
   const r = evaluate(phase);
   results.push(r);
-  const mark = r.ok ? 'PASS' : (r.reasons.some((x) => /نیست|قرمز|کم است|شکست/.test(x)) ? 'FAIL' : 'PENDING');
+  // ENV یعنی «نتوانستم بسنجم»، نه «شکست خورد» — هرگز با FAIL یکی گرفته نمی‌شود
+  const mark = r.ok ? (r.env ? 'ENV?' : 'PASS')
+    : (r.reasons.some((x) => /نیست|قرمز|کم است|شکست/.test(x)) ? 'FAIL' : 'PENDING');
   console.log(`${mark}  فاز ${String(r.n).padStart(2)}  ${r.title}`);
   for (const reason of r.reasons) console.log(`        · ${reason}`);
 }
 
-const done = results.filter((r) => r.ok).length;
+// فازی که نتوان سنجید، «برآورده‌شده» شمرده نمی‌شود.
+// نسخهٔ اول ENV را در شمارش حساب می‌کرد و می‌نوشت «۱/۱ برآورده می‌کند» — همان
+// سبزِ دروغی که این پروژه می‌خواست حذف کند (گیت P10-s این را می‌سنجد).
+const done = results.filter((r) => r.ok && !r.env).length;
+const envCount = results.filter((r) => r.env).length;
 console.log(`\n${done}/${results.length} فاز معیار پذیرش را برآورده می‌کند`);
-if (only) process.exit(results[0].ok ? 0 : 1);
+if (envCount) {
+  console.log(`⚠️  ${envCount} فاز به‌دلیل نبود وابستگی سنجیده نشد (ENV?) — این «سبز» نیست ` +
+              'و «قرمز» هم نیست؛ ابتدا وابستگی را نصب کن.');
+}
+// خروج ۲ برای «نسنجیده» — از «سبز» (۰) و «شکست» (۱) جدا
+if (only) process.exit(results[0].env ? 2 : (results[0].ok ? 0 : 1));
 process.exit(done === results.length ? 0 : (results.some((r) => r.ok) ? 0 : 1));
