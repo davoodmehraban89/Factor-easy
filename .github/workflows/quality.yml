@@ -51,6 +51,8 @@ jobs:
         run: node --test supabase/tests/posting/cogs.test.mjs
       - name: Versioned law packages (phase 6 - effective-dated rates, immutable, no overlap)
         run: node --test supabase/tests/posting/law-package.test.mjs
+      - name: Period VAT and official return (phase 7 - rate from law package, filing lock, settlement)
+        run: node --test supabase/tests/posting/vat-period.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)
