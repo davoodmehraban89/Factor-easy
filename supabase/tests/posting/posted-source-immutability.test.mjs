@@ -259,6 +259,96 @@ async function main() {
     record('POS-15', 'قطعی‌شدن بهانهٔ عوض کردن سند دفتر ارجاع‌شده نمی‌شود', !r.ok, r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 55));
   }
 
+  // POS-16: نوع دادهٔ غلط باید «نوع غلط» گزارش شود، نه پیام گمراه‌کننده
+  {
+    const db = await freshDb();
+    const bad = await attempt(() => db.query(
+      "insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'invoices','INV-16',$3::jsonb)",
+      [U, ORG, JSON.stringify({id: 'INV-16', accountingStatus: ['posted']})]));
+    const nul = await attempt(() => db.query(
+      "insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'invoices','INV-16b',$3::jsonb)",
+      [U, ORG, JSON.stringify({id: 'INV-16b', accountingStatus: null})]));
+    record('POS-16', 'وضعیت غیررشته‌ای با کد نوع رد می‌شود و null مثل غایب رفتار می‌کند',
+      !bad.ok && /FINORA_ACCOUNTING_STATUS_TYPE/.test(bad.code) && nul.ok,
+      'type=' + bad.code + ' null=' + nul.ok);
+  }
+
+  // POS-17: مقادیر نزدیک ولی نامعتبر (فاصله، حروف بزرگ، وضعیت ناشناخته) نمی‌توانند قفل را دور بزنند
+  {
+    const db = await freshDb();
+    const a = await attempt(() => db.query(
+      "insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'invoices','INV-17a',$3::jsonb)",
+      [U, ORG, JSON.stringify({id: 'INV-17a', accountingStatus: ' POSTED '})]));
+    const b = await attempt(() => db.query(
+      "insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'invoices','INV-17b',$3::jsonb)",
+      [U, ORG, JSON.stringify({id: 'INV-17b', accountingStatus: 'finalized'})]));
+    record('POS-17', 'واریانت‌های وضعیت (« POSTED »، «finalized») هم پذیرفته نمی‌شوند',
+      !a.ok && !b.ok, 'padded=' + a.ok + ' unknown=' + b.ok);
+  }
+
+  // POS-18 (خصمانه): دور زدن گارد با دستکاری نام مجموعه
+  // گارد با `old.collection = any(financial)` مقایسه می‌کند. اگر بتوان مجموعه را
+  // با حروف بزرگ یا فاصله نوشت، گارد رد می‌شود و همچنان رکورد از نوع مالی است.
+  // (در این مخزن check constraint مجموعه را محدود می‌کند، ولی اتکا به یک لایه
+  //  تنها یعنی یک لایهٔ از کار افتاده = شکاف کامل.)
+  {
+    const db = await freshDb();
+    const variants = ['Invoices', 'INVOICES', ' invoices', 'invoices '];
+    const accepted = [];
+    for (const v of variants) {
+      const r = await attempt(() => db.query(
+        "insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,$3,'INV-18',$4::jsonb)",
+        [U, ORG, v, JSON.stringify({id: 'INV-18', accountingStatus: 'posted'})]));
+      if (r.ok) accepted.push(v);
+    }
+    record('POS-18', 'نام مجموعه با حروف بزرگ/فاصله نمی‌تواند گارد را دور بزند',
+      accepted.length === 0, accepted.length ? 'پذیرفته شد: ' + accepted.join('|') : 'همه رد شدند');
+  }
+
+  // POS-19 (خصمانه): محتوای بسیار بزرگ و کاراکترهای کنترلی در فیلدهای دیگر
+  // نباید گارد را بشکند یا خطای غیرمنتظره بدهد.
+  {
+    const db = await freshDb();
+    const big = 'x'.repeat(200000);
+    // کاراکترهای کنترلی با کد واقعی. خود PostgreSQL هم U+0000 را در jsonb نمی‌پذیرد،
+    // پس آزمون چیزی نمی‌سازد که پایگاه داده هرگز نمی‌پذیرد: U+0001، U+001F و U+202E.
+    const weird = String.fromCharCode(1) + String.fromCharCode(31) + String.fromCharCode(0x202e) + '۹۹۹';
+    const r = await attempt(() => db.query(
+      "insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'invoices','INV-19',$3::jsonb)",
+      [U, ORG, JSON.stringify({id: 'INV-19', accountingStatus: 'draft', note: big, weird})]));
+    const posted = await attempt(() => patch(db, 'invoices', 'INV-19', {accountingStatus: 'posted'}));
+    record('POS-19', 'محتوای بزرگ/کنترلی گارد را نمی‌شکند و قطعی‌شدن بی‌سند هنوز رد می‌شود',
+      r.ok && !posted.ok && /WITHOUT_VOUCHER/.test(posted.code),
+      'insert=' + r.ok + (r.ok ? '' : ' (' + r.code.slice(0, 40) + ')') + ' post=' + (posted.code || 'ACCEPTED'));
+  }
+
+  // POS-20 (خصمانه): تلاش برای قطعی‌کردن با سند دفتری که «برگشتی» است
+  // سند برگشتی یعنی رد حسابداری باطل شده؛ قطعی‌کردن سند منبع روی آن بی‌معناست.
+  {
+    const db = await freshDb();
+    await put(db, 'invoices', 'INV-20', {grandTotal: 100, accountingStatus: 'draft'});
+    await put(db, 'journalVouchers', 'V20', {number: 'JV-20', status: 'draft', companyId: CO});
+    await patch(db, 'invoices', 'INV-20', {journalVoucherId: 'V20'});
+    // سند دفتر به «برگشتی» می‌رود (از draft مجاز است)، سپس تلاش برای قطعی‌کردن
+    await attempt(() => db.query("update public.records set data = data || '{\"status\":\"reversed\"}'::jsonb where collection='journalVouchers' and id='V20'"));
+    const r = await attempt(() => patch(db, 'invoices', 'INV-20', {accountingStatus: 'posted'}));
+    record('POS-20', 'قطعی‌شدن روی سند دفتریِ «برگشتی» رد می‌شود', !r.ok, r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 50));
+  }
+
+  // POS-21 (خصمانه): عبور از مرز مالکیت.
+  // من نمی‌توانم سند دفتری *کاربر دیگر* را به‌عنوان مدرک قطعی‌کردن خودم جا بزنم.
+  {
+    const db = await freshDb();
+    const OTHER = '77777777-7777-7777-7777-777777777777';
+    await db.query("insert into public.profiles(id,username,role,organization_id) values($1,'o','user',$2) on conflict (id) do nothing", [OTHER, ORG]);
+    await db.query("insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'journalVouchers','V-OTHER',$3::jsonb)",
+      [OTHER, ORG, JSON.stringify({id: 'V-OTHER', number: 'JV-O', status: 'posted', companyId: CO})]);
+    await put(db, 'invoices', 'INV-21', {grandTotal: 100, accountingStatus: 'draft'});
+    await patch(db, 'invoices', 'INV-21', {journalVoucherId: 'V-OTHER'});
+    const r = await attempt(() => patch(db, 'invoices', 'INV-21', {accountingStatus: 'posted'}));
+    record('POS-21', 'سند دفتری کاربر دیگر نمی‌تواند مدرک قطعی‌کردن من باشد', !r.ok, r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 50));
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log('\n================ SUMMARY ================');
   console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);

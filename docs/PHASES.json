@@ -110,7 +110,17 @@
     {
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/posted-source-immutability.test.mjs",
-     "minGates": 15
+     "minGates": 21
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/sync-path-guards.test.mjs",
+     "minGates": 10
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/sod-approval.test.mjs",
+     "minGates": 17
     }
    ]
   }

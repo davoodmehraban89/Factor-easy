@@ -49,6 +49,17 @@ begin
     return case when tg_op = 'DELETE' then old else new end;
   end if;
 
+  -- (۰) نوع دادهٔ وضعیت باید رشته یا غایب/تهی باشد.
+  -- بدون این بررسی، `accountingStatus: ["posted"]` به متن تبدیل می‌شود و پیام
+  -- «نمی‌تواند با ["posted"] متولد شود» می‌دهد — درست ولی گیج‌کننده. نوع غلط
+  -- باید نوع غلط گزارش شود.
+  if (new.data ? 'accountingStatus')
+     and jsonb_typeof(new.data->'accountingStatus') not in ('string', 'null') then
+    raise exception 'FINORA_ACCOUNTING_STATUS_TYPE: accountingStatus must be a string, got %',
+      jsonb_typeof(new.data->'accountingStatus')
+      using hint = 'The accounting status is a controlled vocabulary, not free-form JSON.';
+  end if;
+
   ---------------------------------------------------------------- (۱) تولد
   if tg_op = 'INSERT' then
     v_new_status := coalesce(new.data->>'accountingStatus','');

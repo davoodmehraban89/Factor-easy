@@ -43,6 +43,12 @@ jobs:
         run: node --test supabase/tests/posting/cheque-lifecycle.test.mjs
       - name: Posted-source immutability (a source record may not be born posted)
         run: node --test supabase/tests/posting/posted-source-immutability.test.mjs
+      - name: Sync path guards (the client never writes records directly)
+        run: node --test supabase/tests/posting/sync-path-guards.test.mjs
+      - name: Migration SQL parse (a migration that cannot run does not exist)
+        run: node scripts/migration-sql-parse-check.mjs
+      - name: Error-code contract (every raised code is exercised, no phantoms)
+        run: node scripts/error-code-contract-check.mjs
       - name: Cheque to general ledger (phase 2 - posting per transition, idempotent, account map)
         run: node --test supabase/tests/posting/cheque-ledger.test.mjs
       - name: Three-way bank reconciliation (phase 3 - statement, exact match, explicit difference)
