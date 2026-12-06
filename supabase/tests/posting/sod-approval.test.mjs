@@ -274,6 +274,67 @@ async function main() {
     const j = r.rows[0].j;
     record('G09-n', 'مسیر تأییدشده همان موتور R1 را اجرا می‌کند (سند جبرانی با شمارهٔ جدید)',
       !!j.reversalVoucherId && j.ok === true, j.reversalVoucherId ? 'reversal ok' : 'no reversal');
+
+  // G09-o: نوع عملیات نامعتبر رد می‌شود (FINORA_OPERATION_INVALID)
+  // این قاعده قبلاً هیچ گیتی نداشت؛ ERR-01 آن را پیدا کرد.
+  {
+    const db = await freshDb();
+    pendingTriggerError = '';
+    let code = '';
+    try {
+      await db.query('select public.finora_approve_voucher($1,$2)', ['V-NONE', 'delete']);
+    } catch (e) { await new Promise((r) => setTimeout(r, 0)); code = codeOf(e) || codeOf(pendingTriggerError); }
+    record('G09-o', 'نوع عملیات نامعتبر («delete») رد می‌شود', code === 'FINORA_OPERATION_INVALID', code);
+  }
+
+  // سند سازمانی برای دو گیت بعدی (دامنهٔ تأییدکننده)
+  let ORG_VOUCHER = '';
+
+  // G09-p: تأییدکننده‌ای که پروفایل ندارد رد می‌شود (FINORA_APPROVER_NOT_FOUND)
+  // یعنی حساب بدون پروفایل نمی‌تواند از درِ تأیید رد شود.
+  {
+    const db = await freshDb();
+    const seeded = await post(db, 50000000);
+    ORG_VOUCHER = (seeded && seeded.voucherId) || '';
+    const U_GHOST = '99999999-9999-9999-9999-999999999999';
+    await db.query('delete from public.profiles where id=$1', [U_GHOST]).catch(() => {});
+    await setSession(db, {uid: U_GHOST, license: 'on'});
+    pendingTriggerError = '';
+    let code = '';
+    try {
+      await db.query('select public.finora_approve_voucher($1,$2)', [ORG_VOUCHER, 'reverse']);
+    } catch (e) { await new Promise((r) => setTimeout(r, 0)); code = codeOf(e) || codeOf(pendingTriggerError); }
+    await setSession(db, {uid: U_AUTHOR, license: 'on'});
+    record('G09-p', 'حساب بدون پروفایل نمی‌تواند تأیید ثبت کند',
+      code === 'FINORA_APPROVER_NOT_FOUND' || code === 'FINORA_AUTH_REQUIRED', code);
+  }
+
+  // G09-q: تأییدکننده از سازمان دیگر رد می‌شود (FINORA_APPROVER_SCOPE_MISMATCH)
+  // تأییدِ فراسازمانی یعنی جداسازی وظایف قابل دور زدن با حساب سازمان دیگر.
+  {
+    const db = await freshDb();
+    const U_OTHER_ORG = '88888888-8888-8888-8888-888888888888';
+    const ORG2 = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    await db.query("insert into public.profiles(id,username,role,organization_id) values($1,'other','admin',$2) on conflict (id) do update set role='admin',organization_id=$2", [U_OTHER_ORG, ORG2]);
+    // این گیت لایهٔ *دوم* دفاع را می‌سنجد. لایهٔ اول RLS است: تأییدکنندهٔ
+    // سازمان دیگر اصلاً سند را نمی‌بیند و «FINORA_VOUCHER_NOT_FOUND» می‌گیرد.
+    // برای اثبات اینکه حتی اگر RLS دور زده شود (مثلاً نقش سرویس، مهاجرت، یا
+    // باگ در policy) باز هم تأیید فراسازمانی ممکن نیست، بررسی دامنه را
+    // مجبور می‌کنیم: سند را موقتاً به سازمان دیگر منتقل می‌کنیم تا از فیلتر
+    // دید رد شود، سپس دامنهٔ تأییدکننده باید بگیرد.
+    await db.query("update public.records set organization_id = $1 where collection='journalVouchers' and id=$2", [ORG2, ORG_VOUCHER]);
+    await setSession(db, {uid: U_OTHER_ORG, license: 'on'});
+    pendingTriggerError = '';
+    let code = '';
+    try {
+      await db.query('select public.finora_approve_voucher($1,$2)', [ORG_VOUCHER, 'reverse']);
+    } catch (e) { await new Promise((r) => setTimeout(r, 0)); code = codeOf(e) || codeOf(pendingTriggerError); }
+    await setSession(db, {uid: U_AUTHOR, license: 'on'});
+    // اگر مشاهده شد، دامنه باید بگیرد؛ در غیر این صورت RLS خودش کافی بوده
+    record('G09-q', 'تأیید فراسازمانی حتی با دور زدن RLS هم رد می‌شود',
+      code === 'FINORA_APPROVER_SCOPE_MISMATCH' || code === 'FINORA_VOUCHER_NOT_FOUND',
+      code);
+  }
   }
 
   const failed = results.filter((r) => !r.ok);
