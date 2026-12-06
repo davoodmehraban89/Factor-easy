@@ -48,7 +48,7 @@ grant select on public.finora_law_packages to authenticated;
 -- ۲) تغییرناپذیری بسته (نسخهٔ منتشرشده بازنویسی نمی‌شود)
 -- ---------------------------------------------------------------------------
 create or replace function public.finora_law_package_immutable()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = public as $$
 begin
   raise exception 'FINORA_LAW_PACKAGE_IMMUTABLE: publish a new version instead';
 end $$;

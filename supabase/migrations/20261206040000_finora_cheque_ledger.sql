@@ -79,6 +79,14 @@ create table if not exists public.finora_cheque_ledger_rules (
   primary key (from_status, to_status, direction)
 );
 
+-- جدول قاعده دادهٔ مرجع است: خواندن برای همهٔ احراز‌شده‌ها، نوشتن هیچ‌کس
+-- (RLS روشن + بدون policy نوشتن؛ گیت P10-e نسخهٔ اول را گرفت که RLS خاموش بود).
+alter table public.finora_cheque_ledger_rules enable row level security;
+drop policy if exists finora_cheque_ledger_rules_read on public.finora_cheque_ledger_rules;
+create policy finora_cheque_ledger_rules_read on public.finora_cheque_ledger_rules
+  for select using (true);
+revoke insert, update, delete on public.finora_cheque_ledger_rules from anon, authenticated;
+
 comment on table public.finora_cheque_ledger_rules is
   'نقشهٔ ثابت انتقال چک → اثر دفتری. اگر ردیفی نباشد، انتقال در این جدول تعریف نشده است.';
 

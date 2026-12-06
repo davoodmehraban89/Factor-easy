@@ -73,7 +73,7 @@ grant select on public.finora_stock_movements to authenticated;
 -- ۲) جلوگیری از تغییر حرکت انبار (append-only در سطح دیتابیس)
 -- ---------------------------------------------------------------------------
 create or replace function public.finora_stock_movement_immutable()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = public as $$
 begin
   raise exception 'FINORA_STOCK_MOVEMENT_IMMUTABLE: stock movements are append-only';
 end $$;

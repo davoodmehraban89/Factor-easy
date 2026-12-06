@@ -68,7 +68,7 @@ grant select on public.finora_approval_inbox to authenticated;
 -- ---------------------------------------------------------------------------
 create or replace function public.finora_event_key(p_event jsonb)
 returns text
-language sql immutable
+language sql immutable set search_path = public
 as $$
   select coalesce(
     nullif(p_event->>'eventId',''),

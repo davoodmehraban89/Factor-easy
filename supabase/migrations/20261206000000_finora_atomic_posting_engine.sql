@@ -30,7 +30,7 @@
 -- 0) کد خطاهای پایدار برای مصرف‌کننده (کلاینت/ایجنت) — بدون parse متن
 -- ---------------------------------------------------------------------
 create or replace function public.finora_ledger_error(p_code text, p_detail text default '')
-returns text language sql immutable as $$
+returns text language sql immutable set search_path = public as $$
   select p_code || case when coalesce(p_detail,'') = '' then '' else ': ' || p_detail end
 $$;
 
