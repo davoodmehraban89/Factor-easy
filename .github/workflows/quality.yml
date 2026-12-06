@@ -41,6 +41,8 @@ jobs:
         run: node --test supabase/tests/posting/sod-approval.test.mjs
       - name: Cheque lifecycle state machine (R3 gate G10 - transitions, reason, append-only history)
         run: node --test supabase/tests/posting/cheque-lifecycle.test.mjs
+      - name: Posted-source immutability (a source record may not be born posted)
+        run: node --test supabase/tests/posting/posted-source-immutability.test.mjs
       - name: Cheque to general ledger (phase 2 - posting per transition, idempotent, account map)
         run: node --test supabase/tests/posting/cheque-ledger.test.mjs
       - name: Three-way bank reconciliation (phase 3 - statement, exact match, explicit difference)

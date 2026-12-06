@@ -14,9 +14,12 @@ const onlyArg = process.argv.indexOf('--phase');
 const only = onlyArg > -1 ? Number(process.argv[onlyArg + 1]) : null;
 
 const results = [];
-function evaluate(phase) {
-  const reasons = [];
-  const gate = phase.gate;
+
+// سنجش یک گیت. جدا شد چون phase.extraGates وجود دارد و نباید منطقش کپی شود —
+// نسخهٔ اول من کلید extraGates را در PHASES.json گذاشت و دروازه آن را نادیده
+// گرفت؛ یعنی «گیت اضافه‌شده»ای که هرگز اجرا نمی‌شد. یک گیت که کلیدش خوانده
+// نمی‌شود، از نبودِ گیت بدتر است.
+function evalGate(gate, reasons) {
 
   if (gate.kind === 'files-exist') {
     for (const p of gate.paths) {
@@ -48,6 +51,17 @@ function evaluate(phase) {
         if (reasons.length === 0) reasons.push(`OK: ${gates} gate سبز`);
       }
     }
+  }
+}
+
+function evaluate(phase) {
+  const reasons = [];
+  evalGate(phase.gate, reasons);
+  for (const g of phase.extraGates || []) evalGate(g, reasons);
+  // کلید ناشناخته در طرح = گیت نادیده‌گرفته‌شده؛ صریح قرمز می‌شود
+  const known = new Set(['n','title','gate','extraGates','tests']);
+  for (const k of Object.keys(phase)) {
+    if (!known.has(k)) reasons.push(`کلید ناشناخته در طرح فاز: ${k} (گیت نادیده گرفته می‌شود)`);
   }
 
   for (const t of phase.tests || []) {
