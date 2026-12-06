@@ -45,6 +45,8 @@ jobs:
         run: node --test supabase/tests/posting/cheque-ledger.test.mjs
       - name: Three-way bank reconciliation (phase 3 - statement, exact match, explicit difference)
         run: node --test supabase/tests/posting/bank-reconciliation.test.mjs
+      - name: Stock kardex server-side (phase 4 - moving average, no negative stock, append-only)
+        run: node --test supabase/tests/posting/stock-kardex.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Control-plane self-check (no false green, evidence chain)
