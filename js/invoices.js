@@ -444,11 +444,110 @@ async function finalizeInvoiceDocument(invoiceId){
   refreshAllSurfaces();
   return v.id;
 }
+// ---------------------------------------------------------------------------
+// مسیر آزمایشی قطعی‌سازی سرورمحور (پشت پرچم صریح، پیش‌فرض خاموش).
+// فعال‌سازی: صفحه با ?finora_server_finalize=1 باز شود یا
+// window.FINORA_SERVER_FINALIZE=true پیش از بارگذاری تعیین شود.
+//
+// چرا پرچم: قرارداد اتمیک سرور (finora_post_source_event) هنوز روی Supabase
+// واقعی اعمال نشده است. تا آن زمان، مسیر پیش‌فرض همان کاندید محافظه‌کارانه است و
+// صفحه رفتار یکسان دارد. وقتی پرچم روشن است، مرورگر هیچ سند محلی نمی‌سازد:
+// آرتیکل‌ها فقط پیش‌نمایش‌اند و سند، آرتیکل و پیوند منبع فقط از سرور می‌آیند.
+// ---------------------------------------------------------------------------
+function invoiceServerFinalizeEnabled(){
+  try{
+    if(window.FINORA_SERVER_FINALIZE===false)return false;
+    if(window.FINORA_SERVER_FINALIZE===true)return true;
+    return new URLSearchParams(location.search).get('finora_server_finalize')==='1';
+  }catch(_){return false;}
+}
+// پیش‌نمایش آرتیکل‌ها با همان پروفایل ثبت خودکار (بدون نوشتن هیچ رکورد محلی).
+function invoiceServerFinalizePreview(inv){
+  const original=typeof datastore!=='undefined'?datastore:null;if(!original)throw new Error('چیدمان داده آماده نیست.');
+  const snapshot={journalVouchers:(original.journalVouchers||[]).slice(),journalLines:(original.journalLines||[]).slice(),
+    journalLineDimensions:(original.journalLineDimensions||[]).slice()};
+  try{
+    original.journalVouchers=[];original.journalLines=[];original.journalLineDimensions=[];
+    const v=jeAutoPost('sale',inv);
+    const lines=getMyJournalLines().filter(l=>l.voucherId===v.id)
+      .map(l=>({accountId:l.accountId,debit:Number(l.debit||0),credit:Number(l.credit||0),description:l.description||'',
+        dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id)
+          .map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));
+    return {lines};
+  }finally{
+    original.journalVouchers=snapshot.journalVouchers;original.journalLines=snapshot.journalLines;
+    original.journalLineDimensions=snapshot.journalLineDimensions;
+  }
+}
+async function finalizeInvoiceDocumentServer(invoiceId){
+  if(!requireWrite()||!currentUser)throw new Error('مجوز قطعی‌سازی ندارید.');
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.postSourceEvent!=='function')throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است.');
+  const inv=getMyInvoices().find(i=>i.id===invoiceId);
+  if(!inv||inv.ownerUserId!==currentUser.id)throw new Error('فاکتور برای این حساب یافت نشد.');
+  if(!invoiceCreatesAccountingEntry(inv.kind))throw new Error('این سند عملیاتی قابلیت قطعی‌سازی حسابداری فروش ندارد.');
+  const status=invoiceDocumentStatus(inv);
+  if(status==='posted')return inv.journalVoucherId;
+  if(status==='pending_confirmation')throw new Error('تأیید سرور برای این عملیات هنوز مشخص نیست؛ بدون بررسی سرور دوباره قطعی نکنید.');
+  if(status!=='draft')throw new Error('فقط پیش‌نویس جدید و معتبر قابل قطعی‌سازی است؛ سند و فاکتور متصل ابتدا باید تطبیق داده شوند.');
+  const activeCompany=typeof afCompanyId==='function'?afCompanyId():getMySettings().default_company_id;
+  if(!activeCompany||inv.companyId!==activeCompany)throw new Error('ابتدا شرکت ثبت‌کننده فاکتور را در سربرگ انتخاب کنید.');
+  const fy=jeFiscalForDate(inv.date);
+  if(!fy)throw new Error('برای تاریخ فاکتور سال مالی باز وجود ندارد.');
+  if(!Array.isArray(inv.items)||!inv.items.length||!Number.isFinite(inv.grandTotal)||inv.grandTotal<=0)throw new Error('ردیف‌ها و مبلغ فاکتور معتبر نیست.');
+  const {lines}=invoiceServerFinalizePreview(inv);
+  if(!lines.length)throw new Error('آرتیکل‌های سند قابل ساخت نیستند.');
+  // هیچ نوشتن محلی پیش از تأیید سرور: فقط درخواست اتمیک.
+  const result=await engine.postSourceEvent({
+    companyId:inv.companyId,fiscalYearId:fy.id,date:inv.date||getJalaliNumeric(),
+    description:'فروش — '+(inv.number||inv.id),reference:String(inv.number||''),
+    voucherType:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.accountingVersion||1),
+    sourceCollection:'invoices',lines
+  });
+  if(!result||result.ok!==true||result.sourceLinked!==true||!result.voucherId)
+    throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  await pullAll();
+  refreshAllSurfaces();
+  return result.voucherId;
+}
+// ویرایش فاکتورِ «پیش‌نویس متصل معتبر» (F02) — پشت همان پرچم سرور.
+// پیش‌فرض: بسته است، چون کاندید فعلی عمداً لینک draft را قفل می‌کند تا سند
+// تکراری ساخته نشود. با روشن‌بودن پرچم، ویرایش از قرارداد اتمیک سرور استفاده
+// می‌کند: منبع و آرتیکل‌های سند متصل با هم و فقط اگر سند هنوز draft باشد.
+async function saveInvoiceServer(inv){
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.updateSourceEvent!=='function')throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است.');
+  if(!inv||!inv.journalVoucherId)throw new Error('این فاکتور به سند حسابداری متصل نیست.');
+  const linked=typeof jeSourceVoucher==='function'?jeSourceVoucher(inv):null;
+  if(!linked)throw new Error('سند متصل پیدا نشد؛ ابتدا تطبیق داده شود.');
+  if(linked.status!=='draft')throw new Error('سند متصل دیگر پیش‌نویس نیست؛ اصلاح فقط با سند اصلاحی مجاز است.');
+  if(!inv.companyId||(typeof afCompanyId==='function'&&inv.companyId!==afCompanyId()))throw new Error('ابتدا شرکت ثبت‌کننده فاکتور را در سربرگ انتخاب کنید.');
+  const fy=jeFiscalForDate(inv.date);
+  if(!fy)throw new Error('برای تاریخ فاکتور سال مالی باز وجود ندارد.');
+  const {lines}=invoiceServerFinalizePreview(inv);
+  const result=await engine.updateSourceEvent({
+    companyId:inv.companyId,fiscalYearId:fy.id,date:inv.date||getJalaliNumeric(),
+    description:'فروش — '+(inv.number||inv.id),reference:String(inv.number||''),
+    voucherType:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.accountingVersion||1),
+    voucherId:inv.journalVoucherId,sourceCollection:'invoices',
+    sourceData:{grandTotal:inv.grandTotal,items:inv.items||[],itemsText:inv.itemsText||'',
+      contactId:inv.contactId||'',contactName:inv.contactName||'',vat:Number(inv.vat||0),date:inv.date},
+    lines
+  });
+  if(!result||result.ok!==true||result.edited!==true)throw new Error('سرور ویرایش را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  await pullAll();
+  refreshAllSurfaces();
+  return result;
+}
 async function finalizeInvoiceDocumentUi(id){
   const inv=getMyInvoices().find(i=>i.id===id);
   if(!inv||invoiceDocumentStatus(inv)!=='draft')return alert('فقط پیش‌نویس قابل قطعی‌سازی است.');
   if(!confirm('فاکتور '+(inv.number||'')+' قطعی و در دفترکل ثبت شود؟ پس از آن اصلاح مستقیم ممکن نیست.'))return;
-  try{await finalizeInvoiceDocument(id);alert('فاکتور و سند حسابداری روی سرور قطعی شد.');renderDocumentManagement();}
+  try{
+    const voucherId=invoiceServerFinalizeEnabled()?await finalizeInvoiceDocumentServer(id):await finalizeInvoiceDocument(id);
+    alert('فاکتور و سند حسابداری روی سرور قطعی شد.'+(voucherId?' (سند '+voucherId+')':''));
+    renderDocumentManagement();
+  }
   catch(e){refreshAllSurfaces();alert('قطعی‌سازی تأیید نشد: '+e.message)}
 }
 

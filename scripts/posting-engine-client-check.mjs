@@ -103,6 +103,14 @@ async function main() {
     check('CLI-11', 'تایم‌اوت با کد FINORA_ENGINE_TIMEOUT برمی‌گردد', err && err.code === 'FINORA_ENGINE_TIMEOUT', err && err.code);
   }
 
+  // 5a2) ارقام فارسی در تاریخ باید به ASCII تبدیل شوند (سرور فقط ASCII می‌پذیرد)
+  {
+    let captured=null;
+    const w=makeWindow(async(fn,args)=>{captured=args;return {data:{ok:true,idempotent:false,voucherId:'JV1',number:'1',debit:1000,credit:1000,txnId:'T'},error:null};});
+    await w.FinoraPostingEngine.postEvent({...goodEvent,date:'۱۴۰۵/۰۵/۱۲'});
+    check('CLI-28','تاریخ با ارقام فارسی پیش از ارسال ASCII می‌شود',captured.p_event.date==='1405/05/12',captured.p_event.date);
+  }
+
   // 5b) قرارداد اتمیک منبع: هرگز «موفقیت» را بدون تأیید پیوند منبع نمی‌پذیرد
   {
     let captured = null;

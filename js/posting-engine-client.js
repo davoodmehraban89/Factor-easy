@@ -24,11 +24,17 @@
       dimensions:(l.dimensions||[]).map(d=>({dimensionTypeId:String(d.dimensionTypeId||''),dimensionValueId:String(d.dimensionValueId||'')}))
     }));
   }
+  // ارقام فارسی/عربی به ASCII: سرور تاریخ را با /^[0-9]{4}\/[0-9]{2}\/[0-9]{2}$/ می‌سنجد
+  // و تاریخ نمایشی فارسی در UI باعث رد شدن رخداد می‌شد (کشف‌شده در آزمون مرورگر مسیر پرچم).
+  function asciiDigits(value){
+    return String(value==null?'':value).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-0x06F0))
+      .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x0660));
+  }
   function buildEvent(input){
     const ev=input||{};
     const companyId=String(ev.companyId||(typeof afCompanyId==='function'?afCompanyId():'')||'');
     const fiscalYearId=String(ev.fiscalYearId||'');
-    const date=String(ev.date||(typeof getJalaliNumeric==='function'?getJalaliNumeric():'')||'');
+    const date=asciiDigits(ev.date||(typeof getJalaliNumeric==='function'?getJalaliNumeric():'')||'');
     if(!companyId)throw engineError('FINORA_COMPANY_REQUIRED');
     if(!fiscalYearId)throw engineError('FINORA_FISCAL_YEAR_REQUIRED');
     if(!/^\d{4}\/\d{2}\/\d{2}$/.test(date))throw engineError('FINORA_DATE_FORMAT',date);
