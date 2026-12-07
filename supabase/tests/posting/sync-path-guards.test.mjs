@@ -93,7 +93,7 @@ async function main() {
     const r = await attempt(() => sync(db, [one('invoices', 'I-2', {grandTotal: 100, accountingStatus: 'posted'})]));
     const n = await db.query("select count(*)::int c from public.records where id='I-2'");
     record('SYNC-02', 'رکورد مالی «قطعی» از مسیر کلاینت هم نمی‌تواند متولد شود',
-      !r.ok && n.rows[0].c === 0, r.ok ? 'ACCEPTED — شکاف' : r.code);
+      !r.ok && r.code.includes('FINORA_SOURCE_BORN_POSTED') && n.rows[0].c === 0, r.ok ? 'ACCEPTED — شکاف' : r.code);
   }
 
   // SYNC-03: ویرایش رکورد قطعی‌شده از مسیر کلاینت رد می‌شود
@@ -186,7 +186,7 @@ async function main() {
     await db.exec('set session_replication_role = origin;');
     const r = await attempt(() => sync(db, [one('invoices', 'I-9', {grandTotal: 555, accountingStatus: 'posted'})]));
     record('SYNC-09', 'ویرایش رکورد قطعیِ موجود، «تولد قطعی» گزارش نمی‌شود (کد خطای درست)',
-      !r.ok && !/BORN_POSTED/.test(r.code) && /immutable|POST_WITH/i.test(r.code), r.code);
+      !r.ok && !/FINORA_SOURCE_BORN_POSTED/.test(r.code) && /FINORA_POST_WITH_EDITS|immutable/i.test(r.code), r.code);
   }
 
   // SYNC-10: بدون مجوز، هیچ نوشتنی انجام نمی‌شود (لایهٔ دسترسی از مسیر واقعی)

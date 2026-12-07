@@ -121,6 +121,16 @@
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/sod-approval.test.mjs",
      "minGates": 17
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/posting-engine-error-codes.test.mjs",
+     "minGates": 16
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/subsystem-error-codes.test.mjs",
+     "minGates": 12
     }
    ]
   }
