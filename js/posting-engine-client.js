@@ -82,6 +82,21 @@
       throw engineError('FINORA_SOURCE_LINK_UNCONFIRMED','server did not confirm the source link');
     return {...result,engine:ENGINE,atomic:true};
   }
+  // ذخیرهٔ ویرایش منبع و سند پیش‌نویس متصل، اتمیک (قرارداد سرور).
+  // فقط برای سند draft متصل مجاز است؛ سرور تاریخچهٔ posted را بازنویسی نمی‌کند.
+  async function updateSourceEvent(input,opts){
+    const event=buildEvent(input);
+    const sourceCollection=String(input&&input.sourceCollection||'');
+    if(!sourceCollection)throw engineError('FINORA_SOURCE_REQUIRED');
+    if(!event.sourceId)throw engineError('FINORA_SOURCE_REQUIRED');
+    const payload={...event,sourceCollection};
+    if(input&&input.voucherId)payload.voucherId=String(input.voucherId);
+    if(input&&input.sourceData&&typeof input.sourceData==='object')payload.sourceData=input.sourceData;
+    const result=await rpc('finora_update_source_event',{p_event:payload},opts&&opts.timeoutMs);
+    if(!result||result.ok!==true||result.edited!==true)
+      throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
+    return {...result,engine:ENGINE,atomic:true};
+  }
   // حسابرسی فقط‌خواندنی یکپارچگی منبع/سند/آرتیکل (سرور). هیچ چیزی را تغییر نمی‌دهد.
   // خروجی: آرایهٔ {code,companyId,recordId,detail} — برای نمایش «نیازمند تطبیق».
   // اگر تابع سرور موجود نباشد خطای صریح می‌دهد؛ این لایه هرگز نتیجهٔ ساختگی نمی‌سازد.
@@ -172,5 +187,5 @@
       p_reason:String(input.reason||'')
     },opts&&opts.timeoutMs);
   }
-  window.FinoraPostingEngine={version:ENGINE,postEvent,postSourceEvent,ledgerIntegrityFindings,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,postEvent,postSourceEvent,updateSourceEvent,ledgerIntegrityFindings,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();

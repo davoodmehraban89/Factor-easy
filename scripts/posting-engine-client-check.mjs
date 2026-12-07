@@ -136,6 +136,37 @@ async function main() {
       err && err.code === 'FINORA_SOURCE_EVENT_CONFLICT', err && err.code);
   }
 
+  // 5b2) ویرایش منبع/سند پیش‌نویس: قرارداد، کدها و «بدون تأیید = بدون موفقیت»
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, edited: true, voucherId: 'JV1', number: '7', status: 'draft', debit: 1000, credit: 1000, sourceVersion: 3 }, error: null };
+    });
+    const r = await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices', voucherId: 'JV1', sourceData: { note: 'x' } });
+    check('CLI-23', 'ویرایش با نام درست RPC و پاکت درست فرستاده می‌شود',
+      captured.fn === 'finora_update_source_event' && captured.args.p_event.sourceCollection === 'invoices'
+      && captured.args.p_event.voucherId === 'JV1' && captured.args.p_event.sourceData.note === 'x', captured.fn);
+    check('CLI-24', 'ویرایش تأییدشده اتمیک و با نسخهٔ تازه برمی‌گردد', r.atomic === true && r.sourceVersion === 3);
+  }
+  {
+    const w = makeWindow(async () => ({ data: { ok: true }, error: null }));
+    let err = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices', voucherId: 'JV1' }); } catch (e) { err = e; }
+    check('CLI-25', 'پاسخ بدون تأیید ویرایش، موفقیت تلقی نمی‌شود',
+      err && err.code === 'FINORA_SOURCE_EDIT_UNCONFIRMED', err && err.code);
+    let err2 = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, voucherId: 'JV1' }); } catch (e) { err2 = e; }
+    check('CLI-26', 'ویرایش بدون مجموعهٔ منبع پیش از شبکه رد می‌شود', err2 && err2.code === 'FINORA_SOURCE_REQUIRED', err2 && err2.code);
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: { message: 'FINORA_SOURCE_LINK_NOT_DRAFT: JV1 status=posted' } }));
+    let err = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices', voucherId: 'JV1' }); } catch (e) { err = e; }
+    check('CLI-27', 'ویرایش سند قطعی با کد سرور رد می‌شود',
+      err && err.code === 'FINORA_SOURCE_LINK_NOT_DRAFT', err && err.code);
+  }
+
   // 5c) حسابرسی یکپارچگی: فقط‌خواندنی، فقط کدهای شناخته‌شده، بدون نتیجهٔ ساختگی
   {
     let captured = null;

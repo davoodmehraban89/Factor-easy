@@ -177,7 +177,8 @@ insert into public.records(owner_id,collection,id,data) values
             print('\n== Part B — proposed contract migration (NOT applied anywhere) ==')
             for filename in ['20261206160000_finora_posting_helper_privileges.sql',
                              '20261206170000_finora_post_source_event.sql',
-                             '20261206180000_finora_ledger_integrity_audit.sql']:
+                             '20261206180000_finora_ledger_integrity_audit.sql',
+                             '20261206190000_finora_source_event_draft_lifecycle.sql']:
                 sql((ROOT / 'supabase/migrations' / filename).read_text())
             # B1: two sessions, one contract call, same source.
             holder = subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -297,6 +298,88 @@ set session_replication_role = origin;""")
             expect_error(lambda: as_user(OWNER) + "delete from public.records where collection='invoices' and id='I1';",
                          'immutable', 'C7 audit availability does not weaken the immutability guards')
             check(findings() == [], 'C8 clean state again produces no findings', str(findings()))
+
+            print('\n== Part D — five-session stampede and edit-vs-finalize (proposed contract) ==')
+            # Two independent sources finalised by five sessions each, all at once.
+            # The contract must yield exactly one posted voucher per source and no
+            # duplicate numbers; no session may report a distinct voucher.
+            sql("""set session_replication_role = replica;
+insert into public.records(owner_id,collection,id,data) values
+ ('%s','invoices','S1','{"companyId":"C1","grandTotal":100,"accountingStatus":"draft","accountingVersion":1}'),
+ ('%s','invoices','S2','{"companyId":"C1","grandTotal":100,"accountingStatus":"draft","accountingVersion":1}');
+set session_replication_role = origin;""" % (OWNER, OWNER))
+
+            def finalize(source, results, idx):
+                payload = dict(ledger_event(source=source), sourceCollection='invoices')
+                try:
+                    results[idx] = jload(sql(as_user(OWNER) + call(payload, 'finora_post_source_event')))
+                except Exception as exc:          # noqa: BLE001 - recorded as an error result
+                    results[idx] = {'error': str(exc)[:160]}
+
+            for source in ('S1', 'S2'):
+                results = {}
+                threads = [threading.Thread(target=finalize, args=(source, results, i)) for i in range(5)]
+                started = time.monotonic()
+                for t in threads: t.start()
+                for t in threads: t.join(timeout=30)
+                elapsed = time.monotonic() - started
+                finals = [r for r in results.values() if r.get('ok') is True]
+                voucher_ids = {r.get('voucherId') for r in finals}
+                errors = [r.get('error') or r.get('code') for r in results.values() if r.get('ok') is not True]
+                check(len(finals) == 5 and len(voucher_ids) == 1 and not errors,
+                      f'D  five sessions on {source} agree on exactly one voucher',
+                      f'{len(finals)}/5 ok, unique={len(voucher_ids)}, errors={len(errors)}, {elapsed:.2f}s')
+            numbers = scalar("select string_agg(data->>'number', ',' order by (data->>'number')::int) from public.records where collection='journalVouchers';")
+            check(numbers == '1,2,3,4', 'D  voucher numbers remain unique and sequential', numbers)
+            posted_sources = scalar("select string_agg(id||':'||coalesce(data->>'accountingStatus',''), ',' order by id) from public.records where collection='invoices' and id in ('S1','S2');")
+            check(posted_sources == 'S1:posted,S2:posted', 'D  both sources posted exactly once', posted_sources)
+            lines_per_voucher = scalar("select string_agg(c::text, ',') from (select count(*) c from public.records where collection='journalLines' group by data->>'voucherId' order by 1) t;")
+            check(lines_per_voucher == '2,2,2,2', 'D  no voucher has duplicated lines', lines_per_voucher)
+
+            # Concurrent edit and finalize on the same attached draft.
+            sql("""set session_replication_role = replica;
+insert into public.records(owner_id,collection,id,data) values
+ ('%s','invoices','S3','{"companyId":"C1","grandTotal":100,"accountingStatus":"draft","accountingVersion":1,"journalVoucherId":"JV-DRAFT"}'),
+ ('%s','journalVouchers','JV-DRAFT','{"companyId":"C1","fiscalYearId":"%s","number":"99","status":"draft","sourceType":"sale","sourceId":"S3","sourceVersion":1,"totalDebit":100,"totalCredit":100}');
+set session_replication_role = origin;""" % (OWNER, OWNER, FY))
+            race = {}
+
+            def finalizer():
+                payload = dict(ledger_event(source='S3'), sourceCollection='invoices')
+                try: race['finalize'] = jload(sql(as_user(OWNER) + call(payload, 'finora_post_source_event')))
+                except Exception as exc: race['finalize'] = {'error': str(exc)[:160]}
+
+            def editor():
+                payload = {'companyId': 'C1', 'sourceCollection': 'invoices', 'sourceId': 'S3',
+                           'date': '1405/01/01', 'lines': [{'accountId': 'A1', 'debit': 120, 'credit': 0},
+                                                           {'accountId': 'A2', 'debit': 0, 'credit': 120}]}
+                try: race['edit'] = jload(sql(as_user(OWNER) + call(payload, 'finora_update_source_event')))
+                except Exception as exc: race['edit'] = {'error': str(exc)[:160]}
+
+            t1, t2 = threading.Thread(target=finalizer), threading.Thread(target=editor)
+            t1.start(); t2.start(); t1.join(30); t2.join(30)
+            fin, edt = race.get('finalize', {}), race.get('edit', {})
+            draft = json.loads(scalar("select data from public.records where collection='journalVouchers' and id='JV-DRAFT';"))
+            source3 = json.loads(scalar("select data from public.records where collection='invoices' and id='S3';"))
+            # Row lock ⇒ the two operations cannot interleave. Both may succeed in
+            # sequence (edit first, then finalize); what must never happen is a mix:
+            # a posted voucher still carrying the editor's lines, or two vouchers.
+            draft_lines = scalar("select count(*) from public.records where collection='journalLines' and data->>'voucherId'='JV-DRAFT';")
+            s3_vouchers = scalar("select count(*) from public.records where collection='journalVouchers' and data->>'sourceId'='S3';")
+            serialised = (
+                s3_vouchers == '1' and draft_lines == '2'
+                and source3.get('accountingStatus') == 'posted'
+                and draft.get('status') == 'posted'
+                and float(draft.get('totalDebit') or 0) == 100.0          # finalize payload wins atomically
+                and not (edt.get('ok') is True and draft.get('status') == 'draft'
+                         and float(draft.get('totalDebit') or 0) not in (100.0, 120.0))
+            )
+            check(serialised,
+                  'D  edit and finalize serialise atomically (no mixed lines, no second voucher)',
+                  f"finalize={fin.get('ok', fin.get('code'))}, edit={edt.get('ok', edt.get('code'))}, "
+                  f"status={draft.get('status')}, total={draft.get('totalDebit')}, lines={draft_lines}, vouchers={s3_vouchers}")
+            remaining = findings()
+            check(remaining == [], 'D  audit after the stampede reports no inconsistency', ','.join(remaining))
 
             print('\nRESULT: ' + ('ALL CHECKS PASSED' if not FAILURES else 'FAILURES: ' + str(FAILURES)))
             print('SCOPE: private PostgreSQL 17 cluster; selected repo migrations + synthetic schema/RLS/users; not Supabase or production.')

@@ -49,6 +49,8 @@ jobs:
         run: node --test supabase/tests/posting/post-source-event.test.mjs
       - name: Read-only ledger integrity audit (source/voucher/line findings, no writes)
         run: node --test supabase/tests/posting/ledger-integrity-audit.test.mjs
+      - name: Attached draft lifecycle (edit then finalise the same voucher, no rewrite)
+        run: node --test supabase/tests/posting/source-draft-lifecycle.test.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
       - name: Error-code reference contract and debt
