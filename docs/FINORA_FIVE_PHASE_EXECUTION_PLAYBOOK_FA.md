@@ -15,6 +15,8 @@
 
 [PR #291](https://github.com/davoodmehraban89/Factor-easy/pull/291) · [Quality](https://github.com/davoodmehraban89/Factor-easy/actions/runs/47826510473) · [Security](https://github.com/davoodmehraban89/Factor-easy/actions/runs/47826510303) · [مسیر F04](https://github.com/davoodmehraban89/Factor-easy/blob/e01151f8872d4b8a243e5e7d75e31cf811d9c7a8/js/sync.js#L182-L202)
 
+پیش‌نویس #292 در `6645fa2` یک حالت مشخص را هدف گرفته است: پس از خطای بارگیری `core.js` فرم غیرفعال می‌ماند. گزارش PR بازتولید با قطع همان درخواست و سه تست بازیابی را ثبت کرده است. نامزد تا دو تلاش خودکار و سپس گزینه تلاش دستی دارد. Quality و Security این SHA سبز است و PR هنوز ادغام نشده. در مرحله ۱ و ۴ این تغییر را بازبینی و با تست‌ها ادغام کن و کندی اجرای موفق Auth و خواندن داده را جدا اندازه بگیر. [PR #292](https://github.com/davoodmehraban89/Factor-easy/pull/292)
+
 ## مدل اجرایی پنج ایجنت
 
 به منشور `AGENTS.md` و الگوی «سرپرست + ایجنت‌های وظیفه‌محور» در `PROJECT_STATE.md` وصل شو. پنج جریان منشور را با این پنج مسئولیت اجرا کن. **پنج ایجنت و پنج مرحله دو بُعد جدا هستند**؛ هر ایجنت در هر مرحله سهم مرتبط دارد.
