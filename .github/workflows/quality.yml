@@ -47,8 +47,12 @@ jobs:
         run: node --test supabase/tests/posting/sync-path-guards.test.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
-      - name: Error-code contract (every raised code is exercised, no phantoms)
+      - name: Error-code reference contract and debt
         run: node scripts/error-code-contract-check.mjs
+      - name: Phase gate exit and negative-fixture regression
+        run: node --test scripts/phase-gate.test.mjs
+      - name: Execute all phase acceptance gates
+        run: node scripts/phase-gate.mjs
       - name: Cheque to general ledger (phase 2 - posting per transition, idempotent, account map)
         run: node --test supabase/tests/posting/cheque-ledger.test.mjs
       - name: Three-way bank reconciliation (phase 3 - statement, exact match, explicit difference)
