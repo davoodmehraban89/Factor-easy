@@ -21,7 +21,7 @@ function contactOperationalSummary(contactId){
  const cheques=getMyCheques().filter(r=>scoped(r)&&r.contactId===contactId);
  const amount=r=>Number.isFinite(Number(r.amount))&&Number(r.amount)>0?Number(r.amount):0;
  const gross=rows=>rows.filter(r=>r.paymentMethod==='credit').reduce((n,r)=>n+Number(r.grandTotal||0),0);
- let review=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&['posted','legacy_review'].includes(invoiceDocumentStatus(r))&&!postedSales.includes(r)).length+
+ let review=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&['posted','legacy_review','pending_confirmation'].includes(invoiceDocumentStatus(r))&&!postedSales.includes(r)).length+
   purchases.filter(r=>['posted','legacy_review'].includes(purchaseDocumentStatus(r))&&!postedPurchases.includes(r)).length;
  const payments=paymentVisibleRecords().filter(r=>scoped(r)&&r.contactId===contactId).filter(r=>{
   const status=paymentPostingStatus(r);

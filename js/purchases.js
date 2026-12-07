@@ -125,6 +125,13 @@
     if(!Array.isArray(p.items)||!p.items.length||p.items.some(i=>!getMyProducts().some(prod=>prod.id===(i.prodId||i.productId))))
       throw new Error('اقلام این خرید با کالاهای فعلی تطبیق ندارند.');
     if(typeof productMovement!=='function')throw new Error('کنترل موجودی فعال نیست؛ بازگشت امن امکان‌پذیر نیست.');
+    // Uncertain sale consumption must not disappear from the safety decision
+    // merely because it is excluded from posted-only inventory reports.
+    const purchaseItems=new Set(p.items.map(i=>i.prodId||i.productId));
+    if(typeof invoiceDocumentStatus==='function'&&getMyInvoices().some(s=>s.companyId===p.companyId&&
+      invoiceCreatesAccountingEntry(s.kind)&&['legacy_review','pending_confirmation'].includes(invoiceDocumentStatus(s))&&
+      (s.items||[]).some(i=>purchaseItems.has(i.prodId||i.productId)&&Number(i.qty??i.quantity)>0)))
+      throw new Error('موجودی فروش‌های نیازمند تطبیق مشخص نیست؛ ابتدا تأیید سرور و گردش کالا را بررسی کنید.');
     for(const i of p.items){
       const qty=Number(i.qty??i.quantity)||0;
       const stock=productMovement(i.prodId||i.productId).available;

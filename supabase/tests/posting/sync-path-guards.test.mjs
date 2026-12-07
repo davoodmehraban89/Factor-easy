@@ -200,6 +200,50 @@ async function main() {
       !r.ok && n.rows[0].c === 0, r.ok ? 'ACCEPTED — شکاف' : r.code);
   }
 
+  // The current sales client batches the existing source update with a new
+  // posted voucher and its lines. On these repository migrations UPDATE runs
+  // before INSERT, so the source cannot yet see the voucher; the RPC rolls back.
+  // This is evidence of an integration dependency, not a test that production
+  // has applied these migrations or a proposal to weaken the guards.
+  {
+    const db = await freshDb();
+    const draft = {companyId: CO, grandTotal: 100, accountingStatus: 'draft', documentStatus: 'draft'};
+    await sync(db, [one('invoices', 'I-11', draft)]);
+    const result = await attempt(() => sync(db, [
+      one('invoices', 'I-11', {...draft, accountingStatus: 'posted', documentStatus: 'posted', journalVoucherId: 'V-11'}),
+      one('journalVouchers', 'V-11', {companyId: CO, sourceType: 'sale', sourceId: 'I-11', status: 'posted'}),
+      one('journalLines', 'L-11', {companyId: CO, voucherId: 'V-11', debit: 100, credit: 0}),
+      one('journalLines', 'L-12', {companyId: CO, voucherId: 'V-11', debit: 0, credit: 100}),
+    ]));
+    const rows = await db.query("select collection,id,data from public.records where id in ('I-11','V-11','L-11','L-12')");
+    record('SYNC-11', 'فروش مرورگریِ دسته‌ای با گارد فعلی قبل از درج سند رد و تراکنش rollback می‌شود',
+      !result.ok && result.code === 'FINORA_POSTED_WITHOUT_VOUCHER' && rows.rows.length === 1
+        && rows.rows[0].data.accountingStatus === 'draft', result.code);
+  }
+  // Even with an existing posted voucher, documentPostedBy is outside the
+  // immutable guard's allowed posting fields, whereas the invoice client adds it.
+  {
+    const db = await freshDb();
+    const draft = {companyId: CO, grandTotal: 100, accountingStatus: 'draft', documentStatus: 'draft'};
+    await sync(db, [one('invoices', 'I-12', draft)]);
+    await sync(db, [one('journalVouchers', 'V-12', {companyId: CO, status: 'posted'})]);
+    const result = await attempt(() => sync(db, [one('invoices', 'I-12', {...draft,
+      accountingStatus: 'posted', documentStatus: 'posted', journalVoucherId: 'V-12', documentPostedBy: U})]));
+    const rows = await db.query("select data from public.records where collection='invoices' and id='I-12'");
+    record('SYNC-12', 'فرستادن documentPostedBy در قطعی‌سازی با گارد فعلی رد می‌شود',
+      !result.ok && result.code === 'FINORA_POST_WITH_EDITS' && rows.rows[0].data.accountingStatus === 'draft', result.code);
+  }
+  // A posted voucher followed by new children is also blocked independently.
+  {
+    const db = await freshDb();
+    const result = await attempt(() => sync(db, [
+      one('journalVouchers', 'V-13', {companyId: CO, status: 'posted'}),
+      one('journalLines', 'L-13', {companyId: CO, voucherId: 'V-13', debit: 100, credit: 0})]));
+    const rows = await db.query("select id from public.records where id in ('V-13','L-13')");
+    record('SYNC-13', 'درج آرتیکل پس از سند قطعی در همان دسته رد و rollback می‌شود',
+      !result.ok && result.code === 'FINORA_POSTED_CHILDREN_IMMUTABLE' && rows.rows.length === 0, result.code);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log('\n================ SUMMARY ================');
   console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);

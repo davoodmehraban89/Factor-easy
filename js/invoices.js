@@ -364,17 +364,41 @@ async function commitInvoiceSeamlessAmendment(id,changes){
  return idNew;
 }
 
+// Snapshot means the last acknowledged sync/read for this browser session, not
+// an authoritative concurrency check or proof of server-side atomic posting.
+function invoiceSnapshotMatches(collection,row){
+  if(!row||!row.id||typeof syncSnap==='undefined'||typeof stripOwner!=='function')return false;
+  try{return syncSnap.get(collection+'|'+row.id)===JSON.stringify(stripOwner(row));}catch(_){return false;}
+}
+function invoicePostingAcknowledged(inv,voucher){
+  if(!invoiceSnapshotMatches('invoices',inv)||!invoiceSnapshotMatches('journalVouchers',voucher))return false;
+  if(typeof getMyJournalLines!=='function'||typeof getMyJournalLineDimensions!=='function')return false;
+  const lines=getMyJournalLines().filter(l=>l.voucherId===voucher.id);
+  const lineIds=new Set(lines.map(l=>l.id));
+  const dimensions=getMyJournalLineDimensions().filter(d=>d.voucherId===voucher.id||lineIds.has(d.journalLineId));
+  return lines.length>=2&&lines.every(l=>l.companyId===inv.companyId&&invoiceSnapshotMatches('journalLines',l))&&
+    dimensions.every(d=>d.companyId===inv.companyId&&lineIds.has(d.journalLineId)&&invoiceSnapshotMatches('journalLineDimensions',d));
+}
 function invoiceDocumentStatus(inv){
   if(!inv)return 'unknown';
   const linked=inv.journalVoucherId&&typeof jeSourceVoucher==='function'?jeSourceVoucher(inv):null;
   if(linked?.status==='reversed'||inv.accountingStatus==='reversed'||inv.documentStatus==='reversed')return 'reversed';
-  if(linked?.status==='posted'||inv.journalVoucherId||inv.accountingStatus==='posted'||inv.documentStatus==='posted')return 'posted';
+  if(inv.journalVoucherId){
+    // A missing, draft, foreign-company or mismatched voucher is not a posting.
+    // Do not unlock a linked draft: the existing finalizer would create another
+    // voucher and editing the source does not update its linked journal.
+    if(!linked||linked.status!=='posted'||!inv.companyId||linked.companyId!==inv.companyId||
+       linked.sourceType!=='sale'||linked.sourceId!==inv.id||
+       inv.documentStatus==='draft'||inv.accountingStatus==='draft')return 'legacy_review';
+    return invoicePostingAcknowledged(inv,linked)?'posted':'pending_confirmation';
+  }
+  if(inv.accountingStatus==='posted'||inv.documentStatus==='posted')return 'legacy_review';
   if(inv.documentStatus==='draft'||inv.accountingStatus==='draft')return 'draft';
   if(invoiceCreatesAccountingEntry(inv.kind))return 'legacy_review';
   return 'operational';
 }
 function invoiceDocumentStatusLabel(inv){
-  return ({posted:'قطعی',draft:'پیش‌نویس قابل ویرایش',reversed:'برگشت‌شده',legacy_review:'قدیمی — نیازمند تطبیق',operational:'سند عملیاتی',unknown:'نامشخص'})[invoiceDocumentStatus(inv)]||'نامشخص';
+  return ({posted:'قطعی',draft:'پیش‌نویس قابل ویرایش',pending_confirmation:'در انتظار تأیید سرور — نیازمند بررسی',reversed:'برگشت‌شده',legacy_review:'نیازمند تطبیق سند و فاکتور',operational:'سند عملیاتی',unknown:'نامشخص'})[invoiceDocumentStatus(inv)]||'نامشخص';
 }
 function invoiceMayEdit(inv){
   return !!inv&&invoiceDocumentStatus(inv)==='draft'||!!inv&&invoiceDocumentStatus(inv)==='operational';
@@ -384,11 +408,13 @@ async function finalizeInvoiceDocument(invoiceId){
   const inv=getMyInvoices().find(i=>i.id===invoiceId);
   if(!inv||inv.ownerUserId!==currentUser.id)throw new Error('فاکتور برای این حساب یافت نشد.');
   if(!invoiceCreatesAccountingEntry(inv.kind))throw new Error('این سند عملیاتی قابلیت قطعی‌سازی حسابداری فروش ندارد.');
-  const status=invoiceDocumentStatus(inv);
-  if(status==='posted')return inv.journalVoucherId;
-  if(status!=='draft')throw new Error('فقط پیش‌نویس جدید و معتبر قابل قطعی‌سازی است؛ اسناد قدیمی ابتدا باید تطبیق داده شوند.');
   const activeCompany=typeof afCompanyId==='function'?afCompanyId():getMySettings().default_company_id;
   if(!activeCompany||inv.companyId!==activeCompany)throw new Error('ابتدا شرکت ثبت‌کننده فاکتور را در سربرگ انتخاب کنید.');
+  const status=invoiceDocumentStatus(inv);
+  if(status==='posted')return inv.journalVoucherId;
+  if(status==='pending_confirmation')throw new Error('تأیید سرور برای این عملیات هنوز مشخص نیست؛ بدون بررسی سرور دوباره قطعی نکنید.');
+  if(status!=='draft')throw new Error('فقط پیش‌نویس جدید و معتبر قابل قطعی‌سازی است؛ سند و فاکتور متصل ابتدا باید تطبیق داده شوند.');
+  if(typeof runSync!=='function'||typeof syncSnap==='undefined')throw new Error('امکان دریافت تأیید سرور وجود ندارد؛ عملیات شروع نشد.');
   if(!Array.isArray(inv.items)||!inv.items.length||!Number.isFinite(inv.grandTotal)||inv.grandTotal<=0)throw new Error('ردیف‌ها و مبلغ فاکتور معتبر نیست.');
   // The source remains a draft if accounting validation or posting rejects it.
   const v=jePostSourceRecord('sale',inv);
@@ -400,7 +426,7 @@ async function finalizeInvoiceDocument(invoiceId){
   saveDatastore();
   // Only report financial finalization as successful after the atomic sync RPC has
   // acknowledged both the source invoice and its voucher on the server.
-  if(typeof runSync==='function'&&typeof syncSnap!=='undefined'){
+  {
     await runSync();
     const deadline=Date.now()+20000;
     let saved=false;
@@ -423,7 +449,7 @@ async function finalizeInvoiceDocumentUi(id){
   if(!inv||invoiceDocumentStatus(inv)!=='draft')return alert('فقط پیش‌نویس قابل قطعی‌سازی است.');
   if(!confirm('فاکتور '+(inv.number||'')+' قطعی و در دفترکل ثبت شود؟ پس از آن اصلاح مستقیم ممکن نیست.'))return;
   try{await finalizeInvoiceDocument(id);alert('فاکتور و سند حسابداری روی سرور قطعی شد.');renderDocumentManagement();}
-  catch(e){alert('قطعی‌سازی تأیید نشد: '+e.message)}
+  catch(e){refreshAllSurfaces();alert('قطعی‌سازی تأیید نشد: '+e.message)}
 }
 
 // Pilot only: a posted sale is NEVER turned back into a mutable posted record.
