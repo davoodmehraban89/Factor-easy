@@ -18,7 +18,7 @@ function fakeServer(){
   ['accounts','A_BUY',{code:'5101',title:'خرید',systemRole:'purchase_default',postingAllowed:true,active:true}],
   ['accounts','A_AP',{code:'2101',title:'پرداختنی',systemRole:'payable_control',postingAllowed:true,active:true}],
  ])records.set(collection+'|'+id,{collection,id,data:copy(data)});
- return {records,failNext:false,failCount:0,rpcCount:0};
+ return {records,failNext:false,commitThenFailNext:false,failCount:0,rpcCount:0};
 }
 function remoteInvoices(server){return [...server.records.values()].filter(r=>r.collection==='invoices').map(r=>copy(r.data));}
 
@@ -29,6 +29,7 @@ async function installHarness(page,server){
    if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
    for(const row of args.p_upserts||[])server.records.set(row.collection+'|'+row.id,{collection:row.collection,id:row.id,data:copy(row.data)});
    for(const row of args.p_deletes||[])server.records.delete(row.collection+'|'+row.id);
+   if(server.commitThenFailNext){server.commitThenFailNext=false;server.failCount++;return {error:{message:'Response lost after synthetic commit',code:'QA_NETWORK'}};}
    return {error:null};
  });
  await page.route(/https:\/\/[^/]*supabase\.co\//,route=>route.abort());
@@ -725,7 +726,19 @@ for(const direction of ['outbound','inbound'])test('contact operational balance 
   datastore.journalVouchers.push(voucher('J_TRADE'),voucher('J_OLD','reversed'),voucher('J_NEW'),voucher('J_CANCEL','reversed'),{...voucher('J_FOREIGN'),companyId:'QA_OTHER'});
   const trade={...base,id:'TRADE',supplierId:'QA_CONTACT',kind:'formal',grandTotal:1000,paymentMethod:'credit',journalVoucherId:'J_TRADE',number:'TRADE-VALID'};
   datastore[direction==='outbound'?'purchases':'invoices']=[trade,{...trade,id:'DRAFT',number:'DRAFT-EXCLUDED',journalVoucherId:'',accountingStatus:'draft',documentStatus:'draft',grandTotal:99999},{...trade,id:'FOREIGN',number:'FOREIGN-EXCLUDED',companyId:'QA_OTHER',journalVoucherId:'J_FOREIGN',grandTotal:8000}];
-  if(direction==='inbound')datastore.invoices.push({...trade,id:'PROFORMA',number:'PROFORMA-EXCLUDED',kind:'pre_invoice'});
+  if(direction==='inbound'){
+   datastore.invoices.push({...trade,id:'PROFORMA',number:'PROFORMA-EXCLUDED',kind:'pre_invoice'});
+   // Synthetic acknowledged ledger evidence for the posted sale; no network write.
+   const v=datastore.journalVouchers.find(x=>x.id==='J_TRADE');v.sourceType='sale';v.sourceId='TRADE';
+   const lines=[{id:'JTL-1',ownerUserId:USER,companyId:'QA_CO',voucherId:'J_TRADE',debit:1000,credit:0},
+     {id:'JTL-2',ownerUserId:USER,companyId:'QA_CO',voucherId:'J_TRADE',debit:0,credit:1000}];
+   const foreign=datastore.journalVouchers.find(x=>x.id==='J_FOREIGN');foreign.sourceType='sale';foreign.sourceId='FOREIGN';
+   const foreignLines=[{id:'JFL-1',ownerUserId:USER,companyId:'QA_OTHER',voucherId:'J_FOREIGN',debit:8000,credit:0},
+     {id:'JFL-2',ownerUserId:USER,companyId:'QA_OTHER',voucherId:'J_FOREIGN',debit:0,credit:8000}];
+   datastore.journalLines.push(...lines,...foreignLines);
+   for(const [collection,row] of [['invoices',datastore.invoices[0]],['journalVouchers',v],['invoices',datastore.invoices[2]],['journalVouchers',foreign],...lines.map(l=>['journalLines',l]),...foreignLines.map(l=>['journalLines',l])])
+     syncSnap.set(collection+'|'+row.id,JSON.stringify(stripOwner(row)));
+  }
   datastore.payments=[
    {...base,id:'ALLOC',direction,method:'bank',amount:200,invoiceType:direction==='outbound'?'purchase':'sale',invoiceId:'TRADE'},
    {...base,id:'OLD',direction,method:'bank',amount:600,journalVoucherId:'J_OLD'},
@@ -780,4 +793,386 @@ test('contact operational balance reflects a saved unallocated supplier payment 
  await page.evaluate(()=>openContactLedger('QA_CONTACT'));
  await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');
  expect(remotePayments(server)).toHaveLength(1);
+});
+
+// F01: a lost/failed acknowledgement cannot be converted to success by a retry.
+test('F01 unacknowledged local posting remains pending and a repeat cannot report success',async({page})=>{
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ await fillInvoice(page,'F01-UNCERTAIN',2);await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;
+ server.failNext=true;
+ const first=await page.evaluate(async id=>{
+  try{await finalizeInvoiceDocument(id);return 'success'}catch(e){clearTimeout(syncTimer);return e.message}
+ },id);
+ expect(first).toMatch(/تأیید|سرور/);
+ const local=await page.evaluate(id=>({status:invoiceDocumentStatus(getMyInvoices().find(x=>x.id===id)),
+  count:getMyJournalVouchers().filter(v=>v.sourceId===id).length}),id);
+ const second=await page.evaluate(async id=>{
+  try{await finalizeInvoiceDocument(id);return 'success'}catch(e){clearTimeout(syncTimer);return e.message}
+ },id);
+ expect(second).toMatch(/تأیید|سرور/);
+ expect(local.status).toBe('pending_confirmation');
+ await page.evaluate(id=>{navigateShell('accounting','view-journal','documents');renderDocumentManagement();renderAndPrintDirect(id)},id);
+ await expect(page.locator('#finora-document-management-body')).toContainText('در انتظار تأیید سرور');
+ expect(await page.evaluate(()=>window.__f0Alerts.at(-1))).toMatch(/تأیید نشده/);
+ expect(await page.evaluate(id=>getMyJournalVouchers().filter(v=>v.sourceId===id).length,id)).toBe(1);
+ expect(remoteInvoices(server)[0].accountingStatus).toBe('draft');
+ expect([...server.records.values()].filter(x=>x.collection==='journalVouchers')).toHaveLength(0);
+});
+
+// F02: without a supported linked-draft contract, never label an unresolved or
+// draft link as posted; keep it locked for reconciliation rather than create
+// a second journal or allow source edits to leave the linked journal stale.
+test('F02 linked draft and unresolved link are review states, not posted or editable',async({page})=>{
+ const server=fakeServer();
+ const invoice=(id,vid)=>({id,companyId:'QA_CO',kind:'formal',number:id,date:'1405/07/19',
+  items:[{prodId:'QA_PROD',qty:1,price:1500}],grandTotal:1500,documentStatus:'draft',accountingStatus:'draft',journalVoucherId:vid});
+ server.records.set('invoices|F02_LINKED',{collection:'invoices',id:'F02_LINKED',data:invoice('F02_LINKED','F02_JV')});
+ server.records.set('invoices|F02_MISSING',{collection:'invoices',id:'F02_MISSING',data:invoice('F02_MISSING','F02_NO_JV')});
+ server.records.set('invoices|F02_FOREIGN',{collection:'invoices',id:'F02_FOREIGN',data:invoice('F02_FOREIGN','F02_OTHER')});
+ server.records.set('journalVouchers|F02_OTHER',{collection:'journalVouchers',id:'F02_OTHER',data:{id:'F02_OTHER',companyId:'QA_OTHER',status:'posted',sourceType:'sale',sourceId:'F02_FOREIGN'}});
+ server.records.set('journalVouchers|F02_JV',{collection:'journalVouchers',id:'F02_JV',data:{id:'F02_JV',companyId:'QA_CO',status:'draft',sourceType:'sale',sourceId:'F02_LINKED'}});
+ await installHarness(page,server);await authenticatedMockBrowser(page);
+ for(const id of ['F02_LINKED','F02_MISSING','F02_FOREIGN']){
+  const result=await page.evaluate(async id=>{
+   const inv=getMyInvoices().find(x=>x.id===id);
+   const status=invoiceDocumentStatus(inv), editable=invoiceMayEdit(inv);
+   let posting;try{await finalizeInvoiceDocument(id);posting='success'}catch(e){posting=e.message}
+   return {status,editable,posting};
+  },id);
+  expect(result.status).toBe('legacy_review');expect(result.editable).toBe(false);
+  expect(result.posting).not.toBe('success');
+ }
+ expect([...server.records.values()].filter(x=>x.collection==='journalVouchers')).toHaveLength(2);
+});
+
+// A synthetic server commits but the response is lost. Repeated submission is
+// blocked until an explicit read reconstructs the same source, voucher and lines.
+test('F01 lost response requires readback and keeps the same voucher after reconciliation',async({page})=>{
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ await fillInvoice(page,'F01-LOST-RESPONSE',2);await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;server.commitThenFailNext=true;
+ const first=await page.evaluate(async id=>{try{await finalizeInvoiceDocument(id);return 'success'}catch(e){clearTimeout(syncTimer);return e.message}},id);
+ expect(first).toMatch(/تأیید|سرور/);
+ const invoice=remoteInvoices(server)[0], vouchers=[...server.records.values()].filter(x=>x.collection==='journalVouchers');
+ expect(invoice.accountingStatus).toBe('posted');expect(vouchers).toHaveLength(1);
+ const pending=await page.evaluate(async id=>{try{await finalizeInvoiceDocument(id);return 'success'}catch(e){clearTimeout(syncTimer);return invoiceDocumentStatus(getMyInvoices().find(x=>x.id===id))}},id);
+ expect(pending).toBe('pending_confirmation');
+ await page.evaluate(async()=>{await pullAll();refreshAllSurfaces()});
+ const result=await page.evaluate(async id=>({status:invoiceDocumentStatus(getMyInvoices().find(x=>x.id===id)),voucher:await finalizeInvoiceDocument(id)}),id);
+ expect(result).toEqual({status:'posted',voucher:invoice.journalVoucherId});
+ expect([...server.records.values()].filter(x=>x.collection==='journalVouchers')).toHaveLength(1);
+});
+
+test('F01 missing sync capability fails before creating a local voucher',async({page})=>{
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ await fillInvoice(page,'F01-NO-SYNC',2);await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;
+ const result=await page.evaluate(async id=>{const old=runSync;try{runSync=undefined;await finalizeInvoiceDocument(id);return 'success'}catch(e){return e.message}finally{runSync=old}},id);
+ expect(result).toMatch(/تأیید سرور/);
+ expect(await page.evaluate(()=>getMyJournalVouchers().length)).toBe(0);
+ expect(remoteInvoices(server)[0].accountingStatus).toBe('draft');
+});
+
+// Merely having snapshot keys does not prove that the current payload and all
+// lines were acknowledged; old source data or one missing line must fail closed.
+test('F01 stale snapshot or a missing line acknowledgement is not posted',async({page})=>{
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ await fillInvoice(page,'F01-STALE-SNAPSHOT',2);await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;await page.evaluate(id=>finalizeInvoiceDocument(id),id);
+ const result=await page.evaluate(id=>{
+  const inv=getMyInvoices().find(x=>x.id===id),key='invoices|'+id,original=syncSnap.get(key);
+  syncSnap.set(key,JSON.stringify({...JSON.parse(original),accountingStatus:'draft'}));
+  const stale=invoiceDocumentStatus(inv);syncSnap.set(key,original);
+  const line=getMyJournalLines().find(x=>x.voucherId===inv.journalVoucherId),lk='journalLines|'+line.id,old=syncSnap.get(lk);
+  syncSnap.delete(lk);const missingLine=invoiceDocumentStatus(inv);syncSnap.set(lk,old);
+  return {stale,missingLine,restored:invoiceDocumentStatus(inv)};
+ },id);
+ expect(result).toEqual({stale:'pending_confirmation',missingLine:'pending_confirmation',restored:'posted'});
+});
+
+test('F01 uncertain sale blocks local stock decrement and counting until reconciliation',async({page})=>{
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const result=await page.evaluate(()=>{
+  p5EnsureSeed();const wh=p5DefaultWarehouse();
+  datastore.invoices.push({id:'INV_UNCERTAIN_STOCK',ownerUserId:currentUser.id,companyId:'QA_CO',kind:'formal',
+   documentStatus:'draft',accountingStatus:'draft',journalVoucherId:'MISSING_JOURNAL',warehouseId:wh.id,
+   items:[{prodId:'QA_PROD',qty:2}],grandTotal:3000});
+  p5RenderInventory();const warning=document.getElementById('p5-inventory-root').textContent;
+  document.getElementById('p5-mv-kind').value='adjustment_out';document.getElementById('p5-mv-product').value='QA_PROD';
+  document.getElementById('p5-mv-from').value=wh.id;document.getElementById('p5-mv-qty').value='1';
+  document.getElementById('p5-mv-date').value='1405/07/19';
+  const movements=datastore.stockMovements.length,counts=datastore.inventoryCounts.length;
+  p5PostMovement();const out=window.__f0Alerts.at(-1);
+  document.getElementById('p5-count-product').value='QA_PROD';document.getElementById('p5-count-wh').value=wh.id;
+  document.getElementById('p5-count-qty').value='0';p5SaveCount();const count=window.__f0Alerts.at(-1);
+  return {warning,out,count,movementsBefore:movements,movementsAfter:datastore.stockMovements.length,
+   countsBefore:counts,countsAfter:datastore.inventoryCounts.length};
+ });
+ expect(result.warning).toContain('موجودی نمایش‌داده‌شده قطعی نیست');
+ expect(result.out).toMatch(/موجودی.*نامشخص/);expect(result.count).toMatch(/موجودی.*نامشخص/);
+ expect(result.movementsAfter).toBe(result.movementsBefore);expect(result.countsAfter).toBe(result.countsBefore);
+});
+
+// Known-unresolved acceptance probe, disabled by default rather than reporting
+// a false green. This mock intentionally provides no server uniqueness/locking;
+// it proves that the legacy client alone cannot enforce the two-session rule.
+// Run FINORA_RUN_UNSAFE_PROBE=1 npx playwright test ... --grep 'F01 two-session'
+// to observe the expected failure until an atomic server contract is integrated.
+test('F01 two-session finalization needs a server idempotency contract',async({page,browser})=>{
+ test.skip(process.env.FINORA_RUN_UNSAFE_PROBE!=='1','Known unmet acceptance; run explicitly to reproduce.');
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ await fillInvoice(page,'F01-CONCURRENT',2);await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id,ctx=await browser.newContext(),other=await ctx.newPage();
+ try{
+  await installHarness(other,server);await authenticatedMockBrowser(other);
+  const results=await Promise.all([page,other].map(p=>p.evaluate(async id=>{
+   try{return {ok:true,id:await finalizeInvoiceDocument(id)}}catch(e){return {ok:false,error:e.message}}
+  },id)));
+  const vouchers=[...server.records.values()].filter(x=>x.collection==='journalVouchers');
+  expect(results.filter(x=>x.ok).length,'two independent client successes need server idempotency').toBeLessThanOrEqual(1);
+  expect(vouchers.length,'one logical event must not produce duplicate journals').toBeLessThanOrEqual(1);
+ }finally{await ctx.close()}
+});
+
+// ---------------------------------------------------------------------------
+// Server-authoritative finalization behind an explicit flag (proposed contract).
+// The fake server here emulates the *contract*: it validates shape, locks by
+// source id, returns idempotently and links the source. It is NOT Supabase and
+// never proves production behaviour; the real evidence is the PostgreSQL probe.
+// ---------------------------------------------------------------------------
+function contractServer(){
+ const server=fakeServer();
+ server.vouchers=new Map();
+ server.invoiceLinks=new Map();
+ server.tx=0;
+ server.failBeforeCommit=false;
+ server.loseResponse=false;
+ server.emulateEdit=args=>{
+   const ev=args.p_event||{};
+   if(!ev.sourceCollection||!ev.sourceId)return {error:{message:'FINORA_SOURCE_REQUIRED'}};
+   const linked=server.invoiceLinks.get(ev.sourceId);
+   if(!linked)return {error:{message:'FINORA_SOURCE_LINK_REQUIRED'}};
+   // the draft lives in records until it is finalised; the server is the owner
+   const draftRow=server.records.get('journalVouchers|'+linked);
+   const v=server.vouchers.get(linked)||(draftRow?{id:linked,number:draftRow.data.number,status:draftRow.data.status,lines:[],debit:0,credit:0}:null);
+   if(!v)return {error:{message:'FINORA_SOURCE_LINK_INVALID: missing'}};
+   if(v.status!=='posted'&&v.status!=='draft')return {error:{message:'FINORA_SOURCE_LINK_INVALID'}};
+   if(ev.voucherId&&ev.voucherId!==linked)return {error:{message:'FINORA_SOURCE_LINK_CHANGE'}};
+   if(v.status!=='draft')return {error:{message:'FINORA_SOURCE_LINK_NOT_DRAFT'}};
+   const debit=ev.lines.reduce((s,l)=>s+Number(l.debit||0),0);
+   const credit=ev.lines.reduce((s,l)=>s+Number(l.credit||0),0);
+   if(debit!==credit)return {error:{message:'FINORA_UNBALANCED'}};
+   v.lines=ev.lines;v.debit=debit;v.credit=credit;
+   if(draftRow)server.records.set('journalVouchers|'+linked,{...draftRow,data:{...draftRow.data,totalDebit:debit,totalCredit:credit}});
+   const row=server.records.get('invoices|'+ev.sourceId);
+   if(row)server.records.set(row.collection+'|'+row.id,{...row,data:{...row.data,...(ev.sourceData||{}),accountingVersion:Number(row.data.accountingVersion||1)+1}});
+   return {data:{ok:true,edited:true,voucherId:linked,number:v.number,status:'draft',debit,credit,sourceVersion:Number((row&&row.data.accountingVersion)||1)}};
+ };
+ server.emulateContract=args=>{
+   const ev=args.p_event||{};
+   if(!ev.sourceCollection||!ev.sourceId)return {error:{message:'FINORA_SOURCE_REQUIRED'}};
+   if(!Array.isArray(ev.lines)||ev.lines.length<2)return {error:{message:'FINORA_MIN_TWO_LINES'}};
+   const debit=ev.lines.reduce((s,l)=>s+Number(l.debit||0),0);
+   const credit=ev.lines.reduce((s,l)=>s+Number(l.credit||0),0);
+   if(debit!==credit)return {error:{message:'FINORA_UNBALANCED'}};
+   const existing=server.invoiceLinks.get(ev.sourceId);
+   if(existing){
+     const v=server.vouchers.get(existing);
+     return {data:{ok:true,idempotent:true,sourceLinked:true,voucherId:existing,number:v.number,status:'posted',debit,credit}};
+   }
+   const id='JVS'+(++server.tx),number=String(server.vouchers.size+1);
+   server.vouchers.set(id,{id,number,status:'posted',lines:ev.lines,debit,credit,sourceId:ev.sourceId,sourceType:ev.sourceType,date:ev.date});
+   server.invoiceLinks.set(ev.sourceId,id);
+   const row=server.records.get('invoices|'+ev.sourceId);
+   if(row)server.records.set(row.collection+'|'+row.id,{...row,data:{...row.data,accountingStatus:'posted',journalVoucherId:id,accountingVersion:Number(row.data.accountingVersion||1)+1}});
+   return {data:{ok:true,idempotent:false,sourceLinked:true,voucherId:id,number,status:'posted',debit,credit,sourceType:ev.sourceType,sourceId:ev.sourceId,sourceVersion:ev.sourceVersion}};
+ };
+ return server;
+}
+async function installContractHarness(page,server){
+ await installHarness(page,server);
+ await page.exposeFunction('qaContractRpc',async(name,args)=>{
+   if(name==='finora_update_source_event'){
+     if(server.failBeforeCommit)return {error:{message:'Network unavailable — isolated QA failure'}};
+     const edited=server.emulateEdit(args);
+     if(edited.error)return edited;
+     return server.loseResponse?{error:{message:'Response lost after synthetic commit'}}:edited;
+   }
+   if(name!=='finora_post_source_event')return {error:{message:'FINORA_RPC_FAILED: unexpected '+name}};
+   if(server.failBeforeCommit)return {error:{message:'Network unavailable — isolated QA failure'}};
+   const out=server.emulateContract(args);
+   if(out.error)return out;
+   if(server.loseResponse)return {error:{message:'Response lost after synthetic commit'}};
+   return out;
+ });
+}
+async function authenticatedContractBrowser(page,openUrl){
+ await page.goto(openUrl||BASE,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>typeof enterApp==='function'&&typeof commitSaveInvoice==='function'&&
+   typeof finalizeInvoiceDocumentServer==='function'&&window.FinoraStartupStatus?.extensionsReady===true&&
+   window.FinoraStartupStatus?.authChecked===true,{timeout:20000});
+ await page.evaluate(async()=>{
+   window.__FINORA_PRINT_TEST_MODE=true;window.__f0Alerts=[];window.alert=m=>window.__f0Alerts.push(String(m));window.confirm=()=>true;
+   fetchCurrentUser=async()=>({id:'FINORA_F0_FIXTURE_ONLY',username:'qa-only',email:'qa@example.invalid',fullName:'QA F0',role:'admin',maxCompanies:2,subscription:{type:'lifetime',status:'active',endDate:'2099-12-31'}});
+   maybeMigrateLegacyData=()=>{};
+   sb.from=collection=>({select:()=>({order(){return this;},async range(from,to){const rows=(await window.qaF0Read()).filter(r=>r.collection).sort((a,b)=>a.collection.localeCompare(b.collection)||a.id.localeCompare(b.id));return {data:rows.slice(from,to+1),error:null};}})});
+   sb.rpc=async(name,args)=>{
+     if(name==='finora_sync_records')return await window.qaF0Write(args);
+     if(name==='finora_post_source_event'||name==='finora_update_source_event')return await window.qaContractRpc(name,args);
+     throw Error('Unexpected RPC '+name);
+   };
+   await enterApp({id:'FINORA_F0_FIXTURE_ONLY'});
+   document.querySelectorAll('.modal-backdrop.active').forEach(x=>x.classList.remove('active'));
+   switchView('view-invoices');
+ });
+ await expect(page.locator('#auth-screen')).toBeHidden();
+ await expect(page.locator('#invoice-company-id option[value="QA_CO"]')).toHaveCount(1);
+}
+// The chart must exist locally (the fake server has accounts but no chart-apply
+// path), otherwise the local preview cannot build the sale lines.
+const CHART_DONE=new WeakSet();
+async function prepareInvoiceWithSettings(page,number){
+ await page.evaluate(async()=>{
+   switchView('view-settings');
+   if(typeof chartEnsureDefaults==='function')await chartEnsureDefaults({seed:true});
+   if(typeof chartApply==='function')await chartApply();
+   switchView('view-invoices');
+ });
+ await fillInvoice(page,number,1);
+}
+
+test('S-F01 flagged server path finalizes atomically with no local voucher and links the source',async({page})=>{
+ const server=contractServer();
+ await installContractHarness(page,server);
+ await authenticatedContractBrowser(page,'http://127.0.0.1:4173/index.html?finora_server_finalize=1');
+ await prepareInvoiceWithSettings(page,'SRV-OK');
+ await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:15000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;
+ const before=await page.evaluate(()=>getMyJournalVouchers().length);
+ const result=await page.evaluate(async id=>{
+   try{return {ok:true,id:await finalizeInvoiceDocumentServer(id)}}catch(e){return {ok:false,error:e.message}}
+ },id);
+ expect(result.ok, JSON.stringify(result)).toBe(true);
+ expect(server.vouchers.size).toBe(1);
+ const invoice=remoteInvoices(server)[0];
+ expect(invoice.accountingStatus).toBe('posted');
+ expect(invoice.journalVoucherId).toBe(result.id);
+ expect(before).toBe(0);
+});
+
+test('S-F01 a failed server call never reports success and writes nothing',async({page})=>{
+ const server=contractServer();
+ await installContractHarness(page,server);
+ await authenticatedContractBrowser(page,'http://127.0.0.1:4173/index.html?finora_server_finalize=1');
+ await prepareInvoiceWithSettings(page,'SRV-FAIL');
+ await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:15000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;
+ server.failBeforeCommit=true;
+ const failed=await page.evaluate(async id=>{try{await finalizeInvoiceDocumentServer(id);return 'success'}catch(e){return e.message}},id);
+ expect(failed).not.toBe('success');
+ expect(server.vouchers.size).toBe(0);
+ expect(remoteInvoices(server)[0].accountingStatus).toBe('draft');
+ server.failBeforeCommit=false;
+ const retried=await page.evaluate(async id=>{try{return {ok:true,id:await finalizeInvoiceDocumentServer(id)}}catch(e){return {ok:false,error:e.message}}},id);
+ expect(retried.ok).toBe(true);
+ expect(server.vouchers.size).toBe(1);
+});
+
+test('S-F01 lost response is resolved by readback without a second voucher',async({page})=>{
+ const server=contractServer();
+ await installContractHarness(page,server);
+ await authenticatedContractBrowser(page,'http://127.0.0.1:4173/index.html?finora_server_finalize=1');
+ await prepareInvoiceWithSettings(page,'SRV-LOST');
+ await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:15000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;
+ server.loseResponse=true;
+ const first=await page.evaluate(async id=>{try{await finalizeInvoiceDocumentServer(id);return 'success'}catch(e){return e.message}},id);
+ expect(first).not.toBe('success');
+ expect(server.vouchers.size).toBe(1);
+ server.loseResponse=false;
+ const again=await page.evaluate(async id=>{try{return {ok:true,id:await finalizeInvoiceDocumentServer(id)}}catch(e){return {ok:false,error:e.message}}},id);
+ expect(again.ok).toBe(true);
+ expect(server.vouchers.size).toBe(1);
+ expect(again.id).toBe(remoteInvoices(server)[0].journalVoucherId);
+});
+
+test('S-F01 two sessions on the flagged path stay at one voucher',async({page,browser})=>{
+ const server=contractServer();
+ await installContractHarness(page,server);
+ await authenticatedContractBrowser(page,'http://127.0.0.1:4173/index.html?finora_server_finalize=1');
+ await prepareInvoiceWithSettings(page,'SRV-TWO');
+ await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:15000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;
+ const ctx=await browser.newContext(),other=await ctx.newPage();
+ try{
+   await installContractHarness(other,server);
+   await authenticatedContractBrowser(other,'http://127.0.0.1:4173/index.html?finora_server_finalize=1');
+   const results=await Promise.all([page,other].map(p=>p.evaluate(async id=>{
+     try{return {ok:true,id:await finalizeInvoiceDocumentServer(id)}}catch(e){return {ok:false,error:e.message}}
+   },id)));
+   expect(results.filter(r=>r.ok).length).toBeGreaterThanOrEqual(1);
+   expect(server.vouchers.size).toBe(1);
+   expect(new Set(results.filter(r=>r.ok).map(r=>r.id)).size).toBe(1);
+ }finally{await ctx.close()}
+});
+
+
+test('S-F02 flagged save edits the attached draft in place and rejects once it is posted',async({page})=>{
+ const server=contractServer();
+ // exposed early so the local draft pushed from the page reaches the server map
+ await page.exposeFunction('qaSyncDraft',async args=>{
+   server.records.set('journalVouchers|'+args.id,{collection:'journalVouchers',id:args.id,data:copy(args.data)});
+   server.invoiceLinks.set(args.sourceId,args.id);
+   const row=server.records.get('invoices|'+args.sourceId);
+   if(row)server.records.set(row.collection+'|'+row.id,{...row,data:{...row.data,journalVoucherId:args.id,accountingStatus:'draft'}});
+   return true;
+ });
+ await installContractHarness(page,server);
+ await authenticatedContractBrowser(page,'http://127.0.0.1:4173/index.html?finora_server_finalize=1');
+ await prepareInvoiceWithSettings(page,'SRV-EDIT');
+ await page.evaluate(()=>commitSaveInvoice());
+ await expect.poll(()=>remoteInvoices(server).length,{timeout:15000}).toBe(1);
+ await page.waitForFunction(()=>!syncPending&&!syncRunning);
+ const id=remoteInvoices(server)[0].id;
+ // prepare an attached draft locally the same shape the server would return
+ server.invoiceLinks.set(id,'JVS-DRAFT');
+ await page.evaluate(async id=>{
+   const inv=getMyInvoices().find(x=>x.id===id);
+   inv.journalVoucherId='JVS-DRAFT';inv.accountingVersion=Number(inv.accountingVersion||1);
+   inv.accountingStatus='draft';inv.documentStatus='draft';
+   datastore.journalVouchers.push({id:'JVS-DRAFT',ownerUserId:currentUser.id,companyId:'QA_CO',fiscalYearId:'FY_QA',
+     number:'77',date:inv.date,status:'draft',sourceType:'sale',sourceId:id,sourceVersion:1,totalDebit:inv.grandTotal,totalCredit:inv.grandTotal});
+   saveDatastore();
+   await window.qaSyncDraft({id:'JVS-DRAFT',sourceId:id,data:datastore.journalVouchers.find(x=>x.id==='JVS-DRAFT')});
+ },id);
+ const edit=await page.evaluate(async id=>{try{const r=await saveInvoiceServer(getMyInvoices().find(x=>x.id===id));return {ok:true,debit:r.debit,version:r.sourceVersion}}catch(e){return {ok:false,error:e.message}}},id);
+ expect(edit.ok,JSON.stringify(edit)).toBe(true);
+ const invoice=remoteInvoices(server)[0];
+ expect(invoice.journalVoucherId).toBe('JVS-DRAFT');
+ expect(invoice.accountingVersion).toBe(2);
+ // once the linked voucher is posted, the same edit must be refused
+ server.vouchers.set('JVS-DRAFT',{...(server.vouchers.get('JVS-DRAFT')||{id:'JVS-DRAFT',number:'77',lines:[],debit:0,credit:0}),status:'posted'});
+ await page.evaluate(()=>{const v=getMyJournalVouchers().find(x=>x.id==='JVS-DRAFT');if(v)v.status='posted';saveDatastore();});
+ const after=await page.evaluate(async id=>{try{await saveInvoiceServer(getMyInvoices().find(x=>x.id===id));return 'success'}catch(e){return e.message}},id);
+ expect(after).toMatch(/FINORA_SOURCE_LINK_NOT_DRAFT|پیش‌نویس نیست/);
+ expect(remoteInvoices(server)[0].accountingVersion).toBe(2);
 });

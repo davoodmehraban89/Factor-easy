@@ -103,6 +103,101 @@ async function main() {
     check('CLI-11', 'تایم‌اوت با کد FINORA_ENGINE_TIMEOUT برمی‌گردد', err && err.code === 'FINORA_ENGINE_TIMEOUT', err && err.code);
   }
 
+  // 5a2) ارقام فارسی در تاریخ باید به ASCII تبدیل شوند (سرور فقط ASCII می‌پذیرد)
+  {
+    let captured=null;
+    const w=makeWindow(async(fn,args)=>{captured=args;return {data:{ok:true,idempotent:false,voucherId:'JV1',number:'1',debit:1000,credit:1000,txnId:'T'},error:null};});
+    await w.FinoraPostingEngine.postEvent({...goodEvent,date:'۱۴۰۵/۰۵/۱۲'});
+    check('CLI-28','تاریخ با ارقام فارسی پیش از ارسال ASCII می‌شود',captured.p_event.date==='1405/05/12',captured.p_event.date);
+  }
+
+  // 5b) قرارداد اتمیک منبع: هرگز «موفقیت» را بدون تأیید پیوند منبع نمی‌پذیرد
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, idempotent: false, sourceLinked: true, voucherId: 'JV9', number: '7', debit: 1000, credit: 1000 }, error: null };
+    });
+    const r = await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' });
+    check('CLI-15', 'رخداد منبع با نام درست RPC و مجموعهٔ منبع فرستاده می‌شود',
+      captured.fn === 'finora_post_source_event' && captured.args.p_event.sourceCollection === 'invoices'
+      && captured.args.p_event.sourceId === 'INV-1', captured.fn);
+    check('CLI-16', 'پیوند تأییدشدهٔ منبع به مصرف‌کننده اتمیک اعلام می‌شود',
+      r.atomic === true && r.sourceLinked === true && r.voucherId === 'JV9');
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent }); } catch (e) { err = e; }
+    check('CLI-17', 'نبود مجموعهٔ منبع پیش از شبکه رد می‌شود', err && err.code === 'FINORA_SOURCE_REQUIRED', err && err.code);
+  }
+  {
+    // سروری که سند را می‌سازد ولی پیوند منبع را تأیید نمی‌کند = موفقیت جعلی
+    const w = makeWindow(async () => ({ data: { ok: true, voucherId: 'JV9', number: '7' }, error: null }));
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('CLI-18', 'نبود تأیید پیوند منبع، موفقیت تلقی نمی‌شود',
+      err && err.code === 'FINORA_SOURCE_LINK_UNCONFIRMED', err && err.code);
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: { message: 'FINORA_SOURCE_EVENT_CONFLICT: replay differs' } }));
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('CLI-19', 'تناقض تکرار منبع با کد سرور به کاربر می‌رسد',
+      err && err.code === 'FINORA_SOURCE_EVENT_CONFLICT', err && err.code);
+  }
+
+  // 5b2) ویرایش منبع/سند پیش‌نویس: قرارداد، کدها و «بدون تأیید = بدون موفقیت»
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, edited: true, voucherId: 'JV1', number: '7', status: 'draft', debit: 1000, credit: 1000, sourceVersion: 3 }, error: null };
+    });
+    const r = await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices', voucherId: 'JV1', sourceData: { note: 'x' } });
+    check('CLI-23', 'ویرایش با نام درست RPC و پاکت درست فرستاده می‌شود',
+      captured.fn === 'finora_update_source_event' && captured.args.p_event.sourceCollection === 'invoices'
+      && captured.args.p_event.voucherId === 'JV1' && captured.args.p_event.sourceData.note === 'x', captured.fn);
+    check('CLI-24', 'ویرایش تأییدشده اتمیک و با نسخهٔ تازه برمی‌گردد', r.atomic === true && r.sourceVersion === 3);
+  }
+  {
+    const w = makeWindow(async () => ({ data: { ok: true }, error: null }));
+    let err = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices', voucherId: 'JV1' }); } catch (e) { err = e; }
+    check('CLI-25', 'پاسخ بدون تأیید ویرایش، موفقیت تلقی نمی‌شود',
+      err && err.code === 'FINORA_SOURCE_EDIT_UNCONFIRMED', err && err.code);
+    let err2 = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, voucherId: 'JV1' }); } catch (e) { err2 = e; }
+    check('CLI-26', 'ویرایش بدون مجموعهٔ منبع پیش از شبکه رد می‌شود', err2 && err2.code === 'FINORA_SOURCE_REQUIRED', err2 && err2.code);
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: { message: 'FINORA_SOURCE_LINK_NOT_DRAFT: JV1 status=posted' } }));
+    let err = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices', voucherId: 'JV1' }); } catch (e) { err = e; }
+    check('CLI-27', 'ویرایش سند قطعی با کد سرور رد می‌شود',
+      err && err.code === 'FINORA_SOURCE_LINK_NOT_DRAFT', err && err.code);
+  }
+
+  // 5c) حسابرسی یکپارچگی: فقط‌خواندنی، فقط کدهای شناخته‌شده، بدون نتیجهٔ ساختگی
+  {
+    let captured = null;
+    const w = makeWindow(async (fn) => {
+      captured = fn;
+      return { data: [
+        { code: 'SOURCE_POSTED_WITHOUT_LINK', companyId: 'CO1', recordId: 'INV-1', detail: 'posted without link' },
+        { code: '', companyId: 'CO1', recordId: 'X' },
+      ], error: null };
+    });
+    const list = await w.FinoraPostingEngine.ledgerIntegrityFindings();
+    check('CLI-20', 'حسابرسی با نام درست RPC و بدون پارامتر فراخوانی می‌شود',
+      captured === 'finora_ledger_integrity_findings', String(captured));
+    check('CLI-21', 'فقط یافته‌های دارای کد به مصرف‌کننده می‌رسند',
+      Array.isArray(list) && list.length === 1 && list[0].code === 'SOURCE_POSTED_WITHOUT_LINK' && list[0].recordId === 'INV-1');
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: null }));
+    let err = null;
+    try { await w.FinoraPostingEngine.ledgerIntegrityFindings(); } catch (e) { err = e; }
+    check('CLI-22', 'پاسخ بدشکل سرور «بدون یافته» تلقی نمی‌شود', err && err.code === 'FINORA_RPC_FAILED', err && err.code);
+  }
+
   // 6) برگشت: دلیل اجباری، نام RPC درست، پارامترهای درست
   {
     let captured = null;

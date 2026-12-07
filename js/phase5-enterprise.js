@@ -19,6 +19,15 @@ function p5EnsureSeed(){
 }
 function p5PopulateWarehouseSelects(){p5EnsureSeed();const rows=getMyWarehouses().filter(x=>x.active!==false),def=p5DefaultWarehouse();['invoice-warehouse-id','pur-warehouse'].forEach(id=>{const el=document.getElementById(id);if(!el)return;const keep=el.value;el.innerHTML=p5Options(rows);el.value=keep&&rows.some(x=>x.id===keep)?keep:(def?.id||'')})}
 function p5DefaultWarehouse(){p5EnsureSeed();return getMyWarehouses().find(x=>x.id===getMySettings().defaultWarehouseId)||getMyWarehouses().find(x=>x.active!==false)||null}
+// The posted-only stock calculation excludes uncertain sales. Never use that
+// potentially overstated figure for a decrement or physical-count adjustment.
+function p5HasUncertainSale(productId,warehouseId){
+ const wh=p5DefaultWarehouse(),cid=afCompanyId();
+ if(!wh||!cid||typeof invoiceDocumentStatus!=='function')return false;
+ return getMyInvoices().some(s=>s.companyId===cid&&(s.warehouseId||wh.id)===warehouseId&&
+  invoiceCreatesAccountingEntry(s.kind)&&['pending_confirmation','legacy_review'].includes(invoiceDocumentStatus(s))&&
+  (s.items||[]).some(i=>(i.prodId||i.productId)===productId&&Number(i.qty??i.quantity)>0));
+}
 function p5OperationalEvents(productId,warehouseId){
  const wh=p5DefaultWarehouse();if(!wh||warehouseId!==wh.id)return[];
  const out=[];
@@ -48,7 +57,7 @@ function p5SaveWarehouse(){
 }
 function p5PostMovement(){
  const cid=p5Need();if(!cid)return;const m={id:p5Id('SM'),ownerUserId:currentUser.id,companyId:cid,kind:document.getElementById('p5-mv-kind').value,productId:document.getElementById('p5-mv-product').value,warehouseId:document.getElementById('p5-mv-from').value,toWarehouseId:document.getElementById('p5-mv-to').value,qty:Number(toEnDigits(document.getElementById('p5-mv-qty').value))||0,unitCost:Number(toEnDigits(document.getElementById('p5-mv-cost').value))||0,date:document.getElementById('p5-mv-date').value||getJalaliNumeric(),reference:document.getElementById('p5-mv-ref').value.trim(),status:'posted',postedAt:new Date().toISOString()};
- try{P5Domain.validateMovement(m);if(['adjustment_out','transfer'].includes(m.kind)&&p5Stock(m.productId,m.warehouseId)<m.qty)throw new Error('موجودی انبار برای خروج کافی نیست.');}catch(e){return alert(e.message)}
+ try{P5Domain.validateMovement(m);if(['adjustment_out','transfer'].includes(m.kind)&&p5HasUncertainSale(m.productId,m.warehouseId))throw new Error('موجودی به‌علت فروش تأییدنشده یا نیازمند تطبیق نامشخص است؛ ابتدا گردش را بررسی کنید.');if(['adjustment_out','transfer'].includes(m.kind)&&p5Stock(m.productId,m.warehouseId)<m.qty)throw new Error('موجودی انبار برای خروج کافی نیست.');}catch(e){return alert(e.message)}
  datastore.stockMovements.push(m);try{p5PostInventoryValue(m);p5Audit('post','stockMovement',m.id,null,m);saveDatastore();p5RenderInventory();}catch(e){datastore.stockMovements=datastore.stockMovements.filter(x=>x.id!==m.id);saveDatastore();alert(e.message)}
 }
 function p5PostInventoryValue(m){
@@ -58,6 +67,7 @@ function p5PostInventoryValue(m){
 }
 function p5SaveCount(){
  const cid=p5Need();if(!cid)return;const productId=document.getElementById('p5-count-product').value,warehouseId=document.getElementById('p5-count-wh').value,physicalQty=Number(toEnDigits(document.getElementById('p5-count-qty').value));if(!productId||!warehouseId||!Number.isFinite(physicalQty)||physicalQty<0)return alert('اطلاعات شمارش معتبر نیست.');
+ if(p5HasUncertainSale(productId,warehouseId))return alert('موجودی به‌علت فروش تأییدنشده یا نیازمند تطبیق نامشخص است؛ ابتدا گردش را بررسی کنید.');
  const systemQty=p5Stock(productId,warehouseId),diff=physicalQty-systemQty,r={id:p5Id('IC'),ownerUserId:currentUser.id,companyId:cid,productId,warehouseId,date:getJalaliNumeric(),systemQty,physicalQty,difference:diff,status:'posted',postedAt:new Date().toISOString()};let m=null;datastore.inventoryCounts.push(r);
  try{if(diff){m={id:p5Id('SM'),ownerUserId:currentUser.id,companyId:cid,kind:diff>0?'adjustment_in':'adjustment_out',productId,warehouseId,toWarehouseId:'',qty:Math.abs(diff),unitCost:p5AverageCost(productId),date:r.date,reference:'انبارگردانی '+r.id,status:'posted',sourceType:'inventory_count',sourceId:r.id,postedAt:r.postedAt};datastore.stockMovements.push(m);p5PostInventoryValue(m);r.journalVoucherId=m.journalVoucherId||''}p5Audit('post','inventoryCount',r.id,null,r);saveDatastore();p5RenderInventory()}catch(e){datastore.inventoryCounts=datastore.inventoryCounts.filter(x=>x.id!==r.id);if(m)datastore.stockMovements=datastore.stockMovements.filter(x=>x.id!==m.id);saveDatastore();alert(e.message)}
 }
@@ -115,7 +125,7 @@ function p5ExportOutbox(id){const r=getMyIntegrationOutbox().find(x=>x.id===id);
 function p5Options(rows,label='name'){return rows.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.code?x.code+' — ':'')+esc(x[label]||x.title||'')+'</option>').join('')}
 function p5RenderInventory(){
  const root=document.getElementById('p5-inventory-root');if(!root)return;p5EnsureSeed();const wh=getMyWarehouses().filter(x=>x.active!==false),goods=getMyProducts().filter(x=>x.type!=='service'),snap=p5InventorySnapshot();
- root.innerHTML='<div class="grid-kpi"><div class="kpi-unit"><div><div class="kpi-lbl">انبار فعال</div><div class="kpi-val">'+wh.length.toLocaleString('fa-IR')+'</div></div></div><div class="kpi-unit"><div><div class="kpi-lbl">ارزش تقریبی موجودی</div><div class="kpi-val">'+Math.round(snap.reduce((s,x)=>s+x.qty*x.avgCost,0)).toLocaleString('fa-IR')+'</div></div></div></div>'+
+ root.innerHTML=(snap.some(x=>p5HasUncertainSale(x.product.id,x.warehouse.id))?'<div class="card" role="alert">فروش تأییدنشده یا نیازمند تطبیق وجود دارد؛ موجودی نمایش‌داده‌شده قطعی نیست و خروج و انبارگردانی کالای مربوط مسدود است.</div>':'')+'<div class="grid-kpi"><div class="kpi-unit"><div><div class="kpi-lbl">انبار فعال</div><div class="kpi-val">'+wh.length.toLocaleString('fa-IR')+'</div></div></div><div class="kpi-unit"><div><div class="kpi-lbl">ارزش تقریبی موجودی</div><div class="kpi-val">'+Math.round(snap.reduce((s,x)=>s+x.qty*x.avgCost,0)).toLocaleString('fa-IR')+'</div></div></div></div>'+
  '<div class="card"><h3>تعریف انبار</h3><div class="form-row"><div class="form-group"><label>کد</label><input id="p5-wh-code" class="form-control"></div><div class="form-group"><label>نام</label><input id="p5-wh-name" class="form-control"></div></div><button class="btn btn-success" onclick="p5SaveWarehouse()">ثبت انبار</button></div>'+
  '<div class="card"><h3>گردش انبار</h3><div class="form-row"><div class="form-group"><label>نوع</label><select id="p5-mv-kind" class="form-control"><option value="opening">افتتاحیه</option><option value="adjustment_in">تعدیل افزایشی</option><option value="adjustment_out">تعدیل کاهشی</option><option value="transfer">انتقال</option></select></div><div class="form-group"><label>کالا</label><select id="p5-mv-product" class="form-control">'+p5Options(goods)+'</select></div><div class="form-group"><label>از انبار</label><select id="p5-mv-from" class="form-control">'+p5Options(wh)+'</select></div><div class="form-group"><label>به انبار (انتقال)</label><select id="p5-mv-to" class="form-control"><option value="">—</option>'+p5Options(wh)+'</select></div><div class="form-group"><label>مقدار</label><input id="p5-mv-qty" class="form-control"></div><div class="form-group"><label>بهای واحد</label><input id="p5-mv-cost" class="form-control"></div><div class="form-group"><label>تاریخ</label><input id="p5-mv-date" class="form-control" value="'+esc(getJalaliNumeric())+'"></div><div class="form-group"><label>مرجع</label><input id="p5-mv-ref" class="form-control"></div></div><button class="btn btn-primary" onclick="p5PostMovement()">ثبت قطعی گردش</button></div>'+
  '<div class="card"><h3>انبارگردانی</h3><div class="form-row"><div class="form-group"><label>کالا</label><select id="p5-count-product" class="form-control">'+p5Options(goods)+'</select></div><div class="form-group"><label>انبار</label><select id="p5-count-wh" class="form-control">'+p5Options(wh)+'</select></div><div class="form-group"><label>موجودی شمارش‌شده</label><input id="p5-count-qty" class="form-control"></div></div><button class="btn btn-secondary" onclick="p5SaveCount()">ثبت شمارش و تعدیل</button></div>'+

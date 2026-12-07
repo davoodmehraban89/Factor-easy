@@ -260,7 +260,7 @@ function buildElectronicDocPage(inv,edoc,seller,contact){
 
 function printElectronicDoc(invId){
   const inv=getMyInvoices().find(i=>i.id===invId);
-  if(inv&&typeof invoiceDocumentStatus==='function'&&invoiceDocumentStatus(inv)==='draft'){alert('سند رسمی مؤدیان فقط پس از قطعی‌سازی قابل چاپ است.');return;}
+  if(inv&&typeof invoiceDocumentStatus==='function'&&invoiceDocumentStatus(inv)!=='posted'){alert('سند رسمی مؤدیان فقط پس از تأیید قطعی‌سازی قابل چاپ است.');return;}
   if(!inv||!inv.electronicDoc){
     alert('سند الکترونیکی برای این فاکتور ثبت نشده است.');
     return;
@@ -540,6 +540,8 @@ function renderAndPrintDirect(invId){
   }
   const inv=typeof invoicePrintView==='function'?invoicePrintView(record):record;
   if(!inv)return;
+  const stateRecord=typeof invoiceCurrentVisible==='function'?(invoiceCurrentVisible(record.id)||record):record;
+  if(typeof invoiceDocumentStatus==='function'&&invoiceDocumentStatus(stateRecord)==='pending_confirmation'){alert('وضعیت قطعی فاکتور هنوز از سرور تأیید نشده است؛ پیش از چاپ آن را بررسی کنید.');return;}
   const myCompanies=getMyCompanies();
   const myContacts=getMyContacts();
   const seller=myCompanies.find(c=>c.id===inv.companyId)||myCompanies[0]||{};

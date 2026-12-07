@@ -115,7 +115,22 @@
     {
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/sync-path-guards.test.mjs",
-     "minGates": 10
+     "minGates": 13
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/post-source-event.test.mjs",
+     "minGates": 12
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/ledger-integrity-audit.test.mjs",
+     "minGates": 8
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/source-draft-lifecycle.test.mjs",
+     "minGates": 15
     },
     {
      "kind": "test",
