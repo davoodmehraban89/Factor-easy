@@ -68,6 +68,20 @@
     if(!result||result.ok!==true)throw engineError('FINORA_RPC_FAILED','unexpected payload');
     return {...result,engine:ENGINE};
   }
+  // ثبت اتمیک رخداد منبع (فاکتور/خرید/دریافت/پرداخت/هزینه).
+  // قرارداد سرور (مهاجرت پیشنهادی 20261206170000): سند + آرتیکل + ممیزی + پیوند
+  // منبع در یک تراکنش، با قفل ردیف منبع. اگر سرور این تابع را نداشته باشد،
+  // خطای صریح برمی‌گردد؛ این لایه هرگز سند محلی نمی‌سازد و موفقیت جعلی نمی‌دهد.
+  async function postSourceEvent(input,opts){
+    const event=buildEvent(input);
+    const sourceCollection=String(input&&input.sourceCollection||'');
+    if(!sourceCollection)throw engineError('FINORA_SOURCE_REQUIRED');
+    if(!event.sourceId)throw engineError('FINORA_SOURCE_REQUIRED');
+    const result=await rpc('finora_post_source_event',{p_event:{...event,sourceCollection}},opts&&opts.timeoutMs);
+    if(!result||result.ok!==true||result.sourceLinked!==true)
+      throw engineError('FINORA_SOURCE_LINK_UNCONFIRMED','server did not confirm the source link');
+    return {...result,engine:ENGINE,atomic:true};
+  }
   // برگشت با سند جبرانی. دلیل اجباری است (ADR-004).
   async function reverseVoucher(voucherId,reason,date,opts){
     const id=String(voucherId||'');const why=String(reason||'').trim();
@@ -145,5 +159,5 @@
       p_reason:String(input.reason||'')
     },opts&&opts.timeoutMs);
   }
-  window.FinoraPostingEngine={version:ENGINE,postEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,postEvent,postSourceEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();

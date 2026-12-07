@@ -44,3 +44,59 @@ FINORA_RUN_UNSAFE_PROBE=1 npx playwright test scripts/accounting-document-workfl
 - آثار جانبی: موارد نیازمند تطبیق از گزارش‌های صرفاً قطعی کنار گذاشته می‌شوند؛ ممکن است ماندهٔ نمایشی تغییر کند. موجودی P5 برای فروش نامطمئن هشدار می‌دهد و خروج/انبارگردانی مربوط را می‌بندد؛ محافظ برگشت خرید نیز از کسرِ فروش نامطمئن چشم‌پوشی نمی‌کند. همهٔ گزارش‌ها و مسیرهای انبار هنوز یکپارچه تأیید نشده‌اند.
 - **Rollback کد:** revert همین شاخه/PR پیش از انتشار؛ هیچ سابقهٔ مالی در این تغییر بازنویسی نمی‌شود. اگر عملیات واقعی بعداً انجام شود، rollback مالی باید از مسیر برگشتی حسابرسی‌شده انجام شود، نه بازنویسی/حذف سند قطعی.
 - **گام بعد:** طراحی و بررسی مستقل قرارداد تراکنشی منبع+سند+آرتیکل+شماره+نسخه+ممیزی، امنیت شرکت/نقش، دو نشست و پاسخ ازدست‌رفته روی Postgres واقعیِ ایزوله؛ سپس migration جداگانه فقط با مجوز صریح و برنامهٔ rollback، و اتصال UI. تا آن زمان PR کاندید فقط برای بازبینی است و نباید آمادهٔ استقرار معرفی شود.
+
+## گام دوم — قرارداد اتمیک «رخداد منبع → سند» روی PostgreSQL واقعی
+
+**مبنای این گام:** `bccacf0b13a526d1cbc41f2566297ba575ed744b`. آمار و نتایج زیر از یک **کلاستر PostgreSQL 17 موقت و خصوصی** می‌آید که فقط با داده، نقش و اسکیمای ساختگی و روی سوکت یونیکس اجرا و سپس حذف شد (`scripts/postgres-f01-contract-probe.py`). هیچ اتصالی به Supabase، هیچ کلید سرویس و هیچ دادهٔ مشتری استفاده نشد. این محیط **جایگزین Supabase واقعی نیست**: RBAC سازمانی/RLS واقعی، Auth، محدودیت‌های شبکه و وضعیت مهاجرت‌های Production را بازتولید نمی‌کند.
+
+### شکاف‌های اثبات‌شده در رفتار فعلی مخزن (Part A، ۹ بررسی)
+
+1. `finora_post_event` را نمی‌توان با نقش `authenticated` صدا زد: مهاجرت `20261206000000` برای توابع کمکی `revoke all ... from public, anon` می‌زند ولی هیچ `grant` به `authenticated` ندارد و توابع `SECURITY INVOKER` هستند. نتیجهٔ واقعی: `ERROR: permission denied for function finora_ledger_validate_lines`. آزمون‌های PGlite این را نمی‌دیدند چون با نقش مالک دیتابیس اجرا می‌شوند.
+2. قفل advisory سطح منبع **کار می‌کند**: دو تراکنش هم‌زمان سریال می‌شوند (نشست دوم ۲ ثانیه منتظر ماند) و فقط یک سند/دو آرتیکل/یک رکورد ممیزی ساخته شد.
+3. با این حال منبع پس از سند posted همچنان `accountingStatus='draft'` و بدون `journalVoucherId` می‌ماند — همان ناسازگاری F01.
+4. ارسال مجدد با **مبلغ متفاوت** همان سند قبلی را «موفق و idempotent» برمی‌گرداند؛ محتوا مقایسه نمی‌شود.
+5. رخداد شرکت B با شناسهٔ منبع شرکت A، سند شرکت A را برمی‌گرداند؛ بازخوانی idempotency فیلتر شرکت ندارد.
+6. رخداد با شناسهٔ منبع **ناموجود** سند دفتری می‌سازد.
+7. گارد موجود، ویرایش منبعِ پیوندخورده را درست رد می‌کند (`immutable`).
+
+### قرارداد پیشنهادی (فقط پیش‌نویس؛ **اعمال‌نشده**)
+
+| فایل | نقش | وضعیت |
+| --- | --- | --- |
+| `supabase/migrations/20261206160000_finora_posting_helper_privileges.sql` | `grant execute` حداقلی برای دو تابع کمکی **فقط‌خواندنی**، بدون تغییر `SECURITY INVOKER` | اعمال‌نشده |
+| `supabase/migrations/20261206170000_finora_post_source_event.sql` | تابع `finora_post_source_event(jsonb)`: قفل ردیف منبع، ثبت از همان `finora_post_event`، پیوند و قطعی‌سازی منبع در همان تراکنش، idempotency محتوایی، تفکیک شرکت، تطبیق مبلغ دفتر با منبع | اعمال‌نشده |
+
+روی همان کلاستر واقعی، قرارداد ۱۳ بررسی Part B را پاس کرد:
+
+- دو نشست هم‌زمان: یکی مسدود و سپس idempotent؛ **یک** سند، **دو** آرتیکل، **یک** ممیزی.
+- منبع در همان تراکنش `posted` و پیوندخورده شد و پس از آن تغییرناپذیر ماند.
+- تکرار با محتوای متفاوت: `FINORA_SOURCE_EVENT_CONFLICT` (نه موفقیت).
+- شرکت دیگر: `FINORA_SOURCE_COMPANY_MISMATCH`؛ منبع گمشده: `FINORA_SOURCE_NOT_FOUND`؛ منبع کاربر دیگر: `FINORA_SOURCE_NOT_FOUND` (RLS ساختگی).
+- مبلغ ناهماهنگ: `FINORA_SOURCE_AMOUNT_MISMATCH` و rollback کامل (هیچ سند یتیمی نماند).
+- دو منبع مستقل: شماره‌های `1,2` بدون تکرار.
+
+شاهد بازتولیدشدنی:
+
+```sh
+PG_BIN=/usr/lib/postgresql/17/bin python3 scripts/postgres-f01-contract-probe.py
+# Part A = شکاف‌های رفتار فعلی، Part B = قرارداد پیشنهادی؛ هر دو در یک کلاستر موقت
+```
+
+### گیت دائمی و آداپتور کلاینت
+
+- `supabase/tests/posting/post-source-event.test.mjs` — ۱۳ گیت (PSX-01..13) روی PGlite با مهاجرت‌های مخزن؛ به `quality.yml` و `docs/PHASES.json` (فاز ۱۰، `minGates: 12`) اضافه شد.
+- `scripts/posting-engine-client-check.mjs` — ۵ گیت تازه (CLI-15..19): `FinoraPostingEngine.postSourceEvent` فقط با تأیید پیوند منبع موفقیت می‌دهد؛ سروری که سند می‌سازد ولی پیوند را تأیید نمی‌کند `FINORA_SOURCE_LINK_UNCONFIRMED` می‌گیرد.
+
+### نتیجهٔ آزمون‌ها (روی همین تغییرات، قبل از commit نهایی)
+
+- PGlite/posting: **۳۱۹ گیت، FAILED=0** (از ۳۰۶)؛ `phase-gate` **۱۰/۱۰**؛ خطای `minGates` فاز ۱۰ به ۱۲ تنظیم شد.
+- مرورگر Playwright (Chromium تازه‌نصب، سرور محلی): `accounting-document-workflow` + `accounting-p0-journal` + `phase0-invoice-persistence` = **۳۶ پاس، ۱ skip** (همان آزمون دو نشستی که عمداً skip است).
+- `migration-sql-parse` ۴/۴، `error-code-contract` ۳/۳، `workflow-syntax` سالم، `syntax-check` ۵۷ ماژول، `duplicate-definition` و `load-order-ownership` سبز، `phase-gate.test` سبز، `posting-idempotency` و `posting-orchestrator-self-check` سبز.
+
+### مرزهای باقی‌مانده (F01/F02 هنوز بسته نیستند)
+
+- تابع قرارداد **از UI صدا زده نمی‌شود**؛ `js/invoices.js` هنوز مسیر قطعی‌سازی محلی + `finora_sync_records` را دارد. تا اتصال UI، فاکتور واقعی همچنان از مسیر قدیمی ثبت می‌شود.
+- سرور هنوز حساب‌ها را انتخاب نمی‌کند؛ آرتیکل‌ها از دامنه می‌آید. تطبیق مبلغ جلوی ناسازگاری مبلغ را می‌گیرد، ولی خودِ نگاشت آرتیکل را سرور اعتبار نمی‌سنجد.
+- F02 (پیش‌نویس متصل معتبر: ویرایش، حذف زنجیره‌ای، تبدیل) در این گام تغییر نکرد.
+- هیچ‌کدام از این‌ها مجوز migration یا استقرار نیست. اجرای واقعی نیازمند: مجوز صریح، پنجرهٔ انتشار، آزمون روی Supabase staging با همان نقش‌ها، و rollback زیر.
+- **Rollback این گام:** حذف/بازگردانی دو فایل مهاجرت پیش‌نویس و آداپتور، یا اجرای `drop function if exists public.finora_post_source_event(jsonb); drop function if exists public.finora_try_numeric(text); revoke execute on function public.finora_ledger_validate_lines(uuid,text,jsonb) from authenticated; revoke execute on function public.finora_ledger_next_number(uuid,text,uuid) from authenticated;` — هیچ داده‌ای بازنویسی نمی‌شود.

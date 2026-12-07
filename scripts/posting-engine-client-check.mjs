@@ -103,6 +103,39 @@ async function main() {
     check('CLI-11', 'تایم‌اوت با کد FINORA_ENGINE_TIMEOUT برمی‌گردد', err && err.code === 'FINORA_ENGINE_TIMEOUT', err && err.code);
   }
 
+  // 5b) قرارداد اتمیک منبع: هرگز «موفقیت» را بدون تأیید پیوند منبع نمی‌پذیرد
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, idempotent: false, sourceLinked: true, voucherId: 'JV9', number: '7', debit: 1000, credit: 1000 }, error: null };
+    });
+    const r = await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' });
+    check('CLI-15', 'رخداد منبع با نام درست RPC و مجموعهٔ منبع فرستاده می‌شود',
+      captured.fn === 'finora_post_source_event' && captured.args.p_event.sourceCollection === 'invoices'
+      && captured.args.p_event.sourceId === 'INV-1', captured.fn);
+    check('CLI-16', 'پیوند تأییدشدهٔ منبع به مصرف‌کننده اتمیک اعلام می‌شود',
+      r.atomic === true && r.sourceLinked === true && r.voucherId === 'JV9');
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent }); } catch (e) { err = e; }
+    check('CLI-17', 'نبود مجموعهٔ منبع پیش از شبکه رد می‌شود', err && err.code === 'FINORA_SOURCE_REQUIRED', err && err.code);
+  }
+  {
+    // سروری که سند را می‌سازد ولی پیوند منبع را تأیید نمی‌کند = موفقیت جعلی
+    const w = makeWindow(async () => ({ data: { ok: true, voucherId: 'JV9', number: '7' }, error: null }));
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('CLI-18', 'نبود تأیید پیوند منبع، موفقیت تلقی نمی‌شود',
+      err && err.code === 'FINORA_SOURCE_LINK_UNCONFIRMED', err && err.code);
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: { message: 'FINORA_SOURCE_EVENT_CONFLICT: replay differs' } }));
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('CLI-19', 'تناقض تکرار منبع با کد سرور به کاربر می‌رسد',
+      err && err.code === 'FINORA_SOURCE_EVENT_CONFLICT', err && err.code);
+  }
+
   // 6) برگشت: دلیل اجباری، نام RPC درست، پارامترهای درست
   {
     let captured = null;

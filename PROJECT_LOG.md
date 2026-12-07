@@ -240,3 +240,12 @@
 - سه ناسازگاری مسیر فروش با گاردهای migration مخزن در PGlite اثبات شد (`SYNC-11..13`)؛ هیچ guard یا schema تضعیف نشد. در mock دو نشست، هر دو موفق شدند و دو سند ساختند؛ آزمون پذیرش مربوط عمداً skip است و با `FINORA_RUN_UNSAFE_PROBE=1` قرمز می‌شود. این نتیجه اثبات رفتار پایگاه Production نیست.
 - آزمون پس از اصلاح: **۴۴ مرورگری پاس، ۱ skipِ شناخته‌شده**؛ **۳۰۶ گیت ثبت، FAILED=0**؛ phase-gate **۱۰/۱۰**. F01 و F02 همچنان **باز** و شاخه فقط برای بازبینی است، نه انتشار. شرح شرایط، بازگشت و گام بعد: `docs/INVOICE-F01-F02-REVIEW.md`.
 - بازبینی از طریق Draft PR #291، commit `26d1c5040b0cadfe0f09509fad424e6f5ed2dd33`: اجرای GitHub Quality `47768986803` موفق و CodeQL/دیتابیس‌های ایزوله/Release safety موفق شدند؛ آزمون پذیرش دو نشست عمداً جزو موفقیت CI شمرده نمی‌شود. PR ادغام یا منتشر نشده است.
+
+## پیوست — قرارداد اتمیک منبع+سند روی PostgreSQL واقعی (F01، پذیرش باز)
+
+- **شکاف تازهٔ اثبات‌شده:** با نقش `authenticated`، `finora_post_event` اصلاً اجرا نمی‌شود؛ مهاجرت موتور ثبت برای دو تابع کمکی `revoke` می‌زند ولی `grant` به `authenticated` ندارد و توابع `SECURITY INVOKER` هستند (`permission denied for function finora_ledger_validate_lines`). آزمون‌های PGlite این را نمی‌دیدند چون با نقش مالک اجرا می‌شوند.
+- **شاهد هم‌زمانی واقعی:** روی کلاستر PostgreSQL 17 موقت، قفل advisory سطح منبع دو تراکنش را سریال می‌کند (نشست دوم ۲ ثانیه مسدود) و فقط یک سند می‌سازد؛ اما منبع draft و بی‌پیوند می‌ماند، تکرار با مبلغ دیگر «موفق» برمی‌گردد، رخداد شرکت دیگر سند شرکت اول را برمی‌گرداند و منبع ناموجود هم سند می‌سازد.
+- **پیش‌نویس قرارداد (اعمال‌نشده):** `20261206160000_finora_posting_helper_privileges.sql` (grant حداقلی، بدون SECURITY DEFINER) و `20261206170000_finora_post_source_event.sql` (قفل ردیف منبع، ثبت از همان دروازه، پیوند و قطعی‌سازی منبع در همان تراکنش، idempotency محتوایی، تفکیک شرکت، تطبیق مبلغ با منبع). روی همان Postgres واقعی، هر ۱۳ بررسی Part B پاس شد.
+- **گیت دائمی:** `supabase/tests/posting/post-source-event.test.mjs` با ۱۳ گیت در `quality.yml` و فاز ۱۰ ثبت شد؛ آداپتور `FinoraPostingEngine.postSourceEvent` با ۵ گیت تازه (CLI-15..19) موفقیت بدون تأیید پیوند را رد می‌کند.
+- **اعداد:** posting **۳۱۹ گیت، FAILED=0**؛ phase-gate **۱۰/۱۰**؛ مرورگر **۳۶ پاس، ۱ skip** (همان آزمون دو نشستی)؛ migration-parse ۴/۴، error-contract ۳/۳، ابزارهای syntax/duplicate/load-order سبز.
+- **مرز:** تابع از UI صدا زده نمی‌شود، نگاشت حساب‌ها هنوز سمت دامنه است، F02 تغییر نکرده، هیچ migration/استقرار/داده واقعی اجرا نشده. جزئیات و rollback: `docs/INVOICE-F01-F02-REVIEW.md`.

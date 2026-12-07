@@ -45,6 +45,8 @@ jobs:
         run: node --test supabase/tests/posting/posted-source-immutability.test.mjs
       - name: Sync path guards (the client never writes records directly)
         run: node --test supabase/tests/posting/sync-path-guards.test.mjs
+      - name: Posting source-event contract (atomic source link, replay, tenant, amount)
+        run: node --test supabase/tests/posting/post-source-event.test.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
       - name: Error-code reference contract and debt

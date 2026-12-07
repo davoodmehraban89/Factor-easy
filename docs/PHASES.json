@@ -119,6 +119,11 @@
     },
     {
      "kind": "test",
+     "cmd": "node --test supabase/tests/posting/post-source-event.test.mjs",
+     "minGates": 12
+    },
+    {
+     "kind": "test",
      "cmd": "node --test supabase/tests/posting/sod-approval.test.mjs",
      "minGates": 17
     },
