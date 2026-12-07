@@ -2,6 +2,8 @@
 // هدف: اثبات اینکه سامانه در برابر دور زدن، نه فقط در مسیر خوش‌بینانه، مقاوم است.
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync, readdirSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema} from './pgcompat.mjs';
 
 const MIG_DIR = new URL('../../migrations/', import.meta.url);
@@ -220,17 +222,14 @@ async function main() {
       r.rows.length + ' تابع بدون search_path');
   }
 
-  // P10-s: دروازهٔ فاز، «نسنجیده» را با «سبز» یکی نمی‌گیرد
-  //      (خودم یک‌بار این اشتباه را کردم: با نبود pglite نوشت «۱/۱ برآورده می‌کند»)
+  // P10-s: آزمون رفتاریِ کد خروج — نه تطبیق متنی پیاده‌سازی.
   {
-    const db = await boot();          // فقط برای زنده‌ماندن هارنس
-    const gateSrc = readFileSync(new URL('../../../scripts/phase-gate.mjs', import.meta.url), 'utf8');
-    const countsEnvAsDone = /const done = results\.filter\(\(r\) => r\.ok\)\.length/.test(gateSrc);
-    const excludesEnv = /filter\(\(r\) => r\.ok && !r\.env\)/.test(gateSrc);
-    const exitSeparates = /results\[0\]\.env \? 2/.test(gateSrc);
-    record('P10-s', 'دروازهٔ فاز، حالت «نسنجیده» را از «سبز» و «شکست» جدا می‌کند',
-      !countsEnvAsDone && excludesEnv && exitSeparates,
-      'excludesEnv=' + excludesEnv + ' exit=' + exitSeparates);
+    const env = {...process.env};
+    delete env.NODE_TEST_CONTEXT;
+    const testFile = fileURLToPath(new URL('../../../scripts/phase-gate.test.mjs', import.meta.url));
+    const r = spawnSync(process.execPath, ['--test', testFile], {env, encoding: 'utf8', timeout: 30000});
+    record('P10-s', 'دروازهٔ فاز، شکست و محیط نسنجیده را با موفقیت اشتباه نمی‌گیرد',
+      r.status === 0 && !r.error, 'exit=' + r.status + (r.error ? ' ' + r.error.message : ''));
   }
 
   // P10-t: هیچ گیت ثبت، خطا را «سبز» نمی‌شمارد (بدون catch بی‌صدا)

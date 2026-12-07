@@ -11,7 +11,12 @@ import {join} from 'node:path';
 const ROOT = process.cwd();
 const plan = JSON.parse(readFileSync(join(ROOT, 'docs/PHASES.json'), 'utf8'));
 const onlyArg = process.argv.indexOf('--phase');
-const only = onlyArg > -1 ? Number(process.argv[onlyArg + 1]) : null;
+const onlyText = onlyArg > -1 ? process.argv[onlyArg + 1] : null;
+if (onlyArg > -1 && (!onlyText || !/^[1-9][0-9]*$/.test(onlyText))) {
+  console.error('شمارهٔ فاز نامعتبر است');
+  process.exit(2);
+}
+const only = onlyText === null ? null : Number(onlyText);
 
 const results = [];
 
@@ -51,6 +56,8 @@ function evalGate(gate, reasons) {
         if (reasons.length === 0) reasons.push(`OK: ${gates} gate سبز`);
       }
     }
+  } else {
+    reasons.push(`نوع گیت ناشناخته: ${String(gate.kind)}`);
   }
 }
 
@@ -75,7 +82,7 @@ function evaluate(phase) {
   return {n: phase.n, title: phase.title, ok, env, reasons};
 }
 
-const list = only ? plan.phases.filter((p) => p.n === only) : plan.phases;
+const list = only !== null ? plan.phases.filter((p) => p.n === only) : plan.phases;
 if (list.length === 0) { console.log(`فاز ${only} در طرح نیست`); process.exit(2); }
 
 console.log(`دروازهٔ فاز — ${plan.project}`);
@@ -83,8 +90,7 @@ for (const phase of list) {
   const r = evaluate(phase);
   results.push(r);
   // ENV یعنی «نتوانستم بسنجم»، نه «شکست خورد» — هرگز با FAIL یکی گرفته نمی‌شود
-  const mark = r.ok ? (r.env ? 'ENV?' : 'PASS')
-    : (r.reasons.some((x) => /نیست|قرمز|کم است|شکست/.test(x)) ? 'FAIL' : 'PENDING');
+  const mark = !r.ok ? 'FAIL' : (r.env ? 'ENV?' : 'PASS');
   console.log(`${mark}  فاز ${String(r.n).padStart(2)}  ${r.title}`);
   for (const reason of r.reasons) console.log(`        · ${reason}`);
 }
@@ -100,5 +106,7 @@ if (envCount) {
               'و «قرمز» هم نیست؛ ابتدا وابستگی را نصب کن.');
 }
 // خروج ۲ برای «نسنجیده» — از «سبز» (۰) و «شکست» (۱) جدا
-if (only) process.exit(results[0].env ? 2 : (results[0].ok ? 0 : 1));
-process.exit(done === results.length ? 0 : (results.some((r) => r.ok) ? 0 : 1));
+// Failure takes precedence over an unmeasured environment; neither can pass CI.
+if (results.some((r) => !r.ok)) process.exit(1);
+if (envCount) process.exit(2);
+process.exit(0);
