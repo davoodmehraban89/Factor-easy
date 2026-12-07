@@ -96,7 +96,7 @@ async function main() {
     catch (e) { blocked = true; code = codeOf(e); }
     await new Promise((r) => setTimeout(r, 0));
     record('P06-f', 'بستهٔ منتشرشده قابل بازنویسی نیست (نسخهٔ جدید لازم است)',
-      blocked, codeOf(pendingErr) || code);
+      blocked && (codeOf(pendingErr) || code) === 'FINORA_LAW_PACKAGE_IMMUTABLE', codeOf(pendingErr) || code);
   }
 
   // P06-g: محتوای بسته هش دارد و با محتوای دیگر فرق می‌کند

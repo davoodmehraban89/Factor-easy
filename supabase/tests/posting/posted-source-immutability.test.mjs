@@ -256,7 +256,8 @@ async function main() {
     await patch(db, 'invoices', 'INV-15', {journalVoucherId: 'VA'});
     await db.query("update public.records set data = data || '{\"status\":\"posted\"}'::jsonb where collection='journalVouchers' and id in ('VA','VB')");
     const r = await attempt(() => patch(db, 'invoices', 'INV-15', {journalVoucherId: 'VB', accountingStatus: 'posted'}));
-    record('POS-15', 'قطعی‌شدن بهانهٔ عوض کردن سند دفتر ارجاع‌شده نمی‌شود', !r.ok, r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 55));
+    record('POS-15', 'قطعی‌شدن بهانهٔ عوض کردن سند دفتر ارجاع‌شده نمی‌شود',
+      !r.ok && r.code.includes('FINORA_POST_WITH_EDITS'), r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 55));
   }
 
   // POS-16: نوع دادهٔ غلط باید «نوع غلط» گزارش شود، نه پیام گمراه‌کننده
@@ -318,7 +319,7 @@ async function main() {
       [U, ORG, JSON.stringify({id: 'INV-19', accountingStatus: 'draft', note: big, weird})]));
     const posted = await attempt(() => patch(db, 'invoices', 'INV-19', {accountingStatus: 'posted'}));
     record('POS-19', 'محتوای بزرگ/کنترلی گارد را نمی‌شکند و قطعی‌شدن بی‌سند هنوز رد می‌شود',
-      r.ok && !posted.ok && /WITHOUT_VOUCHER/.test(posted.code),
+      r.ok && !posted.ok && /FINORA_POSTED_WITHOUT_VOUCHER/.test(posted.code),
       'insert=' + r.ok + (r.ok ? '' : ' (' + r.code.slice(0, 40) + ')') + ' post=' + (posted.code || 'ACCEPTED'));
   }
 
@@ -332,7 +333,8 @@ async function main() {
     // سند دفتر به «برگشتی» می‌رود (از draft مجاز است)، سپس تلاش برای قطعی‌کردن
     await attempt(() => db.query("update public.records set data = data || '{\"status\":\"reversed\"}'::jsonb where collection='journalVouchers' and id='V20'"));
     const r = await attempt(() => patch(db, 'invoices', 'INV-20', {accountingStatus: 'posted'}));
-    record('POS-20', 'قطعی‌شدن روی سند دفتریِ «برگشتی» رد می‌شود', !r.ok, r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 50));
+    record('POS-20', 'قطعی‌شدن روی سند دفتریِ «برگشتی» رد می‌شود',
+      !r.ok && r.code.includes('FINORA_POSTED_WITHOUT_VOUCHER'), r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 50));
   }
 
   // POS-21 (خصمانه): عبور از مرز مالکیت.
@@ -346,7 +348,8 @@ async function main() {
     await put(db, 'invoices', 'INV-21', {grandTotal: 100, accountingStatus: 'draft'});
     await patch(db, 'invoices', 'INV-21', {journalVoucherId: 'V-OTHER'});
     const r = await attempt(() => patch(db, 'invoices', 'INV-21', {accountingStatus: 'posted'}));
-    record('POS-21', 'سند دفتری کاربر دیگر نمی‌تواند مدرک قطعی‌کردن من باشد', !r.ok, r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 50));
+    record('POS-21', 'سند دفتری کاربر دیگر نمی‌تواند مدرک قطعی‌کردن من باشد',
+      !r.ok && r.code.includes('FINORA_POSTED_WITHOUT_VOUCHER'), r.ok ? 'ACCEPTED — شکاف' : r.code.slice(0, 50));
   }
 
   const failed = results.filter((r) => !r.ok);
