@@ -47,6 +47,8 @@ jobs:
         run: node --test supabase/tests/posting/sync-path-guards.test.mjs
       - name: Posting source-event contract (atomic source link, replay, tenant, amount)
         run: node --test supabase/tests/posting/post-source-event.test.mjs
+      - name: Read-only ledger integrity audit (source/voucher/line findings, no writes)
+        run: node --test supabase/tests/posting/ledger-integrity-audit.test.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
       - name: Error-code reference contract and debt

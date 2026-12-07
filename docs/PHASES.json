@@ -124,6 +124,11 @@
     },
     {
      "kind": "test",
+     "cmd": "node --test supabase/tests/posting/ledger-integrity-audit.test.mjs",
+     "minGates": 8
+    },
+    {
+     "kind": "test",
      "cmd": "node --test supabase/tests/posting/sod-approval.test.mjs",
      "minGates": 17
     },

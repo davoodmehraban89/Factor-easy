@@ -176,7 +176,8 @@ insert into public.records(owner_id,collection,id,data) values
 
             print('\n== Part B — proposed contract migration (NOT applied anywhere) ==')
             for filename in ['20261206160000_finora_posting_helper_privileges.sql',
-                             '20261206170000_finora_post_source_event.sql']:
+                             '20261206170000_finora_post_source_event.sql',
+                             '20261206180000_finora_ledger_integrity_audit.sql']:
                 sql((ROOT / 'supabase/migrations' / filename).read_text())
             # B1: two sessions, one contract call, same source.
             holder = subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -232,6 +233,71 @@ insert into public.records(owner_id,collection,id,data) values
             numbers_after = scalar("select string_agg(data->>'number', ',' order by data->>'number') from public.records where collection='journalVouchers';")
             check(fresh.get('ok') is True and numbers_after == '1,2',
                   'B13 a second independent source gets the next number, no duplicate', numbers_after)
+            print('\n== Part C — read-only ledger integrity audit (not applied anywhere) ==')
+            def findings(uid=OWNER):
+                rows = sql(as_user(uid) + "select code||'|'||record_id from public.finora_ledger_integrity_findings() order by 1;").stdout.strip()
+                return [r for r in rows.splitlines() if r]
+
+            check(findings() == [], 'C1 consistent data after the contract produces no findings', str(findings()))
+
+            # Legacy/corrupt shapes are inserted only in this throwaway cluster, with the
+            # row guards disabled so the audit itself is what is being measured.
+            # Duplicate numbers cannot exist while ux_finora_journal_number is in place
+            # (the database blocks them), so the index is dropped to simulate data that
+            # predates it; it is restored after the seeded rows are removed.
+            sql('drop index public.ux_finora_journal_number;')
+            sql(f"""
+set session_replication_role = replica;
+insert into public.records(owner_id,collection,id,data) values
+ ('{OWNER}','invoices','L1','{{"companyId":"C1","grandTotal":10,"accountingStatus":"posted"}}'),
+ ('{OWNER}','invoices','L2','{{"companyId":"C1","grandTotal":10,"accountingStatus":"draft","journalVoucherId":"JV-ORPHAN"}}'),
+ ('{OWNER}','invoices','L3','{{"companyId":"C1","grandTotal":10,"accountingStatus":"draft","journalVoucherId":"JVDUP1"}}'),
+ ('{OWNER}','invoices','L4','{{"companyId":"C1","grandTotal":10,"accountingStatus":"posted","journalVoucherId":"JVDUP2"}}'),
+ ('{OWNER}','journalVouchers','JVDUP1','{{"companyId":"C1","fiscalYearId":"{FY}","number":"77","status":"posted","sourceType":"sale","sourceId":"L3","totalDebit":10,"totalCredit":10,"postingEngine":"legacy"}}'),
+ ('{OWNER}','journalVouchers','JVDUP2','{{"companyId":"C1","fiscalYearId":"{FY}","number":"77","status":"posted","sourceType":"sale","sourceId":"L4","totalDebit":10,"totalCredit":10}}'),
+ ('{OWNER}','journalLines','JL-A','{{"companyId":"C1","voucherId":"JVDUP1","lineNo":1,"accountId":"A1","debit":10,"credit":0}}'),
+ ('{OWNER}','journalLines','JL-B','{{"companyId":"C2","voucherId":"JVDUP1","lineNo":2,"accountId":"A2","debit":0,"credit":10}}'),
+ ('{OWNER}','journalLines','JL-C','{{"companyId":"C1","voucherId":"JVDUP2","lineNo":1,"accountId":"A1","debit":7,"credit":0}}');
+set session_replication_role = origin;
+""")
+            count_before = scalar('select count(*) from public.records;')
+            codes = findings()
+            count_after = scalar('select count(*) from public.records;')
+            expected = {
+                'SOURCE_POSTED_WITHOUT_LINK|L1',
+                'SOURCE_LINK_INVALID|L2',
+                'SOURCE_LINKED_BUT_DRAFT|L3',
+                'VOUCHER_NUMBER_DUPLICATE|JVDUP1',
+                'VOUCHER_LINE_COMPANY_MISMATCH|JVDUP1',
+                'VOUCHER_AUDIT_MISSING|JVDUP1',
+                'VOUCHER_LINES_UNBALANCED|JVDUP2',
+                'VOUCHER_LINE_SUM_MISMATCH|JVDUP2',
+                'VOUCHER_WITHOUT_LINES|JVDUP2',
+            }
+            missing = sorted(expected - set(codes))
+            check(not missing, 'C2 every seeded inconsistency is reported with its code and record', ','.join(missing))
+            allowed = {'SOURCE_POSTED_WITHOUT_LINK', 'SOURCE_LINK_INVALID', 'SOURCE_LINKED_BUT_DRAFT',
+                       'VOUCHER_NUMBER_DUPLICATE', 'VOUCHER_LINE_COMPANY_MISMATCH', 'VOUCHER_AUDIT_MISSING',
+                       'VOUCHER_LINES_UNBALANCED', 'VOUCHER_LINE_SUM_MISMATCH', 'VOUCHER_WITHOUT_LINES'}
+            unknown = sorted({c.split('|')[0] for c in codes} - allowed)
+            check(not unknown, 'C3 no code outside the documented contract', ','.join(unknown))
+            check(count_before == count_after, 'C4 audit writes nothing', f'{count_before} -> {count_after}')
+            check(findings(OTHER) == [], 'C5 another user sees no findings (RLS)', str(findings(OTHER)))
+
+            # Remove the seeded legacy rows and prove the database itself refuses the
+            # duplicate that the audit reported (the index goes back and rejects it).
+            sql("""set session_replication_role = replica;
+delete from public.records where id in ('L1','L2','L3','L4','JVDUP1','JVDUP2','JL-A','JL-B','JL-C');
+set session_replication_role = origin;""")
+            sql("create unique index ux_finora_journal_number on public.records(owner_id,(data->>'companyId'),(data->>'fiscalYearId'),(data->>'number')) where collection='journalVouchers' and data->>'status' in ('posted','reversed');")
+            duplicate = sql(f"set session_replication_role = replica; insert into public.records(owner_id,collection,id,data) values ('{OWNER}','journalVouchers','DUPA','{{\"companyId\":\"C1\",\"fiscalYearId\":\"{FY}\",\"number\":\"1\",\"status\":\"posted\"}}');", ok=False)
+            sql('set session_replication_role = origin;')
+            check(duplicate.returncode != 0 and 'ux_finora_journal_number' in duplicate.stderr,
+                  'C6 restored unique index rejects the duplicate the audit would report')
+            expect_error(lambda: as_user(OWNER) + "delete from public.records where collection='invoices' and id='I1';",
+                         'immutable', 'C7 audit availability does not weaken the immutability guards')
+            check(findings() == [], 'C8 clean state again produces no findings', str(findings()))
+
             print('\nRESULT: ' + ('ALL CHECKS PASSED' if not FAILURES else 'FAILURES: ' + str(FAILURES)))
             print('SCOPE: private PostgreSQL 17 cluster; selected repo migrations + synthetic schema/RLS/users; not Supabase or production.')
         finally:

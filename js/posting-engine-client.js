@@ -82,6 +82,19 @@
       throw engineError('FINORA_SOURCE_LINK_UNCONFIRMED','server did not confirm the source link');
     return {...result,engine:ENGINE,atomic:true};
   }
+  // حسابرسی فقط‌خواندنی یکپارچگی منبع/سند/آرتیکل (سرور). هیچ چیزی را تغییر نمی‌دهد.
+  // خروجی: آرایهٔ {code,companyId,recordId,detail} — برای نمایش «نیازمند تطبیق».
+  // اگر تابع سرور موجود نباشد خطای صریح می‌دهد؛ این لایه هرگز نتیجهٔ ساختگی نمی‌سازد.
+  async function ledgerIntegrityFindings(opts){
+    const data=await rpc('finora_ledger_integrity_findings',{},opts&&opts.timeoutMs);
+    if(!Array.isArray(data))throw engineError('FINORA_RPC_FAILED','unexpected payload');
+    return data.map(r=>({
+      code:String(r&&r.code||''),
+      companyId:String(r&&r.companyId||''),
+      recordId:String(r&&r.recordId||''),
+      detail:String(r&&r.detail||'')
+    })).filter(r=>r.code);
+  }
   // برگشت با سند جبرانی. دلیل اجباری است (ADR-004).
   async function reverseVoucher(voucherId,reason,date,opts){
     const id=String(voucherId||'');const why=String(reason||'').trim();
@@ -159,5 +172,5 @@
       p_reason:String(input.reason||'')
     },opts&&opts.timeoutMs);
   }
-  window.FinoraPostingEngine={version:ENGINE,postEvent,postSourceEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,postEvent,postSourceEvent,ledgerIntegrityFindings,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();

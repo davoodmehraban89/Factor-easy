@@ -100,3 +100,31 @@ PG_BIN=/usr/lib/postgresql/17/bin python3 scripts/postgres-f01-contract-probe.py
 - F02 (پیش‌نویس متصل معتبر: ویرایش، حذف زنجیره‌ای، تبدیل) در این گام تغییر نکرد.
 - هیچ‌کدام از این‌ها مجوز migration یا استقرار نیست. اجرای واقعی نیازمند: مجوز صریح، پنجرهٔ انتشار، آزمون روی Supabase staging با همان نقش‌ها، و rollback زیر.
 - **Rollback این گام:** حذف/بازگردانی دو فایل مهاجرت پیش‌نویس و آداپتور، یا اجرای `drop function if exists public.finora_post_source_event(jsonb); drop function if exists public.finora_try_numeric(text); revoke execute on function public.finora_ledger_validate_lines(uuid,text,jsonb) from authenticated; revoke execute on function public.finora_ledger_next_number(uuid,text,uuid) from authenticated;` — هیچ داده‌ای بازنویسی نمی‌شود.
+
+## گام سوم — حسابرسی یکپارچگی «منبع ↔ سند ↔ آرتیکل» (فقط‌خواندنی، اعمال‌نشده)
+
+**چرا:** پیش از هر قطعی‌سازی سرورمحور یا مهاجرت، باید بدانیم دادهٔ موجود چند مورد ناسازگار دارد. بدون این عدد، «تطبیق داده» ادعاست.
+
+`supabase/migrations/20261206180000_finora_ledger_integrity_audit.sql` تابع `public.finora_ledger_integrity_findings()` را تعریف می‌کند: `SECURITY INVOKER` (RLS اعمال می‌شود)، `stable`، فقط برای `authenticated`، بدون هیچ نوشتن. خروجی `(code, companyId, recordId, detail)` با ده کد:
+
+`SOURCE_POSTED_WITHOUT_LINK` (F01) · `SOURCE_LINKED_BUT_DRAFT` · `SOURCE_LINK_INVALID` (F02) · `SOURCE_LINK_MISMATCH` · `VOUCHER_WITHOUT_LINES` · `VOUCHER_LINES_UNBALANCED` · `VOUCHER_LINE_SUM_MISMATCH` · `VOUCHER_LINE_COMPANY_MISMATCH` · `VOUCHER_NUMBER_DUPLICATE` · `VOUCHER_AUDIT_MISSING`
+
+**شاهد روی PostgreSQL 17 واقعی (Part C، ۸ بررسی):**
+
+- دادهٔ سالم پس از قرارداد گام دوم: **صفر یافته**.
+- دادهٔ معیوب کاشته‌شده: هر ۹ مورد انتظار با کد و شناسهٔ رکورد دقیق گزارش شد؛ هیچ کد خارج از قرارداد ظاهر نشد.
+- شمارش رکوردها قبل/بعد از حسابرسی برابر (**۲۴ → ۲۴**): حسابرسی چیزی نمی‌نویسد.
+- کاربر دیگر هیچ یافته‌ای نمی‌بیند (RLS ساختگی).
+- ایندکس یکتای شماره پس از پاک‌سازی دادهٔ ساختگی بازگردانده شد و همان تکراری را که حسابرسی گزارش می‌کند خودِ دیتابیس رد کرد.
+- گاردهای عدم‌تغییرپذیری با وجود این تابع همچنان کار می‌کنند.
+
+> نکتهٔ کشف‌شده در همین مسیر: تکراری‌بودن شمارهٔ سند در مخزن **ساختاری ممکن نیست** (`ux_finora_journal_number`)، پس آن یافته فقط برای دادهٔ پیش از ایندکس معنا دارد؛ آزمون این را صریح نشان می‌دهد و ایندکس را بازمی‌گرداند.
+
+**گیت دائمی:** `supabase/tests/posting/ledger-integrity-audit.test.mjs` — ۸ بررسی (LIA-01..08) شامل صفر مثبت کاذب، کد/رکورد دقیق، بدون نوشتن، `prosecdef=false`، ACL فقط `authenticated`، و تضعیف‌نشدن گاردها. در `quality.yml` و فاز ۱۰ (`minGates: 8`) ثبت شد. آداپتور کلاینت: `FinoraPostingEngine.ledgerIntegrityFindings()` با CLI-20..22 (پاسخ بدشکل «بدون یافته» تلقی نمی‌شود).
+
+**اعداد پس از این گام:** posting **۳۲۷ گیت، FAILED=0**؛ phase-gate **۱۰/۱۰**؛ مرورگر **۳۶ پاس + ۱ skip** (همان آزمون دو نشستی)؛ migration-parse **۴/۴ (۹۹ فایل)**؛ error-contract **۳/۳**؛ آداپتور کلاینت **۳۴/۳۴**.
+
+**Rollback:** `drop function if exists public.finora_ledger_integrity_findings();` — بدون اثر روی داده. این تابع هم **اجرا نشده** است؛ گزارش وضعیت دادهٔ واقعی هنوز تولید نشده و بدون مجوز و اتصال به Supabase انجام نمی‌شود.
+
+**باز مانده:** UI همچنان مسیر محلی را دارد؛ گزارش واقعی روی دادهٔ مشتری تولید نشده؛ F02 دست‌نخورده؛ هیچ migration/RLS/Auth تغییر نکرده و هیچ استقرار انجام نشده است.
+

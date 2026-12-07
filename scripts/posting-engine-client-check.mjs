@@ -136,6 +136,29 @@ async function main() {
       err && err.code === 'FINORA_SOURCE_EVENT_CONFLICT', err && err.code);
   }
 
+  // 5c) حسابرسی یکپارچگی: فقط‌خواندنی، فقط کدهای شناخته‌شده، بدون نتیجهٔ ساختگی
+  {
+    let captured = null;
+    const w = makeWindow(async (fn) => {
+      captured = fn;
+      return { data: [
+        { code: 'SOURCE_POSTED_WITHOUT_LINK', companyId: 'CO1', recordId: 'INV-1', detail: 'posted without link' },
+        { code: '', companyId: 'CO1', recordId: 'X' },
+      ], error: null };
+    });
+    const list = await w.FinoraPostingEngine.ledgerIntegrityFindings();
+    check('CLI-20', 'حسابرسی با نام درست RPC و بدون پارامتر فراخوانی می‌شود',
+      captured === 'finora_ledger_integrity_findings', String(captured));
+    check('CLI-21', 'فقط یافته‌های دارای کد به مصرف‌کننده می‌رسند',
+      Array.isArray(list) && list.length === 1 && list[0].code === 'SOURCE_POSTED_WITHOUT_LINK' && list[0].recordId === 'INV-1');
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: null }));
+    let err = null;
+    try { await w.FinoraPostingEngine.ledgerIntegrityFindings(); } catch (e) { err = e; }
+    check('CLI-22', 'پاسخ بدشکل سرور «بدون یافته» تلقی نمی‌شود', err && err.code === 'FINORA_RPC_FAILED', err && err.code);
+  }
+
   // 6) برگشت: دلیل اجباری، نام RPC درست، پارامترهای درست
   {
     let captured = null;
