@@ -252,6 +252,7 @@ body{background:#f6f9fc}
         <button disabled class="btn btn-secondary" onclick="startEmailOtp(false,false)">ورود با کد ایمیل</button>
       </div>
       <button disabled type="button" id="auth-forgot-password" class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="finoraRequestPasswordRecovery()">فراموشی رمز عبور</button>
+      <button type="button" id="auth-core-retry" class="btn btn-primary" hidden style="width:100%;margin-top:10px">تلاش دوباره برای بارگذاری فرم ورود</button>
       <button type="button" id="auth-reload-page" class="btn btn-secondary" hidden style="margin-top:10px">بارگذاری دوباره صفحه</button>
       <p id="auth-login-status" aria-live="polite" data-state="loading" style="font-size:12px;line-height:1.9;margin-top:8px;min-height:24px;color:#475569">در حال آماده‌سازی فرم ورود...</p>
        <button disabled type="button" id="auth-connectivity-check" class="btn btn-secondary" style="width:100%;margin-top:10px">بررسی اتصال به سرور ورود</button>
