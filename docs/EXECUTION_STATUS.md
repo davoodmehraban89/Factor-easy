@@ -45,3 +45,9 @@
 ## مرجع تحویل و انتشار
 
 [PR191](https://github.com/davoodmehraban89/Factor-easy/pull/191) مرجع به‌روز SHA نهایی، تست کامل GitHub، ادغام و بررسی نسخهٔ عمومی است. شناسهٔ ادغام پس از ایجاد commit تعیین می‌شود؛ شرح PR پس از هر مرحله به‌روز می‌شود. آزمون حساب واقعی و ممیزی همهٔ کنترل‌ها همچنان بازند.
+
+### 2026-12-07 — Five-phase V1 execution checkpoint
+
+- **Current phase:** 1/5, ready to execute. The [playbook](FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md) defines owners, readiness gates and protected merge. This is separate from WP and the existing ten technical gates.
+- **Verified input:** main `e01151f8`, draft [#291](https://github.com/davoodmehraban89/Factor-easy/pull/291) at `4ed5b36a`. F01–F03 candidate evidence, F04 open, login #106 open. Production timing and rollout unverified.
+- **First next task:** resolve remote default SHA and PR #291 HEAD, inventory V1 capability and issue coverage, then build Pages with `node scripts/build-pages.mjs` per Quality and measure cold form-ready, Auth transport and account/data timings. Split financial evidence and login benchmarking across the defined owners.

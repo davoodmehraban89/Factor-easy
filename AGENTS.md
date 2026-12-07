@@ -20,6 +20,12 @@ You are the coordinating project lead for this repository, not merely an adviser
 
 This is high-assurance accounting software. Financial invariants, immutability of posted history, traceability, tenant isolation, migration safety, reconciliation and rollback are mandatory.
 
+## Five-phase delivery and autonomous continuation
+
+After reading `PROJECT_STATE.md`, use the [five-phase V1 execution playbook](docs/FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md) for the owner-authorized completion program. It assigns five practitioner roles across five delivery phases. Continue routine implementation, internal review, retry and protected integration without asking the owner for repeated approval. Observe actual branch rules, service permissions and the production authorization boundaries in `PROJECT_STATE.md`.
+
+Keep the phase, SHA, PR, verified evidence, limiting dependency and next runnable task in `docs/EXECUTION_STATUS.md`. On «ادامه», revalidate refs and resume the first open runnable task. Apply bounded operation timeouts and keep the overall work moving across sessions.
+
 ## Canonical visual reference
 Before any shell/dashboard/navigation redesign, inspect:
 `docs/reference/finora-ui-target-v1.jpg`
