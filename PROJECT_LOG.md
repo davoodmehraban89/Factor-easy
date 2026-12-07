@@ -242,4 +242,8 @@
 - گیت: `scripts/login-core-load-retry.spec.js` — سه آزمون (تلاش خودکار + URL تازه، شکست کامل + مسیر نجات دستی، بارگذاری کند بدون بارگذاری تکراری). قبل از اصلاح قرمز، بعد سبز.
 - regression: `login-startup-readiness` **۱۹/۱۹**، `pages-artifact` **۹/۹**، `login-connectivity-check` سبز، `build-pages` سالم.
 - مرز: تغییر فقط مسیر آماده‌سازی ورود است؛ هیچ منطق حسابداری/RLS/schema تغییر نکرده و هیچ استقرار انجام نشده است.
+- پیگیری CI: گیت «Real DOM smoke» روی همان commit قرمز شد (نه به‌خاطر منطق بازیابی). دو آزمون `branding-login` در ارتفاع ۶۰۰ پیکسل شکستند چون دکمهٔ جدید `#auth-core-retry` قاعدهٔ `[hidden]` نداشت: مخفی بود ولی یک ردیف ۴۴ پیکسلی در فرم رزرو می‌کرد و `.auth-note` را به ۶۳۵ پیکسل می‌برد.
+- اصلاح: `#auth-core-retry[hidden]{display:none}` در کنار قاعدهٔ موجود `#auth-reload-page[hidden]`.
+- دو آزمون تازه در `scripts/login-core-load-retry.spec.js`: (۱) دکمهٔ نجاتِ نمایش‌داده‌شده جعبهٔ واقعی و ارتفاع مثبت دارد؛ (۲) در حالت سالم و دسکتاپ کوتاه، دکمهٔ مخفی `offsetHeight=0` و `boundingBox=null` است و `.auth-note` داخل ۶۰۰ پیکسل می‌ماند. بدون اصلاح CSS آزمون قرمز (۴۴ پیکسل)، با اصلاح سبز.
+- نتیجهٔ CI روی `92984f2`: Security ✅، Quality ✅ (چهار job سبز، از جمله `static-quality` و `Real DOM smoke`). Draft باقی است؛ بدون merge و بدون deploy.
 

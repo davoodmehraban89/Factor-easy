@@ -58,6 +58,9 @@ test('when every automatic retry fails the user gets an explicit retry action, n
   await expect.poll(async()=>(await status(page)).text.includes('LOGIN_CORE_LOAD_FAILED'),{timeout:20000}).toBe(true);
   const failed=await status(page);
   expect(failed.retryHidden,JSON.stringify(failed)).toBe(false);
+  // دکمهٔ نجات باید واقعاً روی صفحه باشد، نه فقط در DOM.
+  const retryBox=await page.locator('#auth-core-retry').boundingBox();
+  expect(retryBox?.height||0).toBeGreaterThan(0);
   expect(failed.text).toContain('LOGIN_CORE_LOAD_FAILED');
   expect(failed.loginDisabled).toBe(true);
   await page.locator('#auth-core-retry').click();
@@ -81,4 +84,19 @@ test('a slow but successful core.js never triggers a duplicate core load',async(
   // بارگذاری کند نباید «شکست» تلقی شود یا نسخهٔ دوم را اجرا کند (تعریف دوباره سراسری/راستی‌آزمایی).
   expect(attempts.length).toBe(1);
   expect(await page.evaluate(()=>window.FinoraStartupStatus?.coreRetryCount||0)).toBe(0);
+});
+
+test('the hidden core-retry action takes no layout space on a healthy short desktop login',async({page})=>{
+  // رگرسیون واقعیِ CI: دکمهٔ مخفی بدون قاعدهٔ [hidden] یک ردیف ۴۴ پیکسلی اشغال
+  // می‌کرد و یادداشت پایین فرم از کادر ۶۰۰ پیکسلی بیرون می‌زد.
+  await blockSupabase(page);
+  await page.setViewportSize({width:1024,height:600});
+  await page.goto(BASE,{waitUntil:'domcontentloaded'});
+  await expect.poll(async()=>(await status(page)).ready,{timeout:20000}).toBe(true);
+  const s=await status(page);
+  expect(s.retryHidden).toBe(true);
+  expect(await page.locator('#auth-core-retry').evaluate(el=>el.offsetHeight)).toBe(0);
+  expect(await page.locator('#auth-core-retry').boundingBox()).toBeNull();
+  const note=await page.locator('.auth-note').boundingBox();
+  expect(note.y+note.height).toBeLessThanOrEqual(600);
 });
