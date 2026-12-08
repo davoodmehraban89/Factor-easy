@@ -66,6 +66,13 @@ async function openApp(page){
     });
     sb.rpc=async(name,args)=>{
       window.__calls.push(name);
+      if(name==='finora_stock_move'){
+        // قرارداد واقعی انبار؛ این آزمون دربارهٔ موجودی نیست، فقط نباید فروش را
+        // به‌خاطر نبودِ قرارداد رد کند.
+        window.__stockMoves=window.__stockMoves||[];
+        window.__stockMoves.push(args&&args.p_payload||{});
+        return {data:{ok:true,movementId:'SM-'+window.__stockMoves.length,duplicate:false},error:null};
+      }
       if(name==='finora_sync_records'){
         for(const row of args.p_upserts||[])window.__server.set(row.collection+'|'+row.id,{collection:row.collection,id:row.id,data:JSON.parse(JSON.stringify(row.data))});
         return {data:null,error:null};

@@ -195,6 +195,30 @@
     },opts&&opts.timeoutMs);
   }
 
+
+  // حرکت انبار از مسیر اتمیک سرور. موجودی و میانگین بهای تمام‌شده فقط سمت
+  // سرور تعیین می‌شوند؛ کلاینت فقط درخواست و نتیجه را منتقل می‌کند.
+  // کلید idempotency از منبع + ردیف ساخته می‌شود تا تکرار همان فروش موجودی را
+  // دو بار کم نکند.
+  async function stockMove(input,opts){
+    const p=input||{};
+    const kind=String(p.kind||'');
+    if(!kind)throw engineError('FINORA_STOCK_KIND_INVALID');
+    if(!String(p.warehouseCode||''))throw engineError('FINORA_WAREHOUSE_UNKNOWN');
+    if(!String(p.itemCode||''))throw engineError('FINORA_ITEM_REQUIRED');
+    const qty=Number(p.qty||0);
+    if(!(qty>0))throw engineError('FINORA_STOCK_QTY_INVALID');
+    const payload={
+      warehouseCode:String(p.warehouseCode),itemCode:String(p.itemCode),kind,qty,
+      date:normalizeDigits(p.date||''),unitCost:p.unitCost==null?'':String(p.unitCost),
+      sourceType:String(p.sourceType||''),sourceId:String(p.sourceId||''),
+      idempotencyKey:String(p.idempotencyKey||'')
+    };
+    const result=await rpc('finora_stock_move',{p_payload:payload},opts&&opts.timeoutMs);
+    if(!result||result.ok!==true||!result.movementId)
+      throw engineError('FINORA_STOCK_MOVE_FAILED','server did not confirm the stock movement');
+    return {...result,engine:ENGINE,atomic:true};
+  }
   // ویرایش اتمیک منبع متصل: منبع و آرتیکل‌های سند متصل با هم، فقط اگر سند
   // هنوز draft باشد. مجوز این کار سرور است؛ کلاینت بدون تأیید صریح
   // )ok && edited( هرگز وضعیت را تغییر نمی‌دهد.
@@ -210,5 +234,5 @@
       throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
     return {...result,engine:ENGINE,atomic:true};
   }
-  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,updateSourceEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,updateSourceEvent,stockMove,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();
