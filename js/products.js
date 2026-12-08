@@ -40,11 +40,14 @@ function renderProducts(){
   tbody.innerHTML=myProducts.map(p=>`<tr><td>${esc(p.code)}</td><td><strong>${esc(p.name)}</strong><small style="display:block;color:var(--text-muted)">${esc(p.spec||'')}</small></td><td>${p.type==='service'?'خدمت':'کالا'}</td><td>${esc(p.category||'—')}</td><td>${esc(p.unit)}</td><td>${p.sale_price.toLocaleString('fa-IR')}</td><td>${esc(p.barcode||p.internal_id||'—')}</td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-secondary btn-inline" style="padding:4px 8px;font-size:12px;min-height:30px" onclick="editProduct('${p.id}')">اصلاح</button><button class="btn btn-secondary btn-inline" style="padding:4px 8px;font-size:12px;min-height:30px" onclick="openProductKardex('${p.id}')">کاردکس</button><button class="btn btn-danger btn-inline" style="padding:4px 8px;font-size:12px;min-height:30px" onclick="deleteProduct('${p.id}')">حذف</button></td></tr>`).join('');
 }
 function deleteProduct(id){
+  if(!finoraDeleteCapability())return finoraRefuseUnauthorizedDelete('کالا/خدمت');
   if(!requireWrite())return;
   if(!currentUser)return;
   const referenced=Object.entries(datastore).some(([key,rows])=>key!=='products'&&Array.isArray(rows)&&rows.some(r=>{try{return JSON.stringify(r).includes('"'+id+'"')}catch(_){return false}}));if(referenced){alert('این کالا/خدمت در فاکتور، انبار، شمارش یا سابقه عملیاتی استفاده شده و برای حفظ تاریخچه قابل حذف نیست.');return;}
+  const doomed=datastore.products.find(p=>p.id===id&&p.ownerUserId===currentUser.id);
   if(confirm('حذف شود؟')){
     datastore.products=datastore.products.filter(p=>!(p.id===id&&p.ownerUserId===currentUser.id));
+    finoraAuditDelete('product',id,doomed?.name);
     saveDatastore();refreshAllSurfaces();
   }
 }
