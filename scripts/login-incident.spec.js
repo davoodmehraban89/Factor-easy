@@ -180,7 +180,8 @@ test('L5 — ورود معتبر (سرور ساختگی) تا محیط قابل�
     // ورود موفق ساختگی: بدون تماس شبکه، هویت جعلی.
     sb.auth.signInWithPassword = async () => ({data: {user: {id: 'FINORA_QA', email: 'qa@example.invalid'}}, error: null});
     const realEnter = enterApp;
-    window.enterApp = async () => { /* محیط آماده شد */ };
+    // قرارداد جدید: enterApp فقط با نتیجهٔ صریح «محیط آماده است» موفق می‌شود.
+    window.enterApp = async () => ({ok: true, user: 'FINORA_QA', stage: 'SHELL_READY'});
     document.getElementById('auth-email').value = 'qa@example.invalid';
     document.getElementById('auth-password').value = 'qa-not-a-real-password';
     await handleLogin();

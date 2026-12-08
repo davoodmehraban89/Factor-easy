@@ -182,6 +182,36 @@ body.finora-theme-dark .form-control{
 }
 body.finora-theme-dark input::placeholder,
 body.finora-theme-dark textarea::placeholder{color:#b8c7da!important;opacity:1}
+/* صفحهٔ ورود رابط عمومی است و طراحی روشن خودش را دارد؛ تم تیره نباید کارت،
+   فیلدها یا پنل «گزارش ورود» را بازرنگ کند (متن گزارش خوانده نمی‌شد). */
+body.finora-theme-dark #auth-screen,
+body.finora-theme-dark #auth-screen .auth-card{background:linear-gradient(180deg,#fff,#fbfdff)!important;color:#0f172a!important}
+body.finora-theme-dark #auth-screen input,
+body.finora-theme-dark #auth-screen select,
+body.finora-theme-dark #auth-screen textarea,
+body.finora-theme-dark #auth-screen .form-control{background:#fff!important;color:#0f172a!important;border-color:#cbd5e1!important}
+body.finora-theme-dark #auth-screen input::placeholder{color:#64748b!important}
+body.finora-theme-dark #auth-screen h1,
+body.finora-theme-dark #auth-screen h2,
+body.finora-theme-dark #auth-screen h3,
+body.finora-theme-dark #auth-screen h4,
+body.finora-theme-dark #auth-screen label,
+body.finora-theme-dark #auth-screen p,
+body.finora-theme-dark #auth-screen span,
+body.finora-theme-dark #auth-screen div,
+body.finora-theme-dark #auth-screen small,
+body.finora-theme-dark #auth-screen b,
+body.finora-theme-dark #auth-screen strong,
+body.finora-theme-dark #auth-screen .auth-note,
+body.finora-theme-dark #auth-screen .auth-status,
+body.finora-theme-dark #auth-screen .auth-brand p,
+body.finora-theme-dark #auth-screen #auth-login-status{color:#0f172a!important}
+body.finora-theme-dark #auth-screen .auth-sub,
+body.finora-theme-dark #auth-screen .auth-note,
+body.finora-theme-dark #auth-screen #auth-login-status{color:#334155!important}
+body.finora-theme-dark #auth-screen .auth-visual,
+body.finora-theme-dark #auth-screen .auth-visual *{color:#e8f2ff!important}
+body.finora-theme-dark #auth-screen #auth-diagnostic{background:#0f172a!important;color:#e2e8f0!important}
 body.finora-theme-dark .form-control:disabled,
 body.finora-theme-dark input:disabled,
 body.finora-theme-dark select:disabled{

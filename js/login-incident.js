@@ -21,7 +21,8 @@
     formReady: 10000,        // حداکثر انتظار برای آماده‌شدن فرم
     previousSession: 4000,   // انتظار برای نشست قبلی (فقط برای نظم SDK، نه شرط ورود)
     authRequest: 20000,      // درخواست رمز به سرور
-    enterApp: 45000,         // اجزا + مشخصات + داده شرکت
+    enterApp: 45000,         // دانلود اجزای نرم‌افزار (مسیر واقعی، بدون شبکهٔ آزمایشی)
+    tenantReads: 25000,      // مشخصات + شرکت + داده نشست (مستقل از دانلود اجزا)
   });
   const STAGE_LABEL = Object.freeze({
     FORM_READY: 'آماده‌شدن فرم ورود',
@@ -29,6 +30,7 @@
     AUTH_REQUEST: 'درخواست ورود به سرور',
     AUTH_RESPONSE: 'دریافت پاسخ سرور',
     ENTER_APP: 'آماده‌سازی محیط شرکت',
+    TENANT_READS: 'خواندن هویت و اطلاعات شرکت',
     DONE: 'پایان',
   });
 
@@ -71,7 +73,16 @@
     const lines = ['گزارش ورود فینورا', 'نسخهٔ صفحه: ' + (window.FinoraBuildStamp || 'نامشخص')];
     if (history.length) {
       const last = history[history.length - 1];
-      lines.push('آخرین تلاش: ' + last.outcome + (last.code ? ' · ' + last.code : '') + ' · ' + last.totalMs + 'ms');
+      const STAGE_LABEL2 = Object.assign({}, STAGE_LABEL);
+      const stageText = last.failedStage ? (STAGE_LABEL2[last.failedStage] || last.failedStage) : '';
+      lines.push('آخرین تلاش: ' + (last.outcome === 'success' ? 'موفق' : 'ناموفق') +
+        (last.code ? ' · ' + last.code : '') +
+        (stageText ? ' · مرحله: ' + stageText : '') + ' · ' + last.totalMs + 'ms');
+      if (last.entered && last.entered.ok === false) {
+        lines.push('محیط شرکت: باز نشد · ' + (last.entered.stage || '') + ' · ' + (last.entered.code || ''));
+      } else if (last.entered && last.entered.ok === true) {
+        lines.push('محیط شرکت: باز شد (هویت و شرکت خوانده شد)');
+      }
       const per = {};
       history.forEach(h => { if (h.stageTimings) Object.keys(h.stageTimings).forEach(k => {
         (per[k] = per[k] || []).push(h.stageTimings[k]); }); });
@@ -126,13 +137,19 @@
     if (ms) arm(tool, ms);
     push(stage);
   }
-  function arm(tool, key){
+  // کلید مهلت (مثل 'authRequest') یا مقدار میلی‌ثانیه؛ هر دو پذیرفته می‌شوند.
+  // پیش‌تر enterStage مقدار میلی‌ثانیه را به‌جای کلید می‌فرستاد و مهلت مرحله بی‌صدا
+  // به ۱۵ ثانیه برمی‌گشت (کد هم TIMEOUT_45000 می‌شد).
+  function arm(tool, keyOrMs){
     if (!tool) return;
     if (tool.timer) clearTimeout(tool.timer);
+    const isKey = typeof keyOrMs === 'string' && DEADLINES[keyOrMs] !== undefined;
+    const ms = isKey ? (deadline(keyOrMs) || 15000) : (Number(keyOrMs) || 15000);
+    const label = isKey ? String(keyOrMs).toUpperCase() : String(tool.stage || 'STAGE');
     tool.timer = setTimeout(() => {
       if (tool.finished) return;
-      fail(tool, 'TIMEOUT_' + String(key).toUpperCase(), 'مهلت ' + (deadline(key) || 0) + 'ms گذشت');
-    }, deadline(key) || 15000);
+      fail(tool, 'TIMEOUT_' + label, 'مهلت ' + ms + 'ms گذشت');
+    }, ms);
   }
   function finish(tool, outcome, code, stageDetail){
     if (!tool || tool === null) return;
@@ -142,7 +159,14 @@
     if (tool.stage) tool.stageTimings[tool.stage] = Math.round(now() - tool.stageStartedAt);
     const totalMs = Math.round(now() - tool.t0);
     history.push({at: new Date().toISOString(), id: tool.id, kind: tool.kind, outcome, code: code || '',
+      failedStage: tool.failedStage || null, entered: tool.entered || null,
       totalMs, stageTimings: tool.stageTimings});
+    H.lastOutcome = outcome;
+    H.lastCode = code || '';
+    if (outcome === 'failed') markFailed();
+    // خطا در هر مرحله‌ای رخ دهد، کاربر باید روی همان صفحه دوباره تلاش کند و
+    // محیط نیمه‌ساخته دیده نشود.
+    if (outcome !== 'success') revealFormAfterFailure();
     while (history.length > HISTORY) history.shift();
     push(outcome === 'success' ? 'DONE' : tool.stage, outcome + (code ? ' · ' + code : '') +
       (stageDetail ? ' · ' + stageDetail : ''));
@@ -156,6 +180,7 @@
   function fail(tool, code, detail){
     if (!tool || tool.finished) return;
     const stageName = tool.stage;
+    tool.failedStage = stageName;
     finish(tool, 'failed', code, stageName + (detail ? ' · ' + detail : ''));
     if (typeof window.finoraLoginFailure === 'function') window.finoraLoginFailure(code, stageName, tool.id);
   }
@@ -167,6 +192,20 @@
   // آیا پاسخ مربوط به همین تلاش است؟ (پاسخ دیررس = نادیده)
   function isCurrent(tool){
     return !!tool && !tool.finished && tool === current;
+  }
+
+  // ------------------------------------------------------------------
+  // وضعیت مشترک برای گزارش و فرم.
+  // ------------------------------------------------------------------
+  const H = {lastOutcome: '', lastCode: ''};
+  function revealFormAfterFailure(){
+    try {
+      const screen = document.getElementById('auth-screen');
+      if (screen) { screen.style.display = 'flex'; screen.hidden = false; }
+      document.querySelectorAll('.modal.active,.modal-backdrop.active').forEach(m => m.classList.remove('active'));
+      const retry = document.getElementById('auth-retry-login');
+      if (retry) retry.hidden = false;
+    } catch (_) {}
   }
 
   // ------------------------------------------------------------------
@@ -274,7 +313,8 @@
   window.FinoraLoginIncident = {
     DEADLINES, STAGE_LABEL, deadline,
     begin, enterStage, arm, finish, fail, cancel, isCurrent, bounded,
-    refreshButtons, markFailed, report, showReport,
+    refreshButtons, markFailed, report, showReport, revealFormAfterFailure,
+    recordEntered: (tool, res) => { if (tool) tool.entered = res || null; },
     current: () => current,
     history: () => history.slice(),
     trail: () => trail.slice(),
@@ -282,5 +322,7 @@
   };
   // نام‌های کوتاه برای استفاده در core.js
   window.finoraLoginAttempts = { begin, enterStage, arm, finish, fail, cancel, isCurrent, bounded, refreshButtons, markFailed, deadline,
-    current: () => current, history: () => history.slice(), report, showReport };
+    current: () => current, history: () => history.slice(), report, showReport,
+    recordEntered: (tool, res) => { if (tool) tool.entered = res || null; },
+    revealFormAfterFailure };
 })();
