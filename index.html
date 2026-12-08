@@ -44,7 +44,7 @@ body{background-color:var(--bg);color:var(--text);font-size:14px}
 .auth-google{min-height:44px;margin-bottom:4px}.auth-divider{margin:4px 0 6px}.auth-actions{margin-top:6px}.auth-actions .btn{min-height:44px}.auth-note{margin-top:8px;line-height:1.5}#auth-connectivity-result:empty{display:none}
 .auth-visual{padding:28px}.auth-hero-logo{width:72px;height:72px;margin-bottom:12px}.auth-hero h2{font-size:42px}.auth-hero .tagline{margin-top:16px}.auth-dashboard-art{height:180px;margin-top:20px}
 }
-#auth-reload-page[hidden]{display:none}
+#auth-reload-page[hidden],#auth-core-retry[hidden]{display:none}
 .app-root{display:flex;min-height:100vh;width:100%;max-width:100%;overflow-x:hidden}
 .sidebar{width:var(--sidebar-w);background:var(--card-bg);border-left:1px solid var(--border);display:flex;flex-direction:column;position:fixed;top:0;bottom:0;right:0;z-index:100}
 .brand-box{padding:20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border)}
@@ -252,6 +252,7 @@ body{background:#f6f9fc}
         <button disabled class="btn btn-secondary" onclick="startEmailOtp(false,false)">ورود با کد ایمیل</button>
       </div>
       <button disabled type="button" id="auth-forgot-password" class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="finoraRequestPasswordRecovery()">فراموشی رمز عبور</button>
+      <button type="button" id="auth-core-retry" class="btn btn-primary" hidden style="width:100%;margin-top:10px">تلاش دوباره برای بارگذاری فرم ورود</button>
       <button type="button" id="auth-reload-page" class="btn btn-secondary" hidden style="margin-top:10px">بارگذاری دوباره صفحه</button>
       <p id="auth-login-status" aria-live="polite" data-state="loading" style="font-size:12px;line-height:1.9;margin-top:8px;min-height:24px;color:#475569">در حال آماده‌سازی فرم ورود...</p>
        <button disabled type="button" id="auth-connectivity-check" class="btn btn-secondary" style="width:100%;margin-top:10px">بررسی اتصال به سرور ورود</button>

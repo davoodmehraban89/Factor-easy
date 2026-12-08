@@ -136,18 +136,81 @@ function isAuthNetworkError(error){
   failureCode=code;
   if(ready())return;
   const status=document.getElementById('auth-login-status');
-  if(status){status.dataset.state='error';status.textContent='آماده‌سازی دکمه‌های ورود کامل نشد ('+code+'). اتصال را بررسی کنید و سپس صفحه را دوباره بارگذاری کنید.';}
+  if(status){
+    status.dataset.state='error';
+    // پیام قبلی فقط «رفرش» می‌گفت؛ اما رفرش همان درخواست شکست‌خورده را تکرار می‌کند.
+    // اکنون گزینهٔ درست، تلاش دوبارهٔ همان بارگذاری با URL تازه است.
+    status.textContent=code==='LOGIN_CORE_LOAD_FAILED'
+      ? 'بارگذاری فایل اصلی فرم ورود از شبکه انجام نشد ('+code+'). با دکمهٔ «تلاش دوباره برای بارگذاری فرم ورود» یک بار دیگر (با نسخهٔ تازهٔ فایل) امتحان کنید؛ اگر تکرار شد، اتصال/فیلترشکن را عوض کنید و صفحه را دوباره بارگذاری کنید.'
+      : 'آماده‌سازی دکمه‌های ورود کامل نشد ('+code+'). اتصال را بررسی کنید و سپس صفحه را دوباره بارگذاری کنید.';
+  }
   if(reload)reload.hidden=false;
+  const retry=document.getElementById('auth-core-retry');
+  if(retry)retry.hidden=code!=='LOGIN_CORE_LOAD_FAILED';
  }
  const deadline=setTimeout(()=>unavailable(failureCode||'LOGIN_BOOTSTRAP_TIMEOUT'),6000);
  window.finoraReportLoginBootstrapFailure=()=>unavailable(failureCode||'LOGIN_ACTIONS_LOAD_FAILED');
  window.finoraMarkLoginBootstrapReady=()=>{clearTimeout(deadline);if(reload)reload.hidden=true;};
+
+ // ---------------------------------------------------------------------------
+ // بازیابی بارگذاری core.js — گزارش واقعی کاربر: اگر یک بار بارگذاری core شکست
+ // بخورد (شبکهٔ ناپایدار/فیلترینگ/پاسخ نیمه‌کاره/کش خراب) دکمه‌های ورود برای همیشه
+ // غیرفعال می‌ماندند و تنها راه، رفرش دستی بود که همان درخواست شکست‌خورده و همان
+ // URL کش‌شده را تکرار می‌کرد.
+ //
+ // قرارداد این بخش:
+ //   * حداکثر دو تلاش خودکار، هر بار با URL تازه (کش‌شکن) تا پاسخ خراب کش تکرار نشود.
+ //   * بارگذاری کند «شکست» نیست: تا وقتی خودِ اسکریپت خطای بارگذاری نداده، تلاش
+ //     خودکار انجام نمی‌شود؛ پس core دو بار اجرا نمی‌شود.
+ //   * اگر تلاش‌ها تمام شد، دکمهٔ صریح «تلاش دوباره» نمایش داده می‌شود؛ فرم ورود
+ //     هرگز به‌صورت مرده رها نمی‌شود.
+ //   * هیچ مقدار فرم خوانده یا ارسال نمی‌شود؛ فقط مسیر فایل دوباره درخواست می‌شود.
+ // ---------------------------------------------------------------------------
+ const MAX_AUTO_CORE_RETRIES=2;
+ let coreAttempts=0;
+ let coreHandled=false;
+ const coreScript=()=>document.querySelector('script[src*="js/core.js"]');
+ const coreRetryButton=document.getElementById('auth-core-retry');
+ const coreState=()=>{window.FinoraStartupStatus=window.FinoraStartupStatus||{};window.FinoraStartupStatus.coreRetryCount=coreAttempts;};
+ coreState();
+ function currentCoreUrl(){return coreScript()?.src||'';}
+ function freshCoreUrl(){
+  const url=new URL(currentCoreUrl()||new URL('js/core.js',document.baseURI).href,document.baseURI);
+  url.searchParams.set('v',String(url.searchParams.get('v')||'0')+'-r'+coreAttempts+'-'+Date.now().toString(36));
+  return url.href;
+ }
+ function loadCore(force){
+  if(coreHandled)return;
+  if(force!==true&&coreAttempts>=MAX_AUTO_CORE_RETRIES)return;
+  coreAttempts+=1;coreState();
+  if(coreRetryButton)coreRetryButton.hidden=true;
+  const script=document.createElement('script');
+  script.src=freshCoreUrl();
+  script.async=false;
+  script.onload=()=>{coreHandled=true;coreState();};
+  script.onerror=()=>{
+   if(coreAttempts<MAX_AUTO_CORE_RETRIES)loadCore();
+   else unavailable('LOGIN_CORE_LOAD_FAILED');
+  };
+  document.head.appendChild(script);
+ }
+ if(coreRetryButton){
+  coreRetryButton.addEventListener('click',()=>{
+   if(ready())return;
+   coreHandled=false;coreAttempts=MAX_AUTO_CORE_RETRIES-1; // یک تلاش دیگر، با URL تازه
+   loadCore(true);
+  });
+ }
+ const showRetry=()=>{if(coreRetryButton)coreRetryButton.hidden=!ready();};
  window.addEventListener('error',event=>{
   if(ready())return;
   const script=event.target?.tagName==='SCRIPT';
   const source=String(script?event.target.src:event.filename||'');
   let name='';try{name=new URL(source,document.baseURI).pathname.split('/').pop();}catch{return;}
-  if(name==='core.js')unavailable(script?'LOGIN_CORE_LOAD_FAILED':'LOGIN_CORE_EXECUTION_FAILED');
+  if(name==='core.js'){
+   if(script){loadCore();showRetry();}          // تلاش خودکار با URL تازه
+   else unavailable('LOGIN_CORE_EXECUTION_FAILED');
+  }
   else if(name==='generated-event-handlers.js')unavailable('LOGIN_ACTIONS_LOAD_FAILED');
  },true);
 })();
