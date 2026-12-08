@@ -194,5 +194,21 @@
       p_reason:String(input.reason||'')
     },opts&&opts.timeoutMs);
   }
-  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+
+  // ویرایش اتمیک منبع متصل: منبع و آرتیکل‌های سند متصل با هم، فقط اگر سند
+  // هنوز draft باشد. مجوز این کار سرور است؛ کلاینت بدون تأیید صریح
+  // )ok && edited( هرگز وضعیت را تغییر نمی‌دهد.
+  async function updateSourceEvent(input,opts){
+    const event=buildEvent(input);
+    const sourceCollection=String(input&&input.sourceCollection||'');
+    if(!sourceCollection||!event.sourceId)throw engineError('FINORA_SOURCE_REQUIRED');
+    const payload={...event,sourceCollection};
+    if(input&&input.voucherId)payload.voucherId=String(input.voucherId);
+    if(input&&input.sourceData&&typeof input.sourceData==='object')payload.sourceData=input.sourceData;
+    const result=await rpc('finora_update_source_event',{p_event:payload},opts&&opts.timeoutMs);
+    if(!result||result.ok!==true||result.edited!==true)
+      throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
+    return {...result,engine:ENGINE,atomic:true};
+  }
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,updateSourceEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();
