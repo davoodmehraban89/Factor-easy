@@ -24,6 +24,33 @@ function remoteInvoices(server){return [...server.records.values()].filter(r=>r.
 
 async function installHarness(page,server){
  await page.exposeFunction('qaF0Read',async()=>[...server.records.values()].map(copy));
+ // قرارداد اتمیک سرور: سند + آرتیکل + پیوند منبع، یا هیچ‌کدام.
+ await page.exposeFunction('qaF0PostSource',async args=>{
+   const ev=args.p_event||{};
+   server.rpcCount++;
+   if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
+   const sourceKey=String(ev.sourceCollection||'')+'|'+String(ev.sourceId||'');
+   const existing=[...server.records.values()].find(r=>r.collection==='journalVouchers'&&r.data.sourceType===ev.sourceType&&r.data.sourceId===ev.sourceId&&r.data.status==='posted');
+   if(existing){
+     const src=server.records.get(sourceKey);
+     if(src){src.data.journalVoucherId=existing.id;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
+     return {ok:true,idempotent:true,sourceLinked:true,voucherId:existing.id,number:existing.data.number};
+   }
+   const seq=[...server.records.values()].filter(r=>r.collection==='journalVouchers').length+1;
+   const voucherId='JV-'+seq;
+   server.records.set('journalVouchers|'+voucherId,{collection:'journalVouchers',id:voucherId,data:copy({
+     id:voucherId,companyId:ev.companyId,fiscalYearId:ev.fiscalYearId,date:ev.date,description:ev.description,
+     number:String(seq),status:'posted',sourceType:ev.sourceType,sourceId:ev.sourceId,
+     sourceVersion:ev.sourceVersion,postedAt:'1405/07/19'})});
+   (ev.lines||[]).forEach((l,i)=>server.records.set('journalLines|'+voucherId+'-'+(i+1),{collection:'journalLines',id:voucherId+'-'+(i+1),data:copy({
+     id:voucherId+'-'+(i+1),voucherId,companyId:ev.companyId,accountId:l.accountId,debit:Number(l.debit||0),
+     credit:Number(l.credit||0),lineNo:i+1,description:l.description||''})}));
+   const src=server.records.get(sourceKey);
+   // همان قرارداد مهاجرت 20261206170000 (F01): پیوند + accountingStatus=posted
+   // در همان تراکنش، پیش از بازگشت پاسخ.
+   if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
+   return {ok:true,idempotent:false,sourceLinked:true,voucherId,number:String(seq)};
+ });
  await page.exposeFunction('qaF0Write',async args=>{
    server.rpcCount++;
    if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
@@ -55,8 +82,11 @@ async function authenticatedMockBrowser(page){
      })
    });
    sb.rpc=async(name,args)=>{
+     // Supabase rpc برمی‌گرداند {data,error}؛ شبیه‌ساز باید همان قرارداد را
+     // رعایت کند، وگرنه موتور ثبت پاسخ خالی می‌بیند.
+     if(name==='finora_post_source_event'){const r=await window.qaF0PostSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name!=='finora_sync_records')throw Error('Unexpected RPC '+name);
-     return await window.qaF0Write(args);
+     const w=await window.qaF0Write(args);return {data:null,error:w.error||null};
    };
    await enterApp({id:'FINORA_F0_FIXTURE_ONLY'});
    document.querySelectorAll('.modal-backdrop.active').forEach(x=>x.classList.remove('active'));
