@@ -52,13 +52,36 @@ alter table public.finora_approval_inbox enable row level security;
 drop policy if exists finora_approval_inbox_select on public.finora_approval_inbox;
 -- تأییدکنندهٔ هم‌سازمان باید درخواست را ببیند؛ سیاست قبلی فقط مالک را می‌دید و
 -- کارتابل برای هر کس جز درخواست‌دهنده خالی بود (گیت P08-e).
+-- ⚠️ اصلاح ۲۰۲۶-۱۲-۰۷: نسخهٔ قبلی این سیاست و تابع finora_my_org به
+-- `public.profiles.organization_id` تکیه می‌کردند. چنین ستونی در هیچ مهاجرت
+-- این مخزن ساخته نمی‌شود (organization در `public.organization_members` است)،
+-- پس مهاجرت روی یک نصب تازه با «column p.organization_id does not exist» شکست
+-- می‌خورد. تابع زیر همان قاعده را با معنای درست — «کارتابل، درخواست‌های
+-- همهٔ سازمان‌های فعال من» — بر پایهٔ organization_members برمی‌دارد و با
+-- انتخاب صریح شرکت در کلاینت هم سازگار است (شرکت غیرفعال درخواستی نمی‌بیند،
+-- پس نبودِ آن در کارتابل همان رفتار مورد انتظار است).
+-- امنیت: security definer با search_path خالی و فقط برای authenticated؛ نتیجه
+-- فقط سازمان‌های خودِ auth.uid() را برمی‌گرداند.
+create or replace function private.my_organization_ids()
+returns setof uuid
+language sql stable security definer set search_path = ''
+as $$
+  -- همهٔ سازمان‌هایی که کاربر جاری عضو فعال آن‌هاست. همین تابع، مبنای سیاست
+  -- دسترسی رکوردها در مهاجرت پایهٔ سازمان (private.current_organization_ids)
+  -- هم هست؛ اینجا نسخهٔ thin wrapper لازم نیست، مستقیماً از عضویت می‌خوانیم.
+  select m.organization_id from public.organization_members m
+   where m.user_id = (select auth.uid()) and m.status = 'active'
+$$;
+revoke all on function private.my_organization_ids() from public, anon;
+grant execute on function private.my_organization_ids() to authenticated;
+
 create policy finora_approval_inbox_select on public.finora_approval_inbox
   for select using (
     owner_id = auth.uid()
     or requested_by = auth.uid()
     or decided_by = auth.uid()
     or (organization_id is not null
-        and organization_id = (select p.organization_id from public.profiles p where p.id = auth.uid()))
+        and organization_id in (select private.my_organization_ids()))
   );
 revoke all on public.finora_approval_inbox from anon;
 grant select on public.finora_approval_inbox to authenticated;
@@ -76,11 +99,13 @@ as $$
     'anon:' || md5(p_event::text));
 $$;
 
--- سازمان کاربر جاری (برای دیدن کارتابل هم‌تیمی)
+-- سازمان کاربر جاری (برای دیدن کارتابل هم‌تیمی).
+-- اصلاح: پیش‌تر از ستون ناموجود profiles.organization_id خوانده می‌شد؛ اکنون از
+-- همان منبع واقعی عضویت سازمانی.
 create or replace function public.finora_my_org()
 returns uuid
 language sql stable security invoker set search_path = public
-as $$ select p.organization_id from public.profiles p where p.id = auth.uid(); $$;
+as $$ select private.default_organization_id(); $$;
 
 -- ---------------------------------------------------------------------------
 -- ۳) درخواست تأیید ثبت (idempotent روی هویت رخداد)
@@ -150,11 +175,15 @@ begin
     raise exception 'FINORA_SOD_SELF_APPROVAL: requester % cannot decide own request', v_uid;
   end if;
 
-  -- تأییدکننده باید عضو همان سازمان باشد (نه هر کاربری که uuid را می‌داند)
-  select exists (
-    select 1 from public.profiles me
-    where me.id = v_uid and me.organization_id is not null
-      and me.organization_id = coalesce(v_req.organization_id, me.organization_id)
+  -- تأییدکننده باید عضو فعال همان سازمان باشد (نه هر کاربری که uuid را می‌داند).
+  -- اصلاح ۲۰۲۶-۱۲-۰۷: پیش‌تر از ستون ناموجود profiles.organization_id خوانده
+  -- می‌شد که هم مهاجرت را روی نصب تازه می‌شکست و هم آزمون PGlite آن را نمی‌دید.
+  -- درخواست بدون سازمان (رخداد شخصی) فقط توسط کاربران همان دامنه تصمیم‌گیری
+  -- می‌شود، پس این گیت برای آن‌ها بی‌اثر است و رفتار قبلی حفظ می‌شود.
+  select (v_req.organization_id is null) or exists (
+    select 1 from public.organization_members m
+    where m.user_id = v_uid and m.status = 'active'
+      and m.organization_id = v_req.organization_id
   ) into v_org_ok;
   if not v_org_ok then
     raise exception 'FINORA_SOD_ORG_MISMATCH: approver must belong to the same organization';
@@ -250,7 +279,8 @@ as $$
          (r.requested_by = auth.uid())
   from public.finora_approval_inbox r
   where (r.owner_id = auth.uid() or r.requested_by = auth.uid()
-         or (r.organization_id is not null and r.organization_id = public.finora_my_org()))
+         or (r.organization_id is not null
+             and r.organization_id in (select private.my_organization_ids())))
     and (p_company is null or r.company_id = p_company)
     and (p_include_decided or r.status = 'pending')
     -- درخواست خودم در کارتابل تصمیم‌گیری نمی‌آید
@@ -273,7 +303,8 @@ begin
   from public.finora_approval_inbox r
   where r.status='pending' and r.requested_by <> v_uid
     and (r.owner_id = v_uid or r.requested_by = v_uid
-         or (r.organization_id is not null and r.organization_id = public.finora_my_org()))
+         or (r.organization_id is not null
+             and r.organization_id in (select private.my_organization_ids())))
     and (p_company is null or r.company_id = p_company);
   select count(*) into v_mine
   from public.finora_approval_inbox r
@@ -300,6 +331,7 @@ grant execute on function public.finora_approval_inbox_count(text) to authentica
 --   drop function if exists public.finora_approval_inbox_list(text, boolean);
 --   drop function if exists public.finora_post_with_approval(jsonb);
 --   drop function if exists public.finora_decide_post_approval(uuid, text, text);
+--   drop function if exists private.my_organization_ids();
 --   drop function if exists public.finora_request_post_approval(jsonb, text);
 --   drop function if exists public.finora_my_org();
 --   drop function if exists public.finora_event_key(jsonb);

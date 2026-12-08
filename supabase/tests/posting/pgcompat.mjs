@@ -107,14 +107,60 @@ export async function installExistingRepoGuards(db) {
 }
 
 // جدول profiles (نقش کاربر) — معادل واقعی مخزن برای آزمون‌های SoD.
+// ⚠️ اصلاح ۲۰۲۶-۱۲-۰۷: این هارنس پیش‌تر ستون `organization_id` را روی profiles
+// می‌ساخت؛ چنین ستونی در هیچ مهاجرت مخزن وجود ندارد (سازمان در
+// organization_members است). همین اختلاف باعث شد باگ واقعی مهاجرت کارتابل
+// (خواندن ستون ناموجود) در آزمون PGlite دیده نشود. اکنون هارنس دقیقاً همان
+// ستون‌های مخزن را می‌سازد.
 export async function installProfilesSchema(db) {
   await db.exec(`
     create table if not exists public.profiles (
       id uuid primary key,
       username text,
       role text not null default 'user' check (role in ('user','admin')),
-      organization_id uuid,
       created_at timestamptz not null default now()
     );
+  `);
+}
+
+// سازمان و عضویت واقعی — همان جدول‌هایی که مهاجرت RBAC می‌سازد و سیاست‌های
+// کارتابل/SoD به آن‌ها تکیه می‌کنند (نه یک ستون فرضی روی profiles).
+export async function installOrganizationSchema(db) {
+  await db.exec(`
+    create table if not exists public.organizations (
+      id uuid primary key default gen_random_uuid(),
+      owner_user_id uuid not null,
+      name text not null default 'org',
+      status text not null default 'active',
+      created_at timestamptz not null default now()
+    );
+    create table if not exists public.organization_members (
+      id uuid primary key default gen_random_uuid(),
+      organization_id uuid not null references public.organizations(id) on delete cascade,
+      user_id uuid not null,
+      unit_id uuid,
+      position_title text,
+      status text not null default 'active',
+      is_owner boolean not null default false,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      unique (organization_id,user_id)
+    );
+    create or replace function private.current_organization_ids() returns setof uuid
+    language sql stable security definer set search_path = '' as $$
+      select m.organization_id from public.organization_members m
+       where m.user_id = (select auth.uid()) and m.status = 'active'
+    $$;
+    create or replace function private.default_organization_id() returns uuid
+    language sql stable security definer set search_path = '' as $$
+      select m.organization_id from public.organization_members m
+       where m.user_id = (select auth.uid()) and m.status = 'active'
+       order by m.created_at, m.organization_id limit 1
+    $$;
+    create or replace function private.my_organization_ids() returns setof uuid
+    language sql stable security definer set search_path = '' as $$
+      select m.organization_id from public.organization_members m
+       where m.user_id = (select auth.uid()) and m.status = 'active'
+    $$;
   `);
 }
