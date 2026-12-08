@@ -2,7 +2,20 @@
 // ادعای «سند بزرگ بدون تأیید مستقل برگشت نمی‌خورد» باید اینجا اثبات شود.
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
-import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema} from './pgcompat.mjs';
+import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema, installOrganizationSchema} from './pgcompat.mjs';
+
+// سازگاری هارنس: هویت سازمانی در مخزن با organization_members است، نه ستون
+// organization_id روی profiles (اصلاح ۲۰۲۶-۱۲-۰۷ — همین اختلاف یک باگ واقعی
+// مهاجرت را در آزمون پنهان کرده بود).
+async function seedMembership(db, userId, organizationId, isOwner = true) {
+  await db.query(
+    "insert into public.organizations(id,owner_user_id,name) values($1,$2,'org') on conflict (id) do nothing",
+    [organizationId, userId]);
+  await db.query(
+    "insert into public.organization_members(organization_id,user_id,is_owner) values($1,$2,$3) on conflict do nothing",
+    [organizationId, userId, isOwner]);
+}
+
 
 const M1 = readFileSync(new URL('../../migrations/20261206000000_finora_atomic_posting_engine.sql', import.meta.url), 'utf8');
 const M3 = readFileSync(new URL('../../migrations/20261206020000_finora_sod_approval.sql', import.meta.url), 'utf8');
@@ -35,7 +48,7 @@ async function bootDb() {
   await installSupabaseCompat(db, {ownerId: U_AUTHOR});
   await installRecordsSchema(db);
   await installExistingRepoGuards(db);
-  await installProfilesSchema(db);
+  await installProfilesSchema(db); await installOrganizationSchema(db);
   await db.exec(M1);
   await db.exec(M3);
   SHARED = db;
@@ -58,9 +71,12 @@ async function freshDb() {
     'insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,$3,$4,$5::jsonb)',
     [owner, ORG, col, id, JSON.stringify(data)]);
   // کاربران: تنظیم‌کننده (user)، تأییدکننده (admin)، کاربر عادی (user)
-  const mkUser = (id, role) => db.query(
-    'insert into public.profiles(id,username,role,organization_id) values($1,$2,$3,$4) on conflict (id) do update set role=$3, organization_id=$4',
-    [id, 'u' + id.slice(0, 8), role, ORG]);
+  const mkUser = async (id, role) => {
+    await seedMembership(db, id, ORG, true);
+    return db.query(
+      'insert into public.profiles(id,username,role) values($1,$2,$3) on conflict (id) do update set role=$3',
+      [id, 'u' + id.slice(0, 8), role]);
+  };
   await mkUser(U_AUTHOR, 'user');
   await mkUser(U_ADMIN, 'admin');
   await mkUser(U_PLAIN, 'user');
@@ -315,7 +331,9 @@ async function main() {
     const db = await freshDb();
     const U_OTHER_ORG = '88888888-8888-8888-8888-888888888888';
     const ORG2 = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-    await db.query("insert into public.profiles(id,username,role,organization_id) values($1,'other','admin',$2) on conflict (id) do update set role='admin',organization_id=$2", [U_OTHER_ORG, ORG2]);
+    await seedMembership(db, U_OTHER_ORG, ORG2, true);
+  await seedMembership(db, U_OTHER_ORG, ORG2, true);
+  await db.query("insert into public.profiles(id,username,role) values($1,'other','admin') on conflict (id) do update set role='admin'", [U_OTHER_ORG]);
     // این گیت لایهٔ *دوم* دفاع را می‌سنجد. لایهٔ اول RLS است: تأییدکنندهٔ
     // سازمان دیگر اصلاً سند را نمی‌بیند و «FINORA_VOUCHER_NOT_FOUND» می‌گیرد.
     // برای اثبات اینکه حتی اگر RLS دور زده شود (مثلاً نقش سرویس، مهاجرت، یا

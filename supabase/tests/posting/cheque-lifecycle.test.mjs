@@ -1,7 +1,20 @@
 // R3 / G10 — گیت‌های چرخهٔ عمر چک. هر ادعای «انتقال نامجاز ممکن نیست» باید اینجا اثبات شود.
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
-import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema} from './pgcompat.mjs';
+import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema, installOrganizationSchema} from './pgcompat.mjs';
+
+// سازگاری هارنس: هویت سازمانی در مخزن با organization_members است، نه ستون
+// organization_id روی profiles (اصلاح ۲۰۲۶-۱۲-۰۷ — همین اختلاف یک باگ واقعی
+// مهاجرت را در آزمون پنهان کرده بود).
+async function seedMembership(db, userId, organizationId, isOwner = true) {
+  await db.query(
+    "insert into public.organizations(id,owner_user_id,name) values($1,$2,'org') on conflict (id) do nothing",
+    [organizationId, userId]);
+  await db.query(
+    "insert into public.organization_members(organization_id,user_id,is_owner) values($1,$2,$3) on conflict do nothing",
+    [organizationId, userId, isOwner]);
+}
+
 
 const M1 = readFileSync(new URL('../../migrations/20261206000000_finora_atomic_posting_engine.sql', import.meta.url), 'utf8');
 const M4 = readFileSync(new URL('../../migrations/20261206030000_finora_cheque_lifecycle.sql', import.meta.url), 'utf8');
@@ -32,7 +45,7 @@ async function bootDb() {
   await installSupabaseCompat(db, {ownerId: U_AUTHOR});
   await installRecordsSchema(db);
   await installExistingRepoGuards(db);
-  await installProfilesSchema(db);
+  await installProfilesSchema(db); await installOrganizationSchema(db);
   await db.exec(M1); await db.exec(M4); await db.exec(M_GUARD);
   SHARED = db;
   return db;
@@ -41,7 +54,10 @@ async function bootDb() {
 async function freshDb() {
   const db = await bootDb();
   await db.exec('truncate table public.records; truncate table public.finora_cheque_events;');
-  await db.query("insert into public.profiles(id,username,role,organization_id) values($1,'a','user',$3),($2,'b','admin',$3) on conflict (id) do nothing", [U_AUTHOR, U_MATE, ORG]);
+  await seedMembership(db, U_AUTHOR, ORG, true);
+  await seedMembership(db, U_AUTHOR, ORG, true);
+  await seedMembership(db, U_MATE, ORG, false);
+  await db.query("insert into public.profiles(id,username,role) values($1,'a','user'),($2,'b','admin') on conflict (id) do nothing", [U_AUTHOR, U_MATE]);
   await setSession(db, {uid: U_AUTHOR, license: 'on'});
   return db;
 }

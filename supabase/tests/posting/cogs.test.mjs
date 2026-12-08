@@ -1,7 +1,20 @@
 // فاز ۵ — گیت‌های بهای تمام‌شدهٔ خودکار فروش (COGS).
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
-import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema} from './pgcompat.mjs';
+import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema, installOrganizationSchema} from './pgcompat.mjs';
+
+// سازگاری هارنس: هویت سازمانی در مخزن با organization_members است، نه ستون
+// organization_id روی profiles (اصلاح ۲۰۲۶-۱۲-۰۷ — همین اختلاف یک باگ واقعی
+// مهاجرت را در آزمون پنهان کرده بود).
+async function seedMembership(db, userId, organizationId, isOwner = true) {
+  await db.query(
+    "insert into public.organizations(id,owner_user_id,name) values($1,$2,'org') on conflict (id) do nothing",
+    [organizationId, userId]);
+  await db.query(
+    "insert into public.organization_members(organization_id,user_id,is_owner) values($1,$2,$3) on conflict do nothing",
+    [organizationId, userId, isOwner]);
+}
+
 
 const M1 = readFileSync(new URL('../../migrations/20261206000000_finora_atomic_posting_engine.sql', import.meta.url), 'utf8');
 const M7 = readFileSync(new URL('../../migrations/20261206060000_finora_stock_kardex.sql', import.meta.url), 'utf8');
@@ -32,7 +45,7 @@ async function boot() {
   if (SHARED) return SHARED;
   const db = new PGlite();
   await installSupabaseCompat(db, {ownerId: U});
-  await installRecordsSchema(db); await installExistingRepoGuards(db); await installProfilesSchema(db);
+  await installRecordsSchema(db); await installExistingRepoGuards(db); await installProfilesSchema(db); await installOrganizationSchema(db);
   await db.exec(M1); await db.exec(M7); await db.exec(M8);
   SHARED = db; return db;
 }
@@ -40,7 +53,8 @@ async function boot() {
 async function fresh() {
   const db = await boot();
   await db.exec('truncate table public.records; truncate table public.finora_warehouses; truncate table public.finora_stock_movements; truncate table public.finora_cogs_account_map;');
-  await db.query("insert into public.profiles(id,username,role,organization_id) values($1,'u','user',$2) on conflict (id) do nothing", [U, ORG]);
+  await seedMembership(db, U, ORG, true);
+  await db.query("insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing", [U]);
   await setSession(db, {uid: U, license: 'on'});
   const put = (col, id, data) => db.query(
     "insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,$3,$4,$5::jsonb)",

@@ -53,3 +53,46 @@
 - **First next task:** resolve remote default SHA and PR #291 HEAD, inventory V1 capability and issue coverage, then build Pages with `node scripts/build-pages.mjs` per Quality and measure cold form-ready, Auth transport and account/data timings. Split financial evidence and login benchmarking across the defined owners.
 
 - Login candidate: [draft #292](https://github.com/davoodmehraban89/Factor-easy/pull/292) at `6645fa2`, Quality and Security successful. It addresses core-load failure and retry. Normal cold-ready and successful sign-in latency still need measurement.
+
+### 2026-12-07 — مرحلهٔ ۱ (تثبیت مبنا، نقشهٔ پوشش) و رفع باگ‌های نصب‌شدنی
+
+**وضعیت: پذیرفته (با یک مورد باز: پوشش V1 کامل نشده).**
+
+| مورد | مقدار |
+| --- | --- |
+| SHA مبنا | `40174de` (main پس از #293) |
+| SHA امروز main | `ea68f3c` (پس از ادغام #292) |
+| PR این مرحله | [#294](https://github.com/davoodmehraban89/Factor-easy/pull/294) — `fix/migration-apply-gate` |
+| کار بازشده پیش از این مرحله | #292 (ورود) — ادغام شد؛ #291 (F01/F02) — همچنان Draft |
+
+**۱) ادغام اولین کار باز (مسئلهٔ ورود)**
+
+- #292 روی `40174de` بازپایه شد، ۳۲/۳۲ گیت ورود سبز، سه check اجباری سبز، و با squash به main ادغام شد → `ea68f3c`. CI همان SHA سبز (Quality+Security+۳ job پایگاه‌داده).
+- اثر: خطای بارگذاری `core.js` دیگر فرم را مرده نمی‌گذارد؛ حداکثر دو تلاش خودکار با URL تازه، سپس دکمهٔ صریح تلاش دوباره.
+
+**۲) باگ واقعی که «سبز کاذب» پنهان کرده بود**
+
+گیت «مهاجرتی که اجرا نمی‌شود، وجود ندارد» فقط SQL را پارس می‌کرد. با اجرای واقعی همهٔ مهاجرت‌ها روی PostgreSQL 17 خالی:
+
+- `20261206100000_finora_approval_inbox.sql` روی **نصب تازه هرگز اجرا نمی‌شد** (ستون ناموجود `profiles.organization_id`). در همان مهاجرت، گیت سازمان `finora_decide_post_approval` هم بی‌اثر بود.
+- تریگر ثبت‌نام `handle_new_user()` ستون `profiles.phone` را می‌نوشت که هیچ مهاجرتی نمی‌ساخت → **هر ثبت‌نام روی نصب تازه می‌شکست**.
+- هارنس آزمون PGlite خودش ستون ناموجود را می‌ساخت، پس ۱۳ سوئیت به باگ واقعی «سبز» می‌دادند و روی main حتی قابل اجرا نبودند.
+
+**۳) اصلاح‌ها**
+
+- مهاجرت جدید افزودنی `20261207000000_finora_profiles_phone_identity.sql` (ستون `phone` + index یکتا).
+- سیاست/توابع کارتابل بر پایهٔ `organization_members` (تابع جدید `private.my_organization_ids()`، `finora_my_org()` روی `default_organization_id()`، گیت سازمان تصمیم‌گیری از عضویت فعال).
+- `scripts/migration-apply-check.mjs` + `supabase/tests/migration_apply_bootstrap.sql`: اجرای واقعی همهٔ مهاجرت‌ها به ترتیب روی پایگاه‌دادهٔ خالی؛ بدون `PGHOST` کد خروج ۲ (نسنجیده) می‌دهد، نه سبز.
+- `supabase/tests/approval_inbox_real_pg.sql`: سه گیت رفتاری با نقش واقعی `authenticated` (RLS).
+- job جدید CI: `migration-apply-database`.
+- هارنس PGlite (`pgcompat.mjs`) با اسکیمای واقعی هم‌تراز شد.
+
+**۴) شواهد آزمون (همه روی همین شاخه، محلی)**
+
+- all-migrations-apply: **۹۷/۹۷ اعمال، ۰ شکست** (fresh) — و روی پایگاه‌دادهٔ دارای drift عملیاتی هم بدون خطا.
+- approval inbox real-PG: **۳/۳** (GATE-1/2/3) و تکرارپذیر در اجرای چندباره.
+- PGlite posting: **۳۰۳ گیت، ۰ شکست** (قبلاً ۱۳ سوئیت HARNESS_ERROR).
+- Playwright روی خروجی Pages: **۲۵۰/۲۵۰**.
+- ۷۹ فرمان گیت محلی Quality: سبز (به‌جز ۱ مورد docker-only که در CI با سرویس واقعی اجرا می‌شود).
+
+**اولین کار اجرایی بعدی:** تکمیل نقشهٔ پوشش V1 (UI → سرویس → داده/مجوز → آزمون) با ستون «ناقص» برای ماژول‌های فعال و سپس رفتن به مرحلهٔ ۲ (اتمی‌سازی چرخهٔ مالی/فروش) با تطبیق موردی #291.

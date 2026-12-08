@@ -1,7 +1,7 @@
 // فاز ۸ — گیت‌های کارتابل تأیید و اعمال SoD روی ثبت.
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
-import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema} from './pgcompat.mjs';
+import {installSupabaseCompat, installRecordsSchema, installExistingRepoGuards, setSession, installProfilesSchema, installOrganizationSchema} from './pgcompat.mjs';
 
 const R = (f) => readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8');
 const M1 = R('20261206000000_finora_atomic_posting_engine.sql');
@@ -36,6 +36,7 @@ async function boot() {
   const db = new PGlite();
   await installSupabaseCompat(db, {ownerId: U});
   await installRecordsSchema(db); await installExistingRepoGuards(db); await installProfilesSchema(db);
+  await installOrganizationSchema(db);
   for (const m of [M1, M2, M11]) await db.exec(m);
   SHARED = db; return db;
 }
@@ -44,8 +45,11 @@ async function fresh() {
   const db = await boot();
   await db.exec('truncate table public.records; truncate table public.finora_approvals; truncate table public.finora_approval_thresholds; truncate table public.finora_approval_inbox;');
   // U و U2 هم‌سازمان‌اند (همکار)، U3 عضو سازمان دیگری است (بیگانه)
+  // سازمان‌ها و عضویت واقعی (همان شکل مخزن): profiles هیچ ستون organization ندارد.
+  await db.query("insert into public.organizations(id,owner_user_id,name) values($1,$2,'org-a'),($3,$4,'org-b') on conflict (id) do nothing", [ORG, U, ORG2, U3]);
   for (const [id, name, org] of [[U,'requester',ORG],[U2,'approver',ORG],[U3,'outsider',ORG2]]) {
-    await db.query("insert into public.profiles(id,username,role,organization_id) values($1,$2,'admin',$3) on conflict (id) do nothing", [id, name, org]);
+    await db.query("insert into public.profiles(id,username,role) values($1,$2,'admin') on conflict (id) do nothing", [id, name]);
+    await db.query("insert into public.organization_members(organization_id,user_id,is_owner) values($1,$2,$3) on conflict do nothing", [org, id, id===U || id===U3]);
   }
   await setSession(db, {uid: U, license: 'on'});
   const put = (col, id, data, owner = U) => db.query(
