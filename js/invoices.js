@@ -368,7 +368,11 @@ function invoiceDocumentStatus(inv){
   if(!inv)return 'unknown';
   const linked=inv.journalVoucherId&&typeof jeSourceVoucher==='function'?jeSourceVoucher(inv):null;
   if(linked?.status==='reversed'||inv.accountingStatus==='reversed'||inv.documentStatus==='reversed')return 'reversed';
-  if(linked?.status==='posted'||inv.journalVoucherId||inv.accountingStatus==='posted'||inv.documentStatus==='posted')return 'posted';
+  // وجود پیوند به‌تنهایی «قطعی» نیست: سند متصل اگر هنوز draft باشد، فاکتور
+  // باید قابل ویرایش بماند و ویرایش همان سند را به‌روز کند (F02). فقط سند
+  // posted یا وضعیت صریح accountingStatus=posted قطعی‌اند.
+  if(linked?.status==='posted'||inv.accountingStatus==='posted'||inv.documentStatus==='posted')return 'posted';
+  if(inv.journalVoucherId)return 'draft';
   if(inv.documentStatus==='draft'||inv.accountingStatus==='draft')return 'draft';
   if(invoiceCreatesAccountingEntry(inv.kind))return 'legacy_review';
   return 'operational';
@@ -418,6 +422,33 @@ function invoicePostingLinesPreview(inv){
     original.journalVouchers=snapshot.journalVouchers;original.journalLines=snapshot.journalLines;
     original.journalLineDimensions=snapshot.journalLineDimensions;original.invoices=snapshot.invoices;
   }
+}
+// F02 — ویرایش فاکتورِ دارای سند draft متصل، اتمیک روی سرور.
+// قرارداد سرور: منبع و آرتیکل‌های همان سند با هم عوض می‌شوند و فقط اگر سند
+// هنوز draft باشد. کلاینت بدون تأیید صریح سرور، موفقیت اعلام نمی‌کند.
+async function editAttachedDraftOnServer(inv){
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.updateSourceEvent!=='function')throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است.');
+  if(!inv||!inv.journalVoucherId)throw new Error('این فاکتور به سند حسابداری متصل نیست.');
+  if(!inv.companyId||(typeof afCompanyId==='function'&&inv.companyId!==afCompanyId()))
+    throw new Error('ابتدا شرکت ثبت‌کننده فاکتور را در سربرگ انتخاب کنید.');
+  const fy=jeFiscalForDate(inv.date);
+  if(!fy)throw new Error('برای تاریخ فاکتور سال مالی باز وجود ندارد.');
+  const lines=invoicePostingLinesPreview(inv);
+  if(!lines.length)throw new Error('آرتیکل‌های سند قابل ساخت نیستند.');
+  const result=await engine.updateSourceEvent({
+    companyId:inv.companyId,fiscalYearId:fy.id,date:inv.date||getJalaliNumeric(),
+    description:'فروش — '+(inv.number||inv.id),reference:String(inv.number||''),
+    voucherType:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.documentVersion||1),
+    voucherId:inv.journalVoucherId,sourceCollection:'invoices',
+    sourceData:{grandTotal:inv.grandTotal,items:inv.items||[],itemsText:inv.itemsText||'',
+      contactId:inv.contactId||'',contactName:inv.contactName||'',vat:Number(inv.vat||0),date:inv.date},
+    lines
+  });
+  if(!result||result.ok!==true||result.edited!==true)throw new Error('سرور ویرایش را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  await pullAll();
+  refreshAllSurfaces();
+  return result;
 }
 async function finalizeInvoiceDocumentServer(invoiceId){
   if(!requireWrite()||!currentUser)throw new Error('مجوز قطعی‌سازی ندارید.');
@@ -687,7 +718,23 @@ function commitSaveInvoice(){
     if(existingIndex!==-1){
       const prev=datastore.invoices[existingIndex];
       const finalEdoc=edoc?edoc:(prev.electronicDoc||null);
-      datastore.invoices[existingIndex]={...prev,ownerUserId:currentUser.id,number,date,companyId,companyName,kind,kindLabel:kindLabels[kind],contactId,contactName,projectId,projectName,contractNumber,paymentMethod,paymentMethodLabel,warehouseId,subtotal:totals.subtotal,discount:totals.fixedDiscount,discountType:totals.discountType,discountInput:totals.discountInput,vat:totals.vatAmount,vatType:totals.vatType,vatRate:totals.vatRate,grandTotal:totals.grandTotal,description,items,currencyLabel:cur,electronicDoc:finalEdoc,documentStatus:'draft',accountingStatus:'draft',documentVersion:Number(prev.documentVersion||1)+1,updatedAt:new Date().toISOString()};
+      const next={...prev,ownerUserId:currentUser.id,number,date,companyId,companyName,kind,kindLabel:kindLabels[kind],contactId,contactName,projectId,projectName,contractNumber,paymentMethod,paymentMethodLabel,warehouseId,subtotal:totals.subtotal,discount:totals.fixedDiscount,discountType:totals.discountType,discountInput:totals.discountInput,vat:totals.vatAmount,vatType:totals.vatType,vatRate:totals.vatRate,grandTotal:totals.grandTotal,description,items,currencyLabel:cur,electronicDoc:finalEdoc,documentStatus:'draft',accountingStatus:'draft',documentVersion:Number(prev.documentVersion||1)+1,updatedAt:new Date().toISOString()};
+      datastore.invoices[existingIndex]=next;
+      // منبع متصل به سند draft: ویرایش باید همان سند را به‌روز کند، نه اینکه
+      // فقط محلی بماند و سند سرور قدیمی بماند (F02).
+      if(invoiceServerPostingEnabled()&&prev.journalVoucherId){
+        const btn=document.getElementById('btn-save-invoice');if(btn)btn.disabled=true;
+        void editAttachedDraftOnServer(next).then(()=>{
+          alert('فاکتور و سند متصل روی سرور به‌روز شد.');
+        }).catch(e=>{
+          cancelInvoiceEdit();refreshAllSurfaces();
+          alert('ویرایش سند متصل تأیید نشد: '+e.message);
+        }).finally(()=>{if(btn)btn.disabled=false;});
+        window.pendingElectronicDoc=null;
+        saveDatastore();
+        refreshAllSurfaces();
+        return;
+      }
       alert('فاکتور با موفقیت ویرایش شد.');
     }
     cancelInvoiceEdit();
