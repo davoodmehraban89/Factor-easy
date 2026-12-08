@@ -71,6 +71,10 @@ jobs:
         run: node --test supabase/tests/posting/statements.test.mjs
       - name: Hardening and V1 acceptance (phase 10 - identity, isolation, append-only migrations, no secrets)
         run: node --test supabase/tests/posting/jwt-rls.test.mjs
+      - name: Atomic source-event contract (phase 11 - one transaction, row lock, conflict, cross-company)
+        run: node --test supabase/tests/posting/post-source-event.test.mjs
+      - name: Attached draft lifecycle (phase 11 - edit and finalise in place, no second voucher)
+        run: node --test supabase/tests/posting/source-draft-lifecycle.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Cheque client adapter (ADR-018 - no direct status writes, server path only)
