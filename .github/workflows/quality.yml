@@ -71,6 +71,8 @@ jobs:
         run: node --test supabase/tests/posting/statements.test.mjs
       - name: Hardening and V1 acceptance (phase 10 - identity, isolation, append-only migrations, no secrets)
         run: node --test supabase/tests/posting/jwt-rls.test.mjs
+      - name: Financial reporting position and cutover safety (phase 12 - opening balance, scope, drafts excluded)
+        run: node scripts/reporting-opening-position.mjs
       - name: Atomic source-event contract (phase 11 - one transaction, row lock, conflict, cross-company)
         run: node --test supabase/tests/posting/post-source-event.test.mjs
       - name: Attached draft lifecycle (phase 11 - edit and finalise in place, no second voucher)
