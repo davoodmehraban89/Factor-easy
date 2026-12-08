@@ -194,3 +194,46 @@ test('L5 — ورود معتبر (سرور ساختگی) تا محیط قابل�
   expect(out.stages).toContain('AUTH_REQUEST');
   expect(out.stages).toContain('ENTER_APP');
 });
+
+test('L6 — Google و OTP هم پایان مشخص می‌گیرند و authBusy را آزاد می‌کنند', async ({page}) => {
+  await page.route(AUTH_RE, r => r.abort());
+  await boot(page);
+  // Google: پاسخ معلق ⇒ مهلت باید تلاش را ببندد و دکمه‌ها را آزاد کند.
+  const google = await page.evaluate(async () => {
+    window.__FINORA_AUTH_CALL_DEADLINE = 800;
+    sb.auth.signInWithOAuth = () => new Promise(() => {});
+    const p = signInWithGoogle();
+    const started = window.authBusy === true;
+    await p;
+    return {started, busyAfter: window.authBusy === true, localBusy: authBusy};
+  });
+  expect(google.started).toBe(true);
+  expect(google.busyAfter).toBe(false);
+  expect(google.localBusy).toBe(false);
+
+  // OTP: همان قرارداد برای درخواست کد.
+  const otp = await page.evaluate(async () => {
+    sb.auth.signInWithOtp = () => new Promise(() => {});
+    document.getElementById('auth-email').value = 'qa@example.invalid';
+    const p = startEmailOtp(false, false);
+    const started = window.authBusy === true;
+    await p;
+    return {started, busyAfter: window.authBusy === true, localBusy: authBusy};
+  });
+  expect(otp.started).toBe(true);
+  expect(otp.busyAfter).toBe(false);
+  expect(otp.localBusy).toBe(false);
+
+  // و مسیر موفق هم نباید پرچم را جا بگذارد.
+  const verified = await page.evaluate(async () => {
+    sb.auth.verifyOtp = async () => ({data: {user: {id: 'QA_OTP', user_metadata: {has_password: true}}}, error: null});
+    const realEnter = window.enterApp;
+    window.enterApp = async () => {};
+    document.getElementById('auth-otp').value = '123456';
+    await verifyEmailOtp();
+    window.enterApp = realEnter;
+    return {busyAfter: window.authBusy === true, localBusy: authBusy};
+  });
+  expect(verified.busyAfter).toBe(false);
+  expect(verified.localBusy).toBe(false);
+});
