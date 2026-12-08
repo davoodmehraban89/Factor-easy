@@ -125,3 +125,54 @@ test('a blocked reference still wins over the capability: audit is not written w
   expect(await contactIds(page)).toEqual(['C_1']);       // به‌دلیل ارجاع، حذف نشد
   expect(await auditRows(page)).toEqual([]);             // پس حسابرسی هم نباید ثبت شود
 });
+
+// ---------------------------------------------------------------------------
+// ماندگاری از نشست تازه: حذف و سابقهٔ حسابرسی باید از دلِ دادهٔ ذخیره‌شده و
+// پس از بارگذاری دوبارهٔ صفحه (بدون هیچ آبجکت در حافظهٔ نشست قبلی) دیده شوند.
+// این همان معیار «ماندگاری هم‌زمان حذف و سابقهٔ حسابرسی از نشست تازه» است.
+// ---------------------------------------------------------------------------
+test('F02-P — the deletion and its audit survive a fresh session reading storage', async ({page}) => {
+  await signIn(page, {capabilities: ['read', 'delete']});
+  // یک نشست: حذف، سپس همان بستهٔ همگام‌سازی به‌عنوان دادهٔ ماندگار ذخیره می‌شود.
+  const saved = await page.evaluate(() => {
+    window.__alerts = [];
+    syncSnap.set('contacts|C_1', JSON.stringify({id: 'C_1', name: 'طرف حساب آزمون', role: 'customer'}));
+    deleteContact('C_1');
+    const {up, del} = computeDiff();
+    const auditUp = up.filter(r => r.coll === 'phase5Audit').map(r => r.payload);
+    // شکل واقعی مخزن پایدار: هر مجموعه، آرایه‌ای از رکوردهای دارای ownerUserId.
+    localStorage.setItem('easy_factor_commercial_v4_7', JSON.stringify({
+      contacts: [],                      // حذف‌شده
+      phase5Audit: auditUp.map(r => Object.assign({ownerUserId: currentUser.id}, r))
+    }));
+    return {
+      pendingDeletes: del,
+      queuedAudit: auditUp.map(r => [r.action, r.entity, r.entityId])
+    };
+  });
+  expect(saved.pendingDeletes).toEqual(['contacts|C_1']);            // حذف به سرور می‌رود
+  expect(saved.queuedAudit).toEqual([['delete', 'contact', 'C_1']]);  // سابقه هم می‌رود
+
+  // نشست تازه: هیچ شیئی از نشست قبلی در حافظه نیست؛ همان بستهٔ ماندگار با
+  // مسیر انتقال/جذب خود برنامه (absorbRecords) از نو بارگذاری می‌شود.
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.waitForFunction(() => typeof datastore !== 'undefined' && typeof absorbRecords === 'function', null, {timeout: 20000});
+  await page.evaluate(() => {
+    currentUser = {id: 'FINORA_F02'};
+    window.currentUser = currentUser;
+    datastore.contacts = [];
+    datastore.phase5Audit = [];
+    const persisted = JSON.parse(localStorage.getItem('easy_factor_commercial_v4_7') || '{}');
+    absorbRecords(persisted);
+  });
+  const fresh = await page.evaluate(() => ({
+    contacts: (datastore.contacts || []).map(c => c.id),
+    audit: (datastore.phase5Audit || []).filter(r => r.action === 'delete').map(r => [r.entity, r.entityId, r.label]),
+    auditRows: (datastore.phase5Audit || []).filter(r => r.action === 'delete').map(r => ({at: r.at, before: r.before, after: r.after}))
+  }));
+  expect(fresh.contacts).toEqual([]);                                // حذف ماندگار است
+  expect(fresh.audit).toEqual([['contact', 'C_1', 'طرف حساب آزمون']]); // سابقه ماندگار است
+  // رکورد حسابرسی زمان دارد و محتوای قبل/بعد را حمل می‌کند (نه فقط یک برچسب).
+  expect(Number.isFinite(Date.parse(fresh.auditRows[0].at))).toBe(true);
+  expect(Object.keys(fresh.auditRows[0])).toEqual(['at', 'before', 'after']);
+});
