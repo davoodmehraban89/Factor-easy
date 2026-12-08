@@ -121,9 +121,42 @@ pullAll=async function(options={}){
   if(currentUser?.id!==uid||currentUser.organizationId!==orgId)throw new Error('FINORA_ORGANIZATION_CONTEXT_CHANGED');
   datastore=fresh;syncSnap.clear();snap.forEach((v,k)=>syncSnap.set(k,v));
 };
-runSync=async function(){
-  if(!currentUser)return;if(syncRunning){syncAgain=true;return;}syncRunning=true;
-  try{let guardLoops=0;do{syncAgain=false;const {up,del}=computeDiff();if(!up.length&&!del.length)break;setSyncBadge('saving');const deletes=del.map(k=>{const j=k.indexOf('|');return {collection:k.slice(0,j),id:k.slice(j+1)}});const {error}=await sb.rpc('finora_sync_records',{p_upserts:up.map(r=>({collection:r.coll,id:r.id,data:r.payload})),p_deletes:deletes,p_organization_id:currentUser.organizationId||null});if(error)throw error;up.forEach(r=>syncSnap.set(r.key,r.s));deletes.forEach(r=>syncSnap.delete(r.collection+'|'+r.id));syncFailCount=0;guardLoops++}while(guardLoops<5);const d=computeDiff();syncPending=!!(d.up.length||d.del.length);if(syncPending)scheduleSync(500);else setSyncBadge('saved')}catch(err){console.error('sync error',err);await handleSyncError(err)}finally{syncRunning=false}
+// runSync تنها یک پیاده‌سازی دارد (js/sync.js). این فایل پیش‌تر نسخهٔ کامل خودش را
+// می‌نوشت و چون دیرتر بارگذاری می‌شد، پیاده‌سازی sync.js را در زمان اجرا
+// سایه می‌انداخت؛ هر اصلاحی در sync.js (مثل تأیید طرف سرور در F04) بی‌اثر
+// می‌شد. حالا فقط شکاف سازمانی همین‌جا اضافه می‌شود: organization_id جاری در
+// همان قرارداد همگام‌سازی فرستاده می‌شود.
+const finoraBaseRunSync = typeof runSync === 'function' ? runSync : null;
+runSync = async function(){
+  if(!currentUser)return;
+  if(finoraBaseRunSync && !currentUser.organizationId)return finoraBaseRunSync();
+  if(syncRunning){syncAgain=true;return;}
+  syncRunning=true;
+  try{
+    let guardLoops=0;
+    do{
+      syncAgain=false;
+      const {up,del}=computeDiff();
+      if(!up.length&&!del.length)break;
+      setSyncBadge('saving');
+      const deletes=del.map(k=>{const j=k.indexOf('|');return {collection:k.slice(0,j),id:k.slice(j+1)};});
+      const {error}=await sb.rpc('finora_sync_records',{
+        p_upserts:up.map(r=>({collection:r.coll,id:r.id,data:r.payload})),
+        p_deletes:deletes,
+        p_organization_id:currentUser.organizationId||null
+      });
+      if(error)throw error;
+      up.forEach(r=>syncSnap.set(r.key,r.s));
+      deletes.forEach(r=>syncSnap.delete(r.collection+'|'+r.id));
+      syncFailCount=0;guardLoops++;
+    }while(guardLoops<5);
+    const d=computeDiff();
+    syncPending=!!(d.up.length||d.del.length);
+    if(syncPending)scheduleSync(500);else setSyncBadge('saved');
+  }catch(err){
+    console.error('sync error',err);
+    await handleSyncError(err);
+  }finally{syncRunning=false;}
 };
 window.switchFinoraOrganization=async function(orgId){
   if(!currentUser?.organizations?.some(x=>x.organization.id===orgId))return false;
