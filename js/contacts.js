@@ -37,12 +37,30 @@ function renderContacts(){
   if(invSelect)invSelect.innerHTML=salesOptions||'<option value="">— خریدار تعریف نشده —</option>';
   if(chqSelect)chqSelect.innerHTML=allOptions;
 }
+// F02: سنجش قابلیت حذف و ثبت حسابرسی — هر حذف باید مجوز واقعی داشته باشد و سابقه بگذارد.
+function finoraDeleteCapability(){
+  if(!currentUser)return false;
+  if(currentUser.isOrganizationOwner)return true;
+  try{return typeof hasFinoraCapability==='function'&&hasFinoraCapability('core','delete')===true}catch(_){return false}
+}
+function finoraRefuseUnauthorizedDelete(entity){
+  alert('برای حذف '+entity+' دسترسی «حذف» لازم است؛ این مورد از مدیر سازمان درخواست شود.');
+  return true;
+}
+function finoraAuditDelete(entity,entityId,label){
+  if(!currentUser)return;
+  if(!Array.isArray(datastore.phase5Audit))datastore.phase5Audit=[];
+  datastore.phase5Audit.push({id:'P5A_DEL_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),ownerUserId:currentUser.id,companyId:typeof afCompanyId==='function'?(afCompanyId()||''):'',action:'delete',entity,entityId,label:String(label||''),before:null,after:null,at:new Date().toISOString()});
+}
 function deleteContact(id){
   if(!requireWrite())return;
   if(!currentUser)return;
+  if(!finoraDeleteCapability())return finoraRefuseUnauthorizedDelete('طرف حساب');
   const referenced=Object.entries(datastore).some(([key,rows])=>key!=='contacts'&&Array.isArray(rows)&&rows.some(r=>{try{return JSON.stringify(r).includes('"'+id+'"')}catch(_){return false}}));if(referenced){alert('این شخص/شرکت در سند، پرداخت، چک، پروژه، قرارداد یا سابقه تحلیلی استفاده شده و برای حفظ تاریخچه قابل حذف نیست.');return;}
+  const doomed=datastore.contacts.find(c=>c.id===id&&c.ownerUserId===currentUser.id);
   if(confirm('حذف شود؟')){
     datastore.contacts=datastore.contacts.filter(c=>!(c.id===id&&c.ownerUserId===currentUser.id));
+    finoraAuditDelete('contact',id,doomed?.name);
     saveDatastore();refreshAllSurfaces();
   }
 }

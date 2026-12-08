@@ -184,6 +184,7 @@ function companyDeleteDependencies(id){
 }
 function deleteCompany(id){
   if(!requireWrite()||!currentUser)return;
+  if(!finoraDeleteCapability())return finoraRefuseUnauthorizedDelete('شرکت');
   const company=getMyCompanies().find(c=>c.id===id);
   if(!company)return alert('شرکت موردنظر پیدا نشد.');
   const {setup,blocking}=companyDeleteDependencies(id);
@@ -202,6 +203,7 @@ function deleteCompany(id){
     datastore.companies=datastore.companies.filter(c=>!(c.id===id&&c.ownerUserId===currentUser.id));
     const settings=getMySettings();
     if(settings.default_company_id===id)settings.default_company_id=getMyCompanies()[0]?.id||'';
+    finoraAuditDelete('company',id,company.name);
     if(saveDatastore()===false)throw new Error('ذخیره‌سازی حذف پذیرفته نشد');
     if(editingCompanyId===id)resetCompanyForm();
     refreshAllSurfaces();
