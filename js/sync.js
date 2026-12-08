@@ -97,6 +97,8 @@ async function runSync(){
     const d=computeDiff();
     syncPending=(d.up.length>0||d.del.length>0);
     if(syncPending){scheduleSync(500);}else{setSyncBadge('saved');}
+    // انتقال دادهٔ قدیمی فقط با تأیید طرف سرور «انجام‌شده» اعلام می‌شود.
+    try{settleLegacyMigration();}catch(e){console.error('legacy settle failed',e);}
   }catch(err){
     console.error('sync error',err);
     await handleSyncError(err);
@@ -179,6 +181,39 @@ function absorbRecords(imported){
   datastore=staged;
   return count;
 }
+// F04 — انتقال دادهٔ قدیمی.
+// پرچم «انجام شد» فقط زمانی نوشته می‌شود که *سرور* همان رکوردهای منتقل‌شده را
+// تأیید کرده باشد. پیش‌تر پرچم بلافاصله پس از saveDatastore() (که تنها یک
+// همگام‌سازی زمان‌بندی‌شده است) نوشته می‌شد؛ اگر آن همگام‌سازی شکست می‌خورد یا
+// کاربر پیش از آن خارج می‌شد، داده هرگز دوباره فرستاده نمی‌شد.
+let legacyMigration=null; // {flag, keys:Set<collection|id>}
+
+function legacyAbsorbedKeys(clean){
+  const keys=[];
+  Object.keys(clean).forEach(k=>{
+    clean[k].forEach(it=>{
+      const id=safeId(it&&it.id,k.slice(0,3));
+      if(id)keys.push(k+'|'+id);
+    });
+  });
+  return new Set(keys);
+}
+
+// انتقال کامل است اگر هیچ‌کدام از کلیدهای دستهٔ انتقالی در انتظار نباشند؛
+// یعنی آخرین وضعیتِ تأییدشدهٔ سرور همان چیزی است که کلاینت دارد.
+function settleLegacyMigration(){
+  if(!legacyMigration)return false;
+  const remaining=computeDiff();
+  const pendingKeys=new Set([...remaining.up.map(r=>r.key),...remaining.del]);
+  const notOnServer=[...legacyMigration.keys].filter(k=>pendingKeys.has(k));
+  if(notOnServer.length)return false;
+  const {flag}=legacyMigration;
+  legacyMigration=null;
+  localStorage.setItem(flag,'1');
+  alert('اطلاعات قبلی به حساب ابری منتقل شد. نسخه‌ی محلی روی این مرورگر دست‌نخورده باقی می‌ماند.');
+  return true;
+}
+
 function maybeMigrateLegacyData(){
   try{
     const flag='finora_legacy_done_'+currentUser.id;
@@ -196,9 +231,13 @@ function maybeMigrateLegacyData(){
     if(!confirm('اطلاعات ذخیره‌شده‌ی نسخه‌ی قبلی در این مرورگر پیدا شد ('+n+' مورد). به حساب ابری شما منتقل شود؟')){return;}
     if(!requireWrite())return;
     absorbRecords(clean);
+    // دستهٔ انتقالی ثبت می‌شود تا «تأیید سرور» قابل سنجش باشد؛ پیام موفقیت هم
+    // فقط پس از همان تأیید داده می‌شود.
+    legacyMigration={flag, keys:legacyAbsorbedKeys(clean)};
     saveDatastore();refreshAllSurfaces();
-    localStorage.setItem(flag,'1');
-    alert('اطلاعات قبلی به حساب ابری منتقل شد. نسخه‌ی محلی روی این مرورگر دست‌نخورده باقی می‌ماند.');
+    settleLegacyMigration();
+    // انتقال باید بی‌درنگ و کامل شود؛ نه با یک همگام‌سازی زمان‌بندی‌شده.
+    if(legacyMigration&&!syncRunning)return runSync();
   }catch(e){console.error(e);}
 }
 function initDatastore(){refreshAllSurfaces();}
