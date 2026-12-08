@@ -256,9 +256,15 @@ body{background:#f6f9fc}
       <button type="button" id="auth-reload-page" class="btn btn-secondary" hidden style="margin-top:10px">بارگذاری دوباره صفحه</button>
       <p id="auth-login-status" aria-live="polite" data-state="loading" style="font-size:12px;line-height:1.9;margin-top:8px;min-height:24px;color:#475569">در حال آماده‌سازی فرم ورود...</p>
        <button disabled type="button" id="auth-connectivity-check" class="btn btn-secondary" style="width:100%;margin-top:10px">بررسی اتصال به سرور ورود</button>
+      
       <p id="auth-connectivity-result" aria-live="polite" style="font-size:12px;line-height:1.9;margin-top:8px;overflow-wrap:anywhere"></p>
       <button disabled class="btn auth-signup" onclick="startEmailOtp(false,true)">ثبت‌نام با کد ایمیل</button>
       <p class="auth-note">ورود با کد ایمیل برای حساب موجود است. ایجاد حساب جدید فقط از مسیر «ثبت‌نام با کد ایمیل» انجام می‌شود.</p>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button type="button" id="auth-retry-login" class="btn btn-primary" style="flex:1;min-height:34px" hidden>تلاش دوباره برای ورود</button>
+        <button type="button" id="auth-diagnostic-toggle" class="btn btn-secondary" style="flex:1;min-height:34px">گزارش ورود</button>
+      </div>
+      <pre id="auth-diagnostic" hidden dir="rtl" aria-live="polite" style="margin-top:8px;max-height:200px;overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:10px;font:11px/1.9 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;user-select:text;-webkit-user-select:text"></pre>
     </div>
     <div id="auth-otp-container" style="display:none">
       <p style="font-size:13px;line-height:1.9;margin-bottom:12px">کد یک‌بارمصرف به <strong dir="ltr" id="auth-otp-email-label"></strong> ارسال شد. پوشه‌ی هرزنامه را هم ببینید.</p>
@@ -355,7 +361,6 @@ body{background:#f6f9fc}
 
 <main class="main-surface">
 <div class="workspace-context no-print"><span class="workspace-eyebrow">مسیر کاری</span><strong id="workspace-title">داشبورد</strong><span id="workspace-context-text">نمای یکپارچه عملیات مالی</span></div>
-
 
 <section id="view-dashboard" class="view-pane active">
 <div class="fin-dashboard-head"><div><div class="fin-breadcrumb">داشبورد / نمای مالی</div><h1>داشبورد مالی</h1><p id="dashboard-date-display"></p></div><div class="fin-dashboard-actions no-print"><span id="user-license-status-badge" class="badge badge-warning">در حال بررسی...</span><button class="btn btn-secondary btn-inline" onclick="navigateShell('accounting','view-journal','new')">＋ سند حسابداری</button><button class="btn btn-primary btn-inline" onclick="startNewInvoice()">＋ فاکتور فروش</button></div></div>
@@ -942,6 +947,7 @@ body{background:#f6f9fc}
 <!-- The credential-free connectivity action must be loaded before core declares
      login actions interactive. Hardened Pages binds static handlers just before core. -->
 <script src="js/login-connectivity.js?v=20261110-login-bootstrap-v6"></script>
+<script src="js/login-incident.js?v=20261214-login-incident-v1"></script>
 <script src="js/password-recovery.js?v=20261026-recovery-cancel-v2"></script>
 <script src="js/core.js?v=20261110-account-read-v3"></script>
 <script src="js/admin.js?v=20261028-central-password-reset-v1"></script>
