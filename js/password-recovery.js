@@ -120,7 +120,8 @@
    state.completed=true;state.active=false;state.ready=null;state.session=null;state.epoch++;
    clearPasswords();forgetProof();cleanUrl();
    if(afterError||!sameSession(proof,after?.session)){showAuthPanel('main');setAuthLoginStatus('رمز جدید ذخیره شد. نشست مرورگر تغییر کرده است؛ برای ادامه با حساب موردنظر وارد شوید.','ready');return;}
-   await enterApp(data.user);
+   const recoveryEnter=await enterApp(data.user);
+   if(!recoveryEnter||recoveryEnter.ok!==true)setAuthLoginStatus('رمز جدید ذخیره شد، ولی محیط شرکت آماده نشد؛ با همین صفحه وارد شوید. ('+((recoveryEnter&&recoveryEnter.code)||'BOOT_ENTER_APP_FAILED')+')','error');
   }catch(_){message('ذخیره رمز عبور انجام نشد؛ اتصال را بررسی و دوباره تلاش کنید.');}
   finally{state.busy=false;render();}
  }

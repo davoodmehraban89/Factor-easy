@@ -308,19 +308,30 @@ async function initAuthSystem(){
       window.FinoraStartupStatus.sessionRestoreTimedOut=true;
     }
     const data=restore.value;
-    if(!(data&&data.session)){window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();}
-    if(window.FinoraPasswordRecovery?.active){await window.FinoraPasswordRecovery.resume(sb,data?.session);return;}
+    const restoredSession=finoraSessionFrom(data);
+    if(!restoredSession){window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();}
+    if(window.FinoraPasswordRecovery?.active){await window.FinoraPasswordRecovery.resume(sb,restoredSession);return;}
     // تلاش صف‌شدهٔ کاربر بر استقرار خودکار مقدم است: کاربر خواسته با رمز وارد شود.
     if(window.__finoraQueuedLogin&&!authBusy){
+      // پنجرهٔ بازیابی همین‌جا بسته می‌شود؛ وگرنه تلاش صف‌شده دوباره «صف» و
+      // برای همیشه معلق می‌شد (کلیک کاربر هیچ‌وقت اجرا نمی‌شد).
       window.__finoraQueuedLogin=false;
+      window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();
       await window.handleLogin();
       return;
     }
-    if(data&&data.session&&!authBusy&&!window.finoraLoginAttempts?.current()){
+    if(restoredSession&&!authBusy&&!window.finoraLoginAttempts?.current()){
       window.__finoraRestoreOwned&&window.__finoraRestoreOwned();
       setAuthLoginStatus('نشست قبلی تأیید شد؛ در حال آماده‌سازی محیط...','loading');
       authBusy=true;
-      try{await enterApp(data.session.user);}finally{authBusy=false;window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();}
+      try{
+        const restoredEntry=await enterApp(restoredSession.user,{autoRestore:true});
+        if(!restoredEntry||restoredEntry.ok!==true){
+          // نشست معتبر بود ولی محیط ساخته نشد: فرم قابل‌استفاده برمی‌گردد.
+          window.FinoraStartupStatus.sessionRestoreIncomplete=true;
+          setAuthLoginStatus('نشست قبلی پیدا شد ولی محیط شرکت آماده نشد؛ با رمز دوباره وارد شوید. ('+((restoredEntry&&restoredEntry.code)||'BOOT_ENTER_APP_FAILED')+')','error');
+        }
+      }finally{authBusy=false;window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();}
       return;
     }
   }catch(e){console.error(e);}
@@ -387,9 +398,23 @@ window.handleLogin=async function handleLogin(){
     if(!authResult?.data?.user)throw new Error('No authenticated user was returned');
     L.enterStage(tool,'AUTH_RESPONSE');
     setAuthLoginStatus('ورود تأیید شد؛ در حال آماده‌سازی محیط و اطلاعات شرکت...','loading');
+    // مهلت هر مرحله همان مهلت خودش است (نه مهلت مرحلهٔ بعد). دانلود اجزا
+    // مهلت بلند خودش را دارد؛ پنجرهٔ خواندن هویت/شرکت داخل enterApp و فقط
+    // پس از آماده‌شدن اجزا باز می‌شود.
+    L.enterStage(tool,'AUTH_RESPONSE',L.deadline('authRequest'));
     L.enterStage(tool,'ENTER_APP',L.deadline('enterApp'));
-    await L.bounded(enterApp(authResult.data.user),L.deadline('enterApp'),'ENTER_APP');
+    const entered=await L.bounded(enterApp(authResult.data.user,{timeoutMs:L.deadline('enterApp')}),L.deadline('enterApp'),'ENTER_APP');
     if(!L.isCurrent(tool))return;
+    if(typeof L.recordEntered==='function')L.recordEntered(tool,entered);
+    // «موفق» فقط وقتی که هویت، شرکت و پوسته واقعاً آماده باشند (نقص موفقیت کاذب).
+    if(!entered||entered.ok!==true){
+      const bootCode=(entered&&entered.code)||'BOOT_ENTER_APP_FAILED';
+      if(entered&&entered.code==='BOOT_APP_ASSETS_FAILED')setAuthLoginStatus('برخی اجزای نرم‌افزار از این شبکه دریافت نشدند (BOOT_APP_ASSETS_FAILED). برای جلوگیری از نمایش اطلاعات ناقص، محیط کار باز نشد. اتصال را تغییر دهید و دوباره تلاش کنید.','error');
+      else setAuthLoginStatus('ورود به محیط شرکت کامل نشد؛ اطلاعات حساب یا شرکت خوانده نشد. با همین صفحه دوباره تلاش کنید؛ جزئیات در «گزارش ورود». ('+bootCode+')','error');
+      L.fail(tool,bootCode,entered&&entered.stage?entered.stage:'ENTER_APP');
+      L.markFailed();
+      return;
+    }
     L.finish(tool,'success');
   }catch(err){
     clearTimeout(slowNotice);
@@ -398,6 +423,12 @@ window.handleLogin=async function handleLogin(){
       (String((err&&err.name)||'')==='AuthRetryableFetchError'?'AUTH_NETWORK':
       String((err&&err.status)||(err&&err.code)||'AUTH_FAILED'));
     L.fail(tool,String(code),'');
+    // اگر مهلت مرحلهٔ ورود پیش از پاسخ enterApp برسد، نتیجهٔ محیط هم باید صریح
+    // «ناموفق» ثبت شود و پوستهٔ نیمه‌کاره (اگر ساخته شده) برگردد.
+    if(String(code).indexOf('TIMEOUT_')===0){
+      try{if(typeof finoraEnterAppResult==='function')finoraEnterAppResult(false,{stage:'ENTER_APP',code:String(code)});}catch(_){}
+      try{if(typeof finoraRollbackPartialBoot==='function')finoraRollbackPartialBoot();}catch(_){}
+    }
     setAuthLoginStatus('ورود انجام نشد؛ می‌توانید همین‌جا دوباره تلاش کنید. جزئیات در «گزارش ورود».','error');
     L.markFailed();
     alert(authMsg(err));
@@ -429,7 +460,11 @@ async function legacyHandleLogin(){
     const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
     if(error)throw error;
     if(!data?.user)throw new Error('No authenticated user was returned');
-    await enterApp(data.user);
+    const legacyEntry=await enterApp(data.user);
+    if(!legacyEntry||legacyEntry.ok!==true){
+      setAuthLoginStatus('ورود به محیط شرکت کامل نشد؛ دوباره تلاش کنید. ('+((legacyEntry&&legacyEntry.code)||'BOOT_ENTER_APP_FAILED')+')','error');
+      return;
+    }
   }catch(err){
     setAuthLoginStatus('ورود انجام نشد؛ پیام خطا را بررسی و دوباره تلاش کنید.','error');
     alert(authMsg(err));
@@ -529,8 +564,71 @@ function finoraAccountReadFailure(err){
   if(/fetch|network|load failed|timeout|abort/i.test(message))return ['BOOT_ACCOUNT_NETWORK','ارتباط هنگام دریافت اطلاعات حساب قطع شد. اتصال را بررسی و دوباره تلاش کنید؛ تغییر رمز لازم نیست.'];
   return ['BOOT_ACCOUNT_READ_FAILED','دریافت اطلاعات حساب انجام نشد. دوباره تلاش کنید و در صورت تکرار، کد خطا را به پشتیبانی بدهید.'];
 }
-async function enterApp(authUser,{timeoutMs=25000}={}){
-  if(window.FinoraPasswordRecovery?.active)return;
+// قرارداد نتیجهٔ enterApp: همیشه یک شیء صریح برمی‌گرداند:
+//   {ok:true, user}                       ⇒ هویت، داده شرکت و پوسته آماده‌اند
+//   {ok:false, stage, code, message}      ⇒ ورود نیمه‌کاره است و رابط به فرم برگشت
+// هیچ فراخوانی‌ای نباید «موفق» را از نبودِ استثنا استنتاج کند؛ وضعیت واقعی
+// محیط در window.FinoraStartupStatus.lastEnterApp هم ثبت می‌شود.
+// پاسخ واقعی Supabase چنین است: {data:{session},error}. برخی مسیرها/نسخه‌ها
+// {session} یا null می‌دهند. خواندن یک‌شکل نشده باعث می‌شد نشست معتبر پس از
+// reload هرگز بازیابی نشود (data.session همیشه undefined بود).
+function finoraSessionFrom(result){
+  if(!result)return null;
+  if(result.session)return result.session;
+  if(result.data&&result.data.session)return result.data.session;
+  return null;
+}
+function finoraEnterAppResult(ok,extra){
+  const result=Object.assign({ok:!!ok},extra||{});
+  try{window.FinoraStartupStatus=window.FinoraStartupStatus||{};window.FinoraStartupStatus.lastEnterApp=Object.assign({at:new Date().toISOString()},result);}catch(_){}
+  window.__finoraLastEnterApp=result;
+  return result;
+}
+// بازگشت صریح رابط به حالت «ورود نشده»: پوستهٔ نیمه‌ساخته پنهان و فرم آشکار
+// می‌شود تا کاربر هرگز محیطِ بی‌هویت/بی‌شرکت نبیند.
+function finoraRollbackPartialBoot(){
+  // محیط نیمه‌کاره نباید هویتی جا بگذارد: هر خواندن بعدی از currentUser باید
+  // بداند ورود کامل نشده است.
+  try{currentUser=null;}catch(_){}
+  try{
+    if(typeof datastore!=='undefined'&&datastore&&typeof datastore==='object'){/* داده‌های خوانده‌شده حفظ می‌شوند، ولی هویت نه */}
+  }catch(_){}
+  try{
+    document.body.classList.remove('is-admin');
+    document.body.classList.remove('finora-booted');
+  }catch(_){}
+  try{
+    const authScreen=document.getElementById('auth-screen');
+    if(authScreen){authScreen.style.display='flex';authScreen.hidden=false;}
+    document.querySelectorAll('.modal.active,.modal-backdrop.active').forEach(m=>m.classList.remove('active'));
+  }catch(_){}
+  try{showAuthPanel('main');}catch(_){}
+}
+// فقط یک استقرار در هر لحظه: بازیابی خودکار و کلیک کاربر نباید هم‌زمان
+// currentUser را بنویسند (هویت دوم برنده می‌شد و تلاش کاربر «بی‌هویت» می‌ماند).
+let finoraEntryChain=Promise.resolve();
+function finoraEnterAppSerially(fn){
+  const run=finoraEntryChain.then(fn,fn);
+  finoraEntryChain=run.then(()=>{},()=>{});
+  return run;
+}
+function enterApp(authUser,options){
+  return finoraEnterAppSerially(()=>enterAppInner(authUser,options));
+}
+async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
+  // استقرار خودکار در برابر تلاش کاربر عقب می‌نشیند: اگر کاربر خودش خواسته
+  // وارد شود، بازیابی پس‌زمینه هویت را نمی‌سازد (نه دو هویت، نه دو بار خواندن).
+  const userAttemptWaiting=()=>{
+    try{
+      const L=window.finoraLoginAttempts;
+      return !!(L&&L.current&&L.current())||window.__finoraQueuedLogin===true;
+    }catch(_){return false;}
+  };
+  if(autoRestore&&userAttemptWaiting())return finoraEnterAppResult(false,{stage:'RESTORE',code:'BOOT_RESTORE_SUPERSEDED'});
+  if(window.FinoraPasswordRecovery?.active)return finoraEnterAppResult(false,{stage:'RECOVERY',code:'RECOVERY_ACTIVE'});
+  // اگر تلاش ورودی که این estقرار را خواسته دیگر جاری نباشد (پاسخ دیررس یا
+  // مهلت گذشته)، محیط ساخته نمی‌شود: هویت بعد از پایان تلاش عوض نمی‌شود.
+  const ownerAttempt=window.finoraLoginAttempts?.current?.()||null;
   const controller=new AbortController();
   let timeoutStageCodes=[];
   const abortLogin=()=>{
@@ -548,12 +646,25 @@ async function enterApp(authUser,{timeoutMs=25000}={}){
     clearTimeout(timer);
     if(controller.signal.aborted)throw new Error('FINORA_LOGIN_READ_TIMEOUT');
     if(window.FinoraPasswordRecovery?.active)return;
+    if(autoRestore&&userAttemptWaiting())return finoraEnterAppResult(false,{stage:'RESTORE',code:'BOOT_RESTORE_SUPERSEDED'});
     timer=setTimeout(abortLogin,timeoutMs);
+    // پنجرهٔ خواندن هویت/شرکت همین‌جا و پس از اجزا شروع می‌شود (نه هم‌زمان با
+    // دانلود اجزا)، وگرنه یک دانلود کند، خواندن‌های سالم را «تایم‌اوت» می‌کرد.
+    try{
+      const L=window.finoraLoginAttempts;
+      const attempt=L&&L.current&&L.current();
+      if(attempt&&L.enterStage)L.enterStage(attempt,'TENANT_READS',L.deadline?L.deadline('tenantReads'):0);
+    }catch(_){}
     setAuthLoginStatus('در حال دریافت مشخصات و دسترسی حساب...','loading');
     const organizationAccount=fetchCurrentUser(authUser,{signal:controller.signal});
     const profile=await finoraTrackLoginRead('ACCOUNT_CONTEXT',finoraAbortableRead(organizationAccount,controller.signal));
     if(controller.signal.aborted)throw new Error('FINORA_LOGIN_READ_TIMEOUT');
     currentUser=profile;
+    // هویت فقط داخل همین تلاش معتبر است؛ پاسخ دیررس نباید هویت جا بگذارد.
+    if(ownerAttempt&&typeof window.finoraLoginAttempts?.isCurrent==='function'&&!window.finoraLoginAttempts.isCurrent(ownerAttempt)){
+      currentUser=null;finoraRollbackPartialBoot();
+      return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
+    }
     setAuthLoginStatus('در حال دریافت اطلاعات شرکت...','loading');
     await finoraTrackLoginRead('TENANT_RECORDS',finoraAbortableRead(pullAll({signal:controller.signal}),controller.signal));
     if(controller.signal.aborted)throw new Error('FINORA_LOGIN_READ_TIMEOUT');
@@ -561,6 +672,14 @@ async function enterApp(authUser,{timeoutMs=25000}={}){
   }catch(err){
     currentUser=null;
     const timedOut=controller.signal.aborted||err?.message==='FINORA_LOGIN_READ_TIMEOUT';
+    // مرحلهٔ شکست از همان نشانگرهای مسیر خواندن استخراج می‌شود تا در گزارش
+    // ورود بماند و «موفق» هرگز برای محیط نیمه‌کاره ثبت نشود.
+    const failedAt=timeoutStageCodes.length?timeoutStageCodes:finoraPendingLoginStages();
+    const failedStage=failedAt.includes('APP_ASSETS')?'APP_ASSETS':(failedAt.includes('TENANT_RECORDS')?'TENANT_RECORDS':'ACCOUNT_CONTEXT');
+    let code='BOOT_ENTER_APP_FAILED';
+    if(timedOut)code='BOOT_'+failedStage+'_TIMEOUT';
+    else if(err?.message==='FINORA_APP_ASSETS_UNAVAILABLE')code='BOOT_APP_ASSETS_FAILED';
+    else {const [accountCode]=finoraAccountReadFailure(err);code=accountCode;}
     if(timedOut){
       console.warn('Finora login read timed out (no identity or private data logged).');
       const stages=timeoutStageCodes.length?timeoutStageCodes:finoraPendingLoginStages();
@@ -574,13 +693,23 @@ async function enterApp(authUser,{timeoutMs=25000}={}){
       console.warn('Finora account hydration failed: '+code);
       setAuthLoginStatus(message+' ('+code+')','error');
     }
-    document.getElementById('auth-screen').style.display='flex';
-    showAuthPanel('main');
-    return;
+    finoraRollbackPartialBoot();
+    if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage(failedStage+'_FAILED');
+    return finoraEnterAppResult(false,{stage:failedStage,code,message:code});
   }finally{
     clearTimeout(timer);
   }
-  if(window.FinoraPasswordRecovery?.active){currentUser=null;return;}
+  if(ownerAttempt&&typeof window.finoraLoginAttempts?.isCurrent==='function'&&!window.finoraLoginAttempts.isCurrent(ownerAttempt)){
+    currentUser=null;finoraRollbackPartialBoot();
+    return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
+  }
+  if(window.FinoraPasswordRecovery?.active){currentUser=null;finoraRollbackPartialBoot();return finoraEnterAppResult(false,{stage:'RECOVERY',code:'RECOVERY_ACTIVE'});}
+  // هویت و شرکت باید واقعاً آماده باشند؛ در غیر این صورت «موفق» دروغ است.
+  if(!currentUser||!currentUser.id){
+    finoraRollbackPartialBoot();
+    setAuthLoginStatus('ورود نیمه‌کاره ماند: هویت حساب تأیید نشد. دوباره تلاش کنید. (BOOT_IDENTITY_MISSING)','error');
+    return finoraEnterAppResult(false,{stage:'ACCOUNT_CONTEXT',code:'BOOT_IDENTITY_MISSING'});
+  }
   // Post-login UI. Every step is null-safe / isolated so that one missing element or one failing
   // render can never abort the rest and leave the app empty (previous bug: #menu-admin-panel).
   const authScreen=document.getElementById('auth-screen');
@@ -596,6 +725,7 @@ async function enterApp(authUser,{timeoutMs=25000}={}){
   if(typeof window.finoraMarkLoginComplete==='function')try{window.finoraMarkLoginComplete();}catch(_){}
   try{maybeMigrateLegacyData();}catch(e){console.error('maybeMigrateLegacyData failed',e);}
   try{maybeShowUserOnboarding(authUser);}catch(e){console.error('user onboarding failed',e);}
+  return finoraEnterAppResult(true,{user:currentUser.id,stage:'SHELL_READY'});
 }
 function maybeShowUserOnboarding(authUser){if(!currentUser||typeof getMySettings!=='function')return;const s=getMySettings(),name=String(s.user_display_name||currentUser.fullName||authUser?.user_metadata?.full_name||authUser?.user_metadata?.name||'').trim();if(name&&s.professional_role){currentUser.fullName=name;currentUser.professionalRole=s.professional_role;return;}const modal=document.getElementById('modal-user-onboarding');if(!modal)return;const n=document.getElementById('onboarding-full-name'),r=document.getElementById('onboarding-professional-role');if(n)n.value=name;if(r&&s.professional_role)r.value=s.professional_role;modal.classList.add('active');}
 function saveUserOnboarding(){if(!currentUser||typeof getMySettings!=='function')return;const name=String(document.getElementById('onboarding-full-name')?.value||'').trim().replace(/\s+/g,' '),role=String(document.getElementById('onboarding-professional-role')?.value||'accountant');if(name.length<2)return alert('نام و نام خانوادگی را وارد کنید.');if(!Object.prototype.hasOwnProperty.call(PROFESSIONAL_ROLE_LABELS,role))return alert('نقش حرفه‌ای معتبر نیست.');const s=getMySettings();s.user_display_name=name;s.professional_role=role;s.onboarding_completed_at=new Date().toISOString();currentUser.fullName=name;currentUser.professionalRole=role;saveDatastore();const label=document.getElementById('logged-user-label');if(label)label.innerText='کاربر: '+name+(currentUser.role==='admin'?' (مدیر سیستم)':'');document.getElementById('modal-user-onboarding')?.classList.remove('active');}

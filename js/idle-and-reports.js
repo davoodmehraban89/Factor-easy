@@ -165,11 +165,12 @@
   // اتصال بدون دست‌زدن به کد اصلی enterApp/handleLogout
   const oldEnterApp=window.enterApp;
   window.enterApp=async function(authUser){
-    await oldEnterApp(authUser);
-    if(typeof currentUser!=='undefined'&&currentUser){
+    const result=await oldEnterApp(authUser);
+    if(result&&result.ok===true&&typeof currentUser!=='undefined'&&currentUser){
       window.startIdleWatcher();
       window.offerInvoiceDraftRestoreIfAny();
     }
+    return result;   // قرارداد نتیجه حفظ می‌شود (موفقیت کاذب ممنوع)
   };
   const oldHandleLogout=window.handleLogout;
   window.handleLogout=async function(){
