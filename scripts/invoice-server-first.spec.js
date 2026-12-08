@@ -37,6 +37,8 @@ async function openApp(page){
       ['accounts','A_AR',{code:'1102',title:'دریافتنی',systemRole:'receivable_control',postingAllowed:true,active:true}],
       ['accounts','A_REV',{code:'4101',title:'درآمد',systemRole:'revenue_default',postingAllowed:true,active:true}],
       ['accounts','A_VAT',{code:'2102',title:'مالیات',systemRole:'vat_payable',postingAllowed:true,active:true}],
+      ['products','QA_PROD_2',{name:'کالای دوم',code:'P-2',unit:'عدد',sale_price:2000}],
+      ['warehouses','WH_QA',{id:'WH_QA',code:'WH1',title:'انبار آزمون',active:true}],
     ];
     const clone=v=>JSON.parse(JSON.stringify(v));
     window.__server=new Map(base.map(([c,id,d])=>[c+'|'+id,{collection:c,id,data:clone(d)}]));
@@ -60,9 +62,33 @@ async function openApp(page){
       }
     };
     window.__atomic.__genuinePost=window.__atomic.post.bind(window.__atomic);
+
+    // قرارداد فروش اتمیک (finora_post_sale): گردش انبار و سند در یک تراکنش.
+    // همین‌جا هم همان قاعده حاکم است: اگر موجودی کافی نباشد هیچ سندی نوشته
+    // نمی‌شود، و اگر پاسخ گم شود سند فقط یک بار ساخته شده است.
+    window.__stock={'P-1':5};
+    window.__sale={count:0,fail:false};
+    window.__sale.post=async payload=>{
+      // پاکت ممکن است از آداپتور (با event) یا مستقیم از فراخوان (بدون event) بیاید.
+      payload=Object.assign({},payload,{event:payload.event||payload});
+      window.__sale.count++;
+      if(window.__sale.fail||window.__atomic.fail)throw new Error('FINORA_ENGINE_UNAVAILABLE: simulated loss');
+      for(const l of (payload.stockLines||[])){
+        const avail=Number(window.__stock[l.itemCode]||0);
+        if(avail<Number(l.qty||0))
+          throw new Error('FINORA_STOCK_INSUFFICIENT: available '+avail+' requested '+l.qty);
+      }
+      const res=await window.__atomic.post(payload.event);
+      for(const l of (payload.stockLines||[]))
+        window.__stock[l.itemCode]=Number(window.__stock[l.itemCode]||0)-Number(l.qty||0);
+      return Object.assign({},res,{movements:(payload.stockLines||[]).map((l,i)=>({
+        itemCode:l.itemCode,movementId:'SM-'+(i+1),duplicate:false}))});
+    };
+
     window.FinoraPostingEngine=Object.assign({},window.FinoraPostingEngine,{
       postSourceEvent:e=>window.__atomic.post(e),
-      postEvent:e=>window.__atomic.post(e)
+      postEvent:e=>window.__atomic.post(e),
+      postSale:p=>window.__sale.post(p)
     });
     sb.rpc=async(name,args)=>{
       window.__calls.push(name);
@@ -72,6 +98,10 @@ async function openApp(page){
         window.__stockMoves=window.__stockMoves||[];
         window.__stockMoves.push(args&&args.p_payload||{});
         return {data:{ok:true,movementId:'SM-'+window.__stockMoves.length,duplicate:false},error:null};
+      }
+      if(name==='finora_post_sale'){
+        try{return {data:await window.__sale.post(args.p_payload),error:null};}
+        catch(err){return {data:null,error:{message:String(err&&err.message||err)}};}
       }
       if(name==='finora_sync_records'){
         for(const row of args.p_upserts||[])window.__server.set(row.collection+'|'+row.id,{collection:row.collection,id:row.id,data:JSON.parse(JSON.stringify(row.data))});
@@ -167,4 +197,82 @@ test('a lost response is never retried into a duplicate voucher',async({page})=>
   },id);
   expect(after.mayEdit).toBe(false);
   expect(await page.evaluate(()=>[...window.__server.values()].filter(v=>v.collection==='journalVouchers').length)).toBe(1);
+});
+
+// ============================================================================
+// معیار پذیرش مالک: فروش دوکالایی که ردیف اول موجودی دارد و ردیف دوم ندارد.
+// پس از خطا هیچ سند قطعی و هیچ گردش نیمه‌کاره‌ای نمی‌ماند؛ پس از تأمین موجودی،
+// همان عملیات دقیقاً یک سند و یک حرکت درست برای هر ردیف می‌سازد.
+// ============================================================================
+async function draftTwoItemInvoice(page,number,warehouseId){
+  await page.evaluate(({warehouseId})=>{
+    // کالای دوم با موجودی صفر روی سرور ساختگی
+    window.__stock['P-2']=0;
+    for(const [id,value] of [['invoice-kind','formal'],['invoice-company-id','QA_CO'],['invoice-contact-id','QA_CONTACT']]){
+      const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    // ردیف پیش‌فرض فرم پاک می‌شود تا دقیقاً دو ردیف داشته باشیم.
+    document.querySelectorAll('#invoice-items-table-body tr').forEach(tr=>tr.remove());
+    addInvoiceItemRow();
+    addInvoiceItemRow();
+    const whSel=document.getElementById('invoice-warehouse-id');
+    if(whSel){whSel.value=warehouseId;whSel.dispatchEvent(new Event('change',{bubbles:true}));}
+  },{warehouseId});
+  await page.locator('#invoice-number').fill(number);
+  await page.locator('#invoice-date-input').fill('۱۴۰۵/۰۷/۱۹');
+  // انتخاب کالا از همان ویجت واقعیِ ردیف (نه مقداردهی خام) تا اعتبارسنجی UI رد نکند.
+  for(const [idx,product,qty] of [[0,'QA_PROD','2'],[1,'QA_PROD_2','4']]){
+    await page.evaluate(({idx,product})=>{
+      const row=document.querySelectorAll('#invoice-items-table-body tr')[idx];
+      const el=row.querySelector('.row-product-select');
+      el.value=product;el.dispatchEvent(new Event('change',{bubbles:true}));
+    },{idx,product});
+    await page.locator('#invoice-items-table-body .row-quantity').nth(idx).fill(qty);
+    await page.locator('#invoice-items-table-body .row-quantity').nth(idx).dispatchEvent('input');
+  }
+  const saved=await page.evaluate(async()=>{
+    try{await commitSaveInvoice();return {ok:true,alerts:window.__alerts.slice(-3)};}
+    catch(e){return {ok:false,msg:String(e&&e.message),alerts:window.__alerts.slice(-3)};}
+  });
+  expect(saved.ok,JSON.stringify(saved)).toBe(true);
+  await page.waitForFunction(()=>!syncRunning&&!syncPending,{timeout:15000});
+}
+
+test('a two-item sale with insufficient stock on the second row leaves no voucher and no half movement',async({page})=>{
+  await openApp(page);
+  const warehouseId=await page.evaluate(()=>{
+    // انبار پیش از ساخت فاکتور باید در دیتاستور باشد تا شناسه‌اش روی فاکتور بنشیند.
+    return 'WH_QA';
+  });
+  await draftTwoItemInvoice(page,'SRV-200',warehouseId);
+  const id=await page.evaluate(()=>getMyInvoices()[0].id);
+
+  const failed=await page.evaluate(async x=>{
+    try{await finalizeInvoiceDocument(x);return {ok:true};}catch(e){return {ok:false,msg:String(e.message)};}
+  },id);
+  expect(failed.ok,JSON.stringify(failed)).toBe(false);
+  // وضعیت سرور پس از شکست: هیچ سند، هیچ حرکت.
+  const afterFail=await page.evaluate(()=>({
+    vouchers:[...window.__server.values()].filter(v=>v.collection==='journalVouchers').length,
+    moves:window.__sale.count,
+    stockA:window.__stock['P-1'],stockB:window.__stock['P-2']
+  }));
+  expect(afterFail.vouchers).toBe(0);
+  expect(afterFail.stockA).toBe(5);
+  expect(afterFail.stockB).toBe(0);
+  expect(await page.evaluate(x=>invoiceDocumentStatus(getMyInvoices().find(i=>i.id===x)),id)).toBe('draft');
+
+  // تأمین موجودی، سپس همان عملیات دوباره.
+  await page.evaluate(()=>{window.__stock['P-2']=10;});
+  const done=await page.evaluate(async x=>{
+    try{const v=await finalizeInvoiceDocument(x);return {ok:true,v};}catch(e){return {ok:false,msg:String(e.message)};}
+  },id);
+  expect(done.ok,JSON.stringify(done)).toBe(true);
+  const afterSuccess=await page.evaluate(()=>({
+    vouchers:[...window.__server.values()].filter(v=>v.collection==='journalVouchers').length,
+    stockA:window.__stock['P-1'],stockB:window.__stock['P-2']
+  }));
+  expect(afterSuccess.vouchers).toBe(1);
+  expect(afterSuccess.stockA).toBe(3);
+  expect(afterSuccess.stockB).toBe(6);
 });

@@ -219,6 +219,45 @@
       throw engineError('FINORA_STOCK_MOVE_FAILED','server did not confirm the stock movement');
     return {...result,engine:ENGINE,atomic:true};
   }
+  // ------------------------------------------------------------------------
+  // فروش اتمیک: گردش انبار هر ردیف و سند حسابداری در یک تراکنش سرور.
+  //
+  // چرا این تابع جدا از postSourceEvent است: در مسیر قدیمی اول سند قطعی می‌شد
+  // و بعد موجودی کم می‌شد؛ اگر ردیف دوم موجودی نداشت، سند قطعی بدون گردش
+  // انبار می‌ماند (شاهد: POST_FAILURE_STATE با vouchers=1 و moves=1).
+  // قرارداد `finora_post_sale` هر دو را در یک تراکنش انجام می‌دهد: خطا ⇒ نه
+  // سند، نه حرکت؛ تکرار با همان کلید ⇒ همان یک سند و همان حرکت‌ها.
+  // ------------------------------------------------------------------------
+  const SALE_FN='finora_post_sale';
+  async function postSale(input,opts){
+    const ev=input||{};
+    const sourceId=String(ev.sourceId||'');
+    if(!sourceId)throw engineError('FINORA_SOURCE_ID_REQUIRED');
+    if(!String(ev.warehouseCode||''))throw engineError('FINORA_WAREHOUSE_UNKNOWN');
+    const event=buildEvent(Object.assign({},ev,{voucherType:ev.voucherType||'sale'}));
+    const stockLines=(Array.isArray(ev.stockLines)?ev.stockLines:[]).map(l=>({
+      itemCode:String(l.itemCode||''),
+      qty:Number(l.qty||0),
+      unitCost:l.unitCost==null?'':String(l.unitCost)
+    }));
+    let result;
+    try{
+      result=await rpc(SALE_FN,{p_payload:{
+        warehouseCode:String(ev.warehouseCode),
+        date:normalizeDigits(ev.date||event.date||''),
+        event:Object.assign({},event,{sourceCollection:String(ev.sourceCollection||'')}),
+        stockLines
+      }},opts&&opts.timeoutMs);
+    }catch(e){
+      const msg=String((e&&e.detail)||(e&&e.message)||'');
+      if(/could not find|does not exist|schema cache|PGRST202/i.test(msg))
+        throw engineError('FINORA_SALE_POSTING_NOT_APPLIED',SALE_FN);
+      throw e;
+    }
+    if(!result||result.ok!==true||!result.voucherId)
+      throw engineError('FINORA_RPC_FAILED','unexpected payload');
+    return {...result,engine:ENGINE,atomic:true};
+  }
   // ویرایش اتمیک منبع متصل: منبع و آرتیکل‌های سند متصل با هم، فقط اگر سند
   // هنوز draft باشد. مجوز این کار سرور است؛ کلاینت بدون تأیید صریح
   // )ok && edited( هرگز وضعیت را تغییر نمی‌دهد.
@@ -234,5 +273,5 @@
       throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
     return {...result,engine:ENGINE,atomic:true};
   }
-  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,updateSourceEvent,stockMove,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,postSale,updateSourceEvent,stockMove,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();
