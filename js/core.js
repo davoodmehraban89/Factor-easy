@@ -435,14 +435,25 @@ async function legacyHandleLogin(){
     alert(authMsg(err));
   }finally{authBusy=false;}
 }
+// هر تلاش ورود (رمز، Google، OTP) باید پایان مشخص داشته باشد؛ وگرنه یک پاسخ
+// معلق، دکمه‌ها را تا reload مرده نگه می‌دارد. این پوشش هم سقف زمانی دارد و هم
+// authBusy را در همهٔ مسیرها آزاد می‌کند.
+function finoraBoundedAuthCall(promise,ms,label){
+  let timer=null;
+  const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{const e=new Error('AUTH_CALL_TIMEOUT '+label);e.code='AUTH_CALL_TIMEOUT';e.stage=label;reject(e);},ms);});
+  return Promise.race([promise,timeout]).finally(()=>{if(timer)clearTimeout(timer);});
+}
+const AUTH_CALL_DEADLINE=20000;
+function finoraAuthCallDeadline(){const v=Number(window.__FINORA_AUTH_CALL_DEADLINE);return Number.isFinite(v)&&v>0?v:AUTH_CALL_DEADLINE;}
 async function signInWithGoogle(){
   if(window.FinoraPasswordRecovery?.active)return;
   if(authBusy)return;
-  authBusy=true;
+  authBusy=true;window.authBusy=true;
   try{
-    const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin+window.location.pathname,queryParams:{prompt:'select_account'}}});
+    const {error}=await finoraBoundedAuthCall(sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin+window.location.pathname,queryParams:{prompt:'select_account'}}}),finoraAuthCallDeadline(),'GOOGLE_OAUTH');
     if(error)throw error;
-  }catch(err){authBusy=false;alert(authMsg(err));}
+  }catch(err){alert(authMsg(err));}
+  finally{authBusy=false;window.authBusy=false;}
 }
 async function startEmailOtp(isResend,createUser){
   if(window.FinoraPasswordRecovery?.active)return;
@@ -451,25 +462,25 @@ async function startEmailOtp(isResend,createUser){
   if(!EMAIL_RE.test(email)){alert('آدرس ایمیل معتبر وارد کنید.');return;}
   if(Date.now()<otpCooldownUntil){alert('لطفاً حدود یک دقیقه بین درخواست‌ها صبر کنید.');return;}
   const allowCreate=isResend===true?otpCreateUser:createUser===true;
-  authBusy=true;
+  authBusy=true;window.authBusy=true;
   try{
-    const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:allowCreate}});
+    const {error}=await finoraBoundedAuthCall(sb.auth.signInWithOtp({email,options:{shouldCreateUser:allowCreate}}),finoraAuthCallDeadline(),'EMAIL_OTP');
     if(error)throw error;
     otpEmail=email;otpCreateUser=allowCreate;otpCooldownUntil=Date.now()+60000;
     document.getElementById('auth-otp-email-label').innerText=email;
     document.getElementById('auth-otp').value='';
     showAuthPanel('otp');
   }catch(err){alert(authMsg(err));}
-  finally{authBusy=false;}
+  finally{authBusy=false;window.authBusy=false;}
 }
 async function verifyEmailOtp(){
   if(window.FinoraPasswordRecovery?.active)return;
   if(authBusy)return;
   const token=toEnDigits(document.getElementById('auth-otp').value).replace(/\s/g,'');
   if(!OTP_RE.test(token)){alert('کد را فقط با عدد و کامل وارد کنید.');return;}
-  authBusy=true;
+  authBusy=true;window.authBusy=true;
   try{
-    const {data,error}=await sb.auth.verifyOtp({email:otpEmail,token,type:'email'});
+    const {data,error}=await finoraBoundedAuthCall(sb.auth.verifyOtp({email:otpEmail,token,type:'email'}),finoraAuthCallDeadline(),'VERIFY_OTP');
     if(error)throw error;
     const u=data.user;
     const hasPassword=!!(u&&u.user_metadata&&u.user_metadata.has_password===true);
@@ -482,7 +493,7 @@ async function verifyEmailOtp(){
     }
     await enterApp(u);
   }catch(err){alert(authMsg(err));}
-  finally{authBusy=false;}
+  finally{authBusy=false;window.authBusy=false;}
 }
 async function saveNewPassword(){
   if(window.FinoraPasswordRecovery?.active)return;
