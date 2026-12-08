@@ -428,3 +428,15 @@ job تازهٔ `sale-ledger-stock-integrity` روی `postgres:17-alpine` در `q
 **آنچه هنوز باز است:** حساب آزمایشی برای اثبات رسیدن ورود معتبر تا محیط شرکت در اختیار این نشست
 نیست؛ آن قلم باید با حساب آزمایشی مالک یا دستگاه مالک انجام شود. شاهدهای بالا با ایمیل ساختگی و
 بدون رمز واقعی گرفته شده‌اند.
+
+#### 2026-12-06 — انتشار دوم و یک شکست زیرساختی
+
+`main`=`c5cc91c` (PR #312، Google/OTP). Release gate و همهٔ checks روی همین SHA سبز شدند،
+اما job «Deploy to GitHub Pages» با خطای **زیرساخت Actions** شکست خورد، نه با خطای کد:
+
+`Fetching artifact metadata failed. … Error: No artifacts named "github-pages" were found`
+(مرحلهٔ Upload artifact خودش success بود.)
+
+`POST /rerun-failed-jobs` با توکن موجود ۴۰۳ داد؛ بنابراین انتشار با یک commit مستندسازی
+دوباره راه می‌افتد. **تا آن لحظه نسخهٔ سروشده روی `factoreasy.ir` همان build `70837bf` است** و
+اصلاح Google/OTP روی سایت زنده نیست.
