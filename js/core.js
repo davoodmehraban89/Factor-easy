@@ -107,11 +107,15 @@ function finoraPendingLoginStages(){
 function finoraTrackLoginRead(stage,promise){
   if(!Object.prototype.hasOwnProperty.call(FINORA_LOGIN_STEP_LABELS,stage))
     return Promise.resolve(promise);
+  const started=Date.now();
   finoraPendingLoginReads.set(stage,(finoraPendingLoginReads.get(stage)||0)+1);
   return Promise.resolve(promise).finally(()=>{
     const count=finoraPendingLoginReads.get(stage)||0;
     if(count<=1)finoraPendingLoginReads.delete(stage);
     else finoraPendingLoginReads.set(stage,count-1);
+    // سنجش تفکیکی مسیر ورود: هر مرحله جدا اندازه‌گیری می‌شود تا «کندی ورود»
+    // به یک عدد کلی تبدیل نشود که نتوان از آن تصمیم گرفت.
+    if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage(stage,Date.now()-started);
   });
 }
 function finoraLoginStageDescription(codes){
@@ -423,7 +427,11 @@ async function enterApp(authUser,{timeoutMs=25000}={}){
   if(userLabel)userLabel.innerText='کاربر: '+(currentUser.fullName||currentUser.email||currentUser.username)+(currentUser.role==='admin'?' (مدیر سیستم)':'');
   // Admin visibility is derived from the verified role (see canShowShellCommand in ui.js), not from a DOM element.
   document.body.classList.toggle('is-admin',currentUser.role==='admin');
+  const shellStarted=Date.now();
   try{refreshAllSurfaces();}catch(e){console.error('refreshAllSurfaces failed',e);}
+  // پایان مسیر ورود: پوسته ساخته شد و کاربر می‌تواند کار کند.
+  if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage('SHELL_READY',Date.now()-shellStarted);
+  if(typeof window.finoraMarkLoginComplete==='function')try{window.finoraMarkLoginComplete();}catch(_){}
   try{maybeMigrateLegacyData();}catch(e){console.error('maybeMigrateLegacyData failed',e);}
   try{maybeShowUserOnboarding(authUser);}catch(e){console.error('user onboarding failed',e);}
 }
