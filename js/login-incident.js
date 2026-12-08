@@ -1,0 +1,286 @@
+/* Finora — مهار حادثهٔ ورود.
+   ------------------------------------------------------------------------
+   نقصی که این فایل می‌بندد: handleLogin پیش از ارسال رمز منتظر
+   finoraInitialSessionCheck می‌ماند. اگر آن وعده هرگز حل نشود (قفل نشست
+   Supabase، پاسخ ناقص، تب دیگر، شبکهٔ کند)، کاربر تا ابد در «در حال بررسی
+   نشست قبلی...» می‌ماند: نشانهٔ busy تا پایان بازدید می‌ماند، دکمه پیام انتظار
+   می‌دهد و بارگذاری مجدد هم همان وضعیت را تکرار می‌کند.
+
+   قواعد این لایه:
+   * هر تلاش ورود یک «ابزار تلاش» دارد: شناسهٔ یکتا، مهلت مرحله‌ای، و
+     همیشه یک پایان (موفق/ناموفق/لغو‌شده).
+   * پاسخ دیررس تلاش قبلی هیچ اثری ندارد: نه هویت، نه شرکت، نه پیام خطا،
+     نه وضعیت دکمه.
+   * authBusy فقط با پایان همان تلاش آزاد می‌شود؛ نه با تایمر مستقل.
+   * وضعیت روی خود صفحه ورود دیده می‌شود؛ با دکمهٔ تلاش دوباره و گزارش
+     تشخیصی قابل کپی، بی‌نیاز از کنسول.
+   هیچ رمز، ایمیل، توکن، کوکی یا داده مالی در تشخیص ثبت نمی‌شود. */
+(function(){
+  'use strict';
+  const DEADLINES = Object.freeze({
+    formReady: 10000,        // حداکثر انتظار برای آماده‌شدن فرم
+    previousSession: 4000,   // انتظار برای نشست قبلی (فقط برای نظم SDK، نه شرط ورود)
+    authRequest: 20000,      // درخواست رمز به سرور
+    enterApp: 45000,         // اجزا + مشخصات + داده شرکت
+  });
+  const STAGE_LABEL = Object.freeze({
+    FORM_READY: 'آماده‌شدن فرم ورود',
+    PREVIOUS_SESSION: 'بررسی نشست قبلی',
+    AUTH_REQUEST: 'درخواست ورود به سرور',
+    AUTH_RESPONSE: 'دریافت پاسخ سرور',
+    ENTER_APP: 'آماده‌سازی محیط شرکت',
+    DONE: 'پایان',
+  });
+
+  let attemptSeq = 0;
+  let current = null;
+  try { window.authBusy = false; } catch (_) {}                 // تلاش جاری
+  const trail = [];                   // حداکثر ۴۰ رخداد آخر
+  const HISTORY = 30;                 // تاریخچهٔ تلاش‌ها برای گزارش p95
+  const history = [];
+
+  // مهلت‌ها: ثابت‌های بالا، با امکان بازنویسی صریح برای آزمون (پنجرهٔ
+  // __FINORA_LOGIN_DEADLINES فقط در آزمون تنظیم می‌شود).
+  function deadline(key){
+    const override = window.__FINORA_LOGIN_DEADLINES;
+    const v = override && Number(override[key]);
+    return v && v > 0 ? v : DEADLINES[key];
+  }
+  const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+
+  function push(stage, detail){
+    const ev = {at: new Date().toISOString(), stage, ms: current ? Math.round(now() - current.t0) : null,
+      detail: detail ? String(detail).slice(0, 160) : ''};
+    trail.push(ev);
+    while (trail.length > 40) trail.shift();
+    return ev;
+  }
+
+  // مسیر تشخیص روی صفحه — مستقل از کنسول.
+  function panel(){
+    return document.getElementById('auth-diagnostic');
+  }
+  function setPanel(open, text){
+    const el = panel();
+    if (!el) return;
+    if (typeof text === 'string') el.textContent = text;
+    if (open === true) el.hidden = false;
+    if (open === false) el.hidden = true;
+  }
+  function report(){
+    const lines = ['گزارش ورود فینورا', 'نسخهٔ صفحه: ' + (window.FinoraBuildStamp || 'نامشخص')];
+    if (history.length) {
+      const last = history[history.length - 1];
+      lines.push('آخرین تلاش: ' + last.outcome + (last.code ? ' · ' + last.code : '') + ' · ' + last.totalMs + 'ms');
+      const per = {};
+      history.forEach(h => { if (h.stageTimings) Object.keys(h.stageTimings).forEach(k => {
+        (per[k] = per[k] || []).push(h.stageTimings[k]); }); });
+      Object.keys(per).forEach(k => {
+        const xs = per[k].slice().sort((a, b) => a - b);
+        const p95 = xs[Math.min(xs.length - 1, Math.ceil(xs.length * 0.95) - 1)];
+        lines.push(STAGE_LABEL[k] || k + ': ' + p95 + 'ms (p95، ' + xs.length + ' نمونه)');
+      });
+    }
+    lines.push('', 'رخدادها:');
+    trail.slice(-12).forEach(e => {
+      lines.push((e.ms == null ? '—' : e.ms + 'ms') + ' · ' + (STAGE_LABEL[e.stage] || e.stage) + (e.detail ? ' · ' + e.detail : ''));
+    });
+    return lines.join('\n');
+  }
+  function showReport(){
+    setPanel(true, report());
+    const el = panel();
+    if (el) { el.hidden = false; try { el.focus(); } catch (_) {} }
+  }
+
+  // ------------------------------------------------------------------
+  // ابزار تلاش: هر ورود یک شناسهٔ یکتا و یک پایان تضمین‌شده.
+  // ------------------------------------------------------------------
+  function begin(kind){
+    const tool = {
+      id: ++attemptSeq,
+      kind: kind || 'password',
+      t0: now(),
+      stage: 'FORM_READY',
+      stageTimings: {},
+      stageStartedAt: now(),
+      finished: false,
+      cancelled: false,
+      code: '',
+    };
+    current = tool;
+    push('FORM_READY', 'تلاش #' + tool.id + ' (' + tool.kind + ')');
+    arm(tool, 'formReady');
+    refreshButtons();
+    return tool;
+  }
+  function enterStage(tool, stage, ms){
+    if (!tool || tool.finished || tool === null) return;
+    const spent = now() - tool.stageStartedAt;
+    if (tool.stage) tool.stageTimings[tool.stage] = Math.round(spent);
+    tool.stage = stage;
+    tool.stageStartedAt = now();
+    // مهلت مرحلهٔ قبلی باید پاک شود؛ وگرنه تلاشِ در حال پیشرفت با تایمر مرحلهٔ
+    // اول (۱۰s) کشته می‌شود — همان باگی که یک ورود سالم را «ناموفق» می‌کرد.
+    if (tool.timer) { clearTimeout(tool.timer); tool.timer = null; }
+    if (ms) arm(tool, ms);
+    push(stage);
+  }
+  function arm(tool, key){
+    if (!tool) return;
+    if (tool.timer) clearTimeout(tool.timer);
+    tool.timer = setTimeout(() => {
+      if (tool.finished) return;
+      fail(tool, 'TIMEOUT_' + String(key).toUpperCase(), 'مهلت ' + (deadline(key) || 0) + 'ms گذشت');
+    }, deadline(key) || 15000);
+  }
+  function finish(tool, outcome, code, stageDetail){
+    if (!tool || tool === null) return;
+    if (tool.finished) return;
+    tool.finished = true;
+    if (tool.timer) { clearTimeout(tool.timer); tool.timer = null; }
+    if (tool.stage) tool.stageTimings[tool.stage] = Math.round(now() - tool.stageStartedAt);
+    const totalMs = Math.round(now() - tool.t0);
+    history.push({at: new Date().toISOString(), id: tool.id, kind: tool.kind, outcome, code: code || '',
+      totalMs, stageTimings: tool.stageTimings});
+    while (history.length > HISTORY) history.shift();
+    push(outcome === 'success' ? 'DONE' : tool.stage, outcome + (code ? ' · ' + code : '') +
+      (stageDetail ? ' · ' + stageDetail : ''));
+    if (tool === current) {
+      current = null;
+      // authBusy فقط با پایان همین تلاش آزاد می‌شود.
+      if (typeof window.authBusy !== 'undefined') window.authBusy = false;
+      refreshButtons();
+    }
+  }
+  function fail(tool, code, detail){
+    if (!tool || tool.finished) return;
+    const stageName = tool.stage;
+    finish(tool, 'failed', code, stageName + (detail ? ' · ' + detail : ''));
+    if (typeof window.finoraLoginFailure === 'function') window.finoraLoginFailure(code, stageName, tool.id);
+  }
+  function cancel(tool, reason){
+    if (!tool || tool.finished) return;
+    finish(tool, 'cancelled', 'CANCELLED', reason || '');
+  }
+
+  // آیا پاسخ مربوط به همین تلاش است؟ (پاسخ دیررس = نادیده)
+  function isCurrent(tool){
+    return !!tool && !tool.finished && tool === current;
+  }
+
+  // ------------------------------------------------------------------
+  // وضعیت دکمه‌ها: فقط یک دکمهٔ ورود نمایان/فعال؛ و دکمهٔ تلاش دوباره همیشه
+  // پس از خطا در دسترس است (تلاش دوم بدون reload).
+  // ------------------------------------------------------------------
+  function refreshButtons(){
+    const login = document.getElementById('auth-login-button');
+    const retry = document.getElementById('auth-retry-login');
+    if (login) {
+      // دکمه هرگز «مرده» نمی‌شود: کلیک دوم پیام صادق می‌گیرد و درخواست دوم
+      // ارسال نمی‌شود. غیرفعال‌کردن دکمه هم بازخورد را حذف می‌کرد و هم کاربر را
+      // بی‌دلیل منتظر می‌گذاشت.
+      login.disabled = false;
+      login.textContent = current ? 'در حال ورود…' : 'ورود با رمز';
+      login.dataset.busy = current ? '1' : '0';
+    }
+    // دکمهٔ «تلاش دوباره» فقط پس از یک خطا (در markFailed) نمایان می‌شود.
+  }
+  function markFailed(){
+    const retry = document.getElementById('auth-retry-login');
+    if (retry) retry.hidden = false;
+  }
+
+  // ------------------------------------------------------------------
+  // انتظار محدود برای یک وعده: هرگز بی‌پایان.
+  // ------------------------------------------------------------------
+  function bounded(promise, ms, label){
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const e = new Error('FINORA_LOGIN_STAGE_TIMEOUT');
+        e.finoraStageTimeout = label || 'STAGE';
+        reject(e);
+      }, ms);
+    });
+    return Promise.race([Promise.resolve(promise).catch(e => { throw e; }), timeout])
+      .finally(() => clearTimeout(timer));
+  }
+
+  // ------------------------------------------------------------------
+  // سیم‌کشی به خود صفحه: تلاش دوباره و گزارش، بدون کنسول.
+  // ------------------------------------------------------------------
+  function wire(){
+    const retry = document.getElementById('auth-retry-login');
+    if (retry && !retry.dataset.wired) {
+      retry.dataset.wired = '1';
+      retry.addEventListener('click', () => {
+        if (typeof window.authBusy !== 'undefined' && window.authBusy) return;
+        retry.hidden = true;
+        if (typeof window.handleLogin === 'function') window.handleLogin();
+      });
+    }
+    const toggle = document.getElementById('auth-diagnostic-toggle');
+    if (toggle && !toggle.dataset.wired) {
+      toggle.dataset.wired = '1';
+      toggle.addEventListener('click', () => {
+        const el = panel();
+        if (!el) return;
+        if (el.hidden) { showReport(); toggle.textContent = 'بستن گزارش'; }
+        else { el.hidden = true; toggle.textContent = 'گزارش ورود'; }
+      });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+  setInterval(wire, 1500);
+
+  // ------------------------------------------------------------------
+  // نگهبان همگام: اگر خروجی handleLogin اصلاً شروع نشود (مثلاً نسخهٔ قدیمی یا
+  // خطای همگام پیش از begin)، دکمه نباید قفل بماند.
+  // ------------------------------------------------------------------
+  let guardTimer = null;
+  function guard(){
+    if (guardTimer) return;
+    const tool = current;
+    if (!tool) return;
+    guardTimer = setTimeout(() => {
+      guardTimer = null;
+      if (current && !current.finished && current.stage === 'FORM_READY') {
+        fail(current, 'LOGIN_DID_NOT_START', 'مسیر ورود پیش از ارسال درخواست متوقف شد');
+        try { setAuthLoginStatus('ورود آغاز نشد؛ می‌توانید دوباره تلاش کنید. جزئیات در «گزارش ورود».', 'error'); } catch (_) {}
+        markFailed();
+        refreshButtons();
+      }
+    }, 1200);
+  }
+  // handleLogin نمایشی: پس از پایان نسخهٔ اصلی، نگهبان را مسلح می‌کند تا اگر
+  // هیچ مرحله‌ای پیش نرفت، دکمه آزاد شود.
+  function wrapHandleLogin(){
+    const original = window.handleLogin;
+    if (typeof original !== 'function' || original.__finoraWrapped) return;
+    const wrapped = function(){
+      const out = original.apply(this, arguments);
+      guard();
+      return out;
+    };
+    wrapped.__finoraWrapped = true;
+    window.handleLogin = wrapped;
+  }
+  wrapHandleLogin();
+  const wrapPoll = setInterval(() => { if (typeof window.handleLogin === 'function') { wrapHandleLogin(); } }, 400);
+  setTimeout(() => clearInterval(wrapPoll), 20000);
+
+  window.FinoraLoginIncident = {
+    DEADLINES, STAGE_LABEL, deadline,
+    begin, enterStage, arm, finish, fail, cancel, isCurrent, bounded,
+    refreshButtons, markFailed, report, showReport,
+    current: () => current,
+    history: () => history.slice(),
+    trail: () => trail.slice(),
+    panel,
+  };
+  // نام‌های کوتاه برای استفاده در core.js
+  window.finoraLoginAttempts = { begin, enterStage, arm, finish, fail, cancel, isCurrent, bounded, refreshButtons, markFailed, deadline,
+    current: () => current, history: () => history.slice(), report, showReport };
+})();

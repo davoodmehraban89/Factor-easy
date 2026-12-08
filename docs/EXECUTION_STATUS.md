@@ -376,3 +376,27 @@ job تازهٔ `sale-ledger-stock-integrity` روی `postgres:17-alpine` در `q
 3. **حذف اسناد مالی** از قبل با `jeGuardSourceMutation` محافظت می‌شود ولی حسابرسی آن
    مسیرها کار بعدی است.
 4. **تعمیم گارد F03 به `finora_post_event`** — مسیر فروش بسته شد؛ بقیهٔ رخدادها کار بعدی.
+
+### 2026-12-06 — حادثهٔ ورود (اولویت صفر): فرم قفل‌شده، رفع شد
+
+**شاهد مشکل (پیش از اصلاح، بازتولید خودکار):** پس از ۱۲٫۵ ثانیه بدون هیچ تماس رمز:
+`{"signInCalls":0,"busy":true,"buttonDisabled":false,"status":"درخواست ورود قبلی هنوز در حال انجام است…"}`
+یعنی فرم ظاهر می‌شد، `handleLogin` در انتظار بررسی نشست قبلی می‌ماند و هیچ تلاشی به شبکه نمی‌رسید؛ reload همان را تکرار می‌کرد.
+
+**علت ریشه:** `handleLogin` روی `await finoraInitialSessionCheck` بدون مهلت می‌ایستاد؛ SDK همان Promise را زیر `navigator.locks.request` نگه می‌داشت و تایم‌اوت خود SDK **پس از** گرفتن قفل بود، در حالی که `finoraBoundedAuthFetch` فقط `fetch` را قطع می‌کرد. نتیجه: قفل معلق = قفل دائمی فرم.
+
+**اصلاح:**
+
+| فایل | تغییر |
+| --- | --- |
+| `js/login-incident.js` (جدید) | مهلت مرحله‌ای `formReady 10s` / `previousSession 4s` / `authRequest 20s` / `enterApp 45s`؛ هر تلاش با شناسهٔ یکتا؛ `finish/fail` همیشه `authBusy` را آزاد می‌کند؛ گزارش فارسی قابل‌کپی روی خود صفحهٔ ورود (بدون رمز/ایمیل/توکن/کوکی)؛ نگهبان «ورود شروع نشد» ۱٫۲ ثانیه‌ای |
+| `js/core.js` | پنجرهٔ مالکیت restore با سقف زمانی؛ تلاش کاربر در پنجره **صف** می‌شود و بعد از تسویه **مقدم** بر استقرار خودکار است؛ کلیک دوم با `authBusy` پاسخ صادق می‌گیرد؛ پاسخ دیررس هویت/شرکت را عوض نمی‌کند |
+| `index.html` | ردیف «تلاش مجدد» + «گزارش ورود» و `<pre id="auth-diagnostic">` در پایین فرم (بدون رگرسیون ارتفاع ۶۰۰px) |
+
+سه باگ واقعی که در جریان دیباگ پیدا و رفع شد: (۱) مهلت مرحلهٔ قبلی در `enterStage()` پاک نمی‌شد و تلاش سالم را در ۱۰s می‌کشت؛ (۲) نشانهٔ کهنهٔ `__finoraQueuedLogin` باعث ارسال دوبارهٔ رمز می‌شد؛ (۳) `login.disabled=!!current` دکمهٔ دوم را مرده می‌کرد.
+
+**شاهد پس از اصلاح:** درخواست رمز در ~۸۰۰ms ارسال می‌شود؛ در حالت timeout: `totalMs 2503`, `{FORM_READY:0, PREVIOUS_SESSION:0, AUTH_REQUEST:2502}`, `busy:false`, `retryHidden:false`. مسابقهٔ restore: `{"user":"fixture-password","pw":1,"profiles":1}` ⇒ کلیک کاربر قفل نشد و فقط یک هویت استقرار یافت.
+
+**آزمون‌ها:** `scripts/login-incident.spec.js` (۵) + `login-startup-readiness` (۱۹) + `phase0-startup-performance` + `login-core-load-retry` (۴) + `password-recovery` (۲۰) — و کل مجموعهٔ Playwright **۲۸۵/۲۸۵** روی خروجی ساخته‌شده. گیت‌های syntax/quality/duplicate/load-order/workflow: PASS.
+
+**اولین کار باز:** CI همین SHA، انتشار Pages و بازخوانی SHA و فایل‌های واقعاً سروشده روی `factoreasy.ir`؛ سپس ورود آزمایشی / بازدید عمومی / دستگاه مالک **جدا** گزارش شود. سبز بودن CI به‌تنهایی حادثه را نمی‌بندد.

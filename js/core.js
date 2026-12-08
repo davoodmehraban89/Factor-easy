@@ -206,6 +206,34 @@ function reportOAuthReturnError(){
 }
 let finoraAuthInitStarted=false;
 let finoraInitialSessionCheck=Promise.resolve();
+// مهلت‌های مسیر ورود — جدا از مهلت تلاش‌های کاربر.
+const LOGIN_STAGE_DEADLINES=Object.freeze({restore:8000,recoveryModule:8000});
+// هر انتظار در مسیر ورود باید پایان داشته باشد؛ این تابع همان تضمین است.
+// آیا این بازدید، بازگشت از پیوند بازیابی رمز است؟
+function finoraRecoveryRequested(){
+  try{
+    const u=new URL(window.location.href);
+    return u.searchParams.get('finora_recovery')==='1'||/(^|&)type=recovery(&|$)/.test(u.hash.replace(/^#/,''));
+  }catch(_){return false;}
+}
+// انتظار محدود برای ماژول بازیابی (حداکثر تا مهلت، هرگز بی‌پایان).
+function finoraWaitForRecovery(ms){
+  return new Promise(resolve=>{
+    const started=Date.now();
+    const budget=ms||8000;
+    const tick=()=>{
+      if(window.FinoraPasswordRecovery)return resolve(true);
+      if(Date.now()-started>budget)return resolve(false);
+      setTimeout(tick,50);
+    };
+    tick();
+  });
+}
+function boundedLoginStage(promise,ms,label){
+  let timer=null;
+  const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{const e=new Error('FINORA_LOGIN_STAGE_TIMEOUT');e.finoraStageTimeout=label||'STAGE';reject(e);},ms);});
+  return Promise.race([Promise.resolve(promise),timeout]).finally(()=>clearTimeout(timer));
+}
 async function initAuthSystem(){
   if(finoraAuthInitStarted)return;
   finoraAuthInitStarted=true;
@@ -220,6 +248,10 @@ async function initAuthSystem(){
   window.FinoraPasswordRecovery?.render();
   window.FinoraStartupStatus.authFormReady=canUseActions;
   if(canUseActions)window.finoraMarkLoginBootstrapReady?.();
+  // وضعیت «در حال انجام» باید از لحظهٔ بارگذاری دیده شود، نه فقط پس از کلیک؛
+  // وگرنه کاربر فکر می‌کند فرم آماده است و منتظر نمی‌ماند.
+  if(window.__finoraRestorePending&&!window.finoraLoginAttempts?.current())
+    setAuthLoginStatus('در حال بررسی نشست قبلی...','loading');
   const reload=document.getElementById('auth-reload-page');
   if(reload){
     reload.hidden=canUseActions;
@@ -228,7 +260,9 @@ async function initAuthSystem(){
       reload.dataset.finoraReloadBound='true';
     }
   }
-  setAuthLoginStatus(canUseActions?'فرم ورود و دکمه‌ها آماده هستند.':'عملکرد دکمه‌های ورود بارگذاری نشده است؛ صفحه را دوباره بارگذاری کنید.',canUseActions?'ready':'error');
+  // پیام «آماده است» نباید وضعیت یک ورودِ در جریان را پاک کند.
+  const busyNow=!!window.finoraLoginAttempts?.current()||window.__finoraRestorePending===true;
+  if(!busyNow)setAuthLoginStatus(canUseActions?'فرم ورود و دکمه‌ها آماده هستند.':'عملکرد دکمه‌های ورود بارگذاری نشده است؛ صفحه را دوباره بارگذاری کنید.',canUseActions?'ready':'error');
   if(!canUseActions)window.finoraReportLoginBootstrapFailure?.();
   // Remove the legacy plaintext user database that older versions kept in this browser.
   try{localStorage.removeItem(AUTH_KEY);}catch(e){}
@@ -236,12 +270,57 @@ async function initAuthSystem(){
   reportOAuthReturnError();
   sb.auth.onAuthStateChange((ev,session)=>{window.FinoraPasswordRecovery?.handleEvent(ev,session);if(ev==='SIGNED_OUT'&&currentUser){window.location.reload();}});
   try{
+    // بازگشت از پیوند بازیابی رمز: خواندن نشستِ عمومی با مسیر بازیابی بر سر قفل
+    // SDK رقابت می‌کند و پیوند سالم را «منقضی» نشان می‌داد. در این حالت خواندن
+    // عمومی انجام نمی‌شود و مسیر بازیابی خودش نشست را می‌سازد.
+    if(finoraRecoveryRequested()){
+      // ترتیب مهم است: اول ماژول بازیابی، بعد خواندن نشست، بعد واگذاری به آن.
+      // خواندنِ نشست پیش از آماده‌شدن ماژول، با مسیر بازیابی بر سر قفل SDK
+      // رقابت می‌کرد و پیوند سالم را «منقضی» نشان می‌داد.
+      await boundedLoginStage(finoraWaitForRecovery(),LOGIN_STAGE_DEADLINES.recoveryModule,'RECOVERY_MODULE').catch(()=>{});
+      const restored=await boundedLoginStage(sb.auth.getSession(),LOGIN_STAGE_DEADLINES.restore,'RESTORE_SESSION').catch(()=>null);
+      finoraInitialSessionCheck=Promise.resolve(restored);
+      window.FinoraStartupStatus.recoveryOrderedSessionRead=true;
+      if(window.FinoraPasswordRecovery?.active){await window.FinoraPasswordRecovery.resume(sb,restored?.data?.session);}
+      return;
+    }
     finoraInitialSessionCheck=sb.auth.getSession();
-    const {data}=await finoraInitialSessionCheck;
+    // پنجرهٔ «نشست قبلی مالک ورود است»: کوتاه و محدود به همان مهلت. پس از آن،
+    // کلیک کاربر به تلاش واقعی تبدیل می‌شود (نقص حادثه: این پنجره بی‌پایان بود).
+    window.__finoraRestorePending=true;window.__finoraRestoreStartedAt=Date.now();
+    const finishRestore=()=>{window.__finoraRestorePending=false;};
+    // پنجره تا پایان استقرار خودکار باز می‌ماند (نه فقط تا حل‌شدن وعده)؛ و در
+    // هر حالت با مهلت بسته می‌شود.
+    window.__finoraFinishRestoreWindow=finishRestore;
+    // اگر استقرار خودکار شروع شود، پنجره بسته می‌شود (چون authBusy مالک می‌شود).
+    window.__finoraRestoreOwned=()=>{window.__finoraRestorePending=false;};
+    // پنجره فقط تا مهلت معتبر است؛ حتی اگر هرگز تسویه نشود، دست‌کم کران‌دار است.
+    setTimeout(()=>{window.__finoraRestorePending=false;
+      },
+      LOGIN_STAGE_DEADLINES.restore);
+    // نشست قبلی با مهلت: اگر SDK پاسخ ندهد، فرم ورود قفل نمی‌شود و کاربر
+    // می‌تواند با رمز وارد شود (نقص حادثه: انتظار بی‌پایان همین‌جا).
+    // مقدار حل‌شده همان {data,error} خودِ SDK است؛ بازبسته‌بندی نمی‌شود.
+    const restore=await boundedLoginStage(finoraInitialSessionCheck,LOGIN_STAGE_DEADLINES.restore,'RESTORE_SESSION')
+      .then(value=>({value})).catch(()=>({timeout:true}));
+    if(restore.timeout){
+      console.warn('Finora session restore did not settle in time; the login form stays usable.');
+      window.FinoraStartupStatus.sessionRestoreTimedOut=true;
+    }
+    const data=restore.value;
+    if(!(data&&data.session)){window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();}
     if(window.FinoraPasswordRecovery?.active){await window.FinoraPasswordRecovery.resume(sb,data?.session);return;}
-    if(data&&data.session&&!authBusy){
+    // تلاش صف‌شدهٔ کاربر بر استقرار خودکار مقدم است: کاربر خواسته با رمز وارد شود.
+    if(window.__finoraQueuedLogin&&!authBusy){
+      window.__finoraQueuedLogin=false;
+      await window.handleLogin();
+      return;
+    }
+    if(data&&data.session&&!authBusy&&!window.finoraLoginAttempts?.current()){
+      window.__finoraRestoreOwned&&window.__finoraRestoreOwned();
+      setAuthLoginStatus('نشست قبلی تأیید شد؛ در حال آماده‌سازی محیط...','loading');
       authBusy=true;
-      try{await enterApp(data.session.user);}finally{authBusy=false;}
+      try{await enterApp(data.session.user);}finally{authBusy=false;window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();}
       return;
     }
   }catch(e){console.error(e);}
@@ -250,8 +329,92 @@ async function initAuthSystem(){
     if(window.FinoraStartupStatus.extensionsReady)window.FinoraStartupStatus.authChecked=true;
   }
 }
-async function handleLogin(){
+window.handleLogin=async function handleLogin(){
   if(window.FinoraPasswordRecovery?.active)return;
+  const L=window.finoraLoginAttempts;
+  if(!L){ // اگر لایهٔ مهار بارگذاری نشده باشد، همان مسیر ساده و کوتاه اجرا می‌شود.
+    return legacyHandleLogin();
+  }
+  // کلیک کاربر در پنجرهٔ بازیابی نشست: «صف» می‌شود، نه نادیده. اگر نشست قبلی
+  // تا مهلت پاسخ نداد، همین تلاش صف‌شده با رمز ادامه می‌یابد (نقص حادثه: این
+  // انتظار بی‌پایان بود).
+  if(!window.__finoraRestorePending)window.__finoraQueuedLogin=false;   // نشانهٔ کهنه پاک شود
+  if(window.__finoraRestorePending&&(Date.now()-(window.__finoraRestoreStartedAt||0))<LOGIN_STAGE_DEADLINES.restore){
+    if(window.__finoraQueuedLogin){
+      // کلیک دوم در همان بازه: تکرار درخواست ممنوع، ولی وضعیت صادق است.
+      setAuthLoginStatus('درخواست ورود قبلی هنوز در حال انجام است؛ نتیجه تا چند لحظه اعلام می‌شود.','busy');
+      return;
+    }
+    window.__finoraQueuedLogin=true;
+    setAuthLoginStatus('در حال بررسی نشست قبلی و اطلاعات ورود...','loading');
+    return;
+  }
+  // تلاش در جریان: پیام انتظار، ولی هرگز تا ابد. تلاش قبلی مهلت خودش را دارد
+  // و با پایان آن، دکمه آزاد می‌شود.
+  // دوبار کلیک: درخواست دوم هرگز ارسال نمی‌شود؛ همان یک درخواست ادامه می‌یابد
+  // و وضعیت کاربر صادقانه «در حال انجام» می‌ماند.
+  if(L.current()||window.authBusy===true){
+    setAuthLoginStatus('درخواست ورود قبلی هنوز در حال انجام است؛ لطفاً منتظر نتیجه بمانید.','busy');
+    return;
+  }
+  const email=normalizeEmail(document.getElementById('auth-email').value);
+  const pass=document.getElementById('auth-password').value;
+  if(!EMAIL_RE.test(email)){alert('آدرس ایمیل معتبر وارد کنید.');return;}
+  if(!pass){alert('رمز عبور را وارد کنید؛ یا «Continue with email code» را بزنید.');return;}
+  authBusy=true;
+  window.authBusy=true;   // همان متغیر، در دسترس لایهٔ مهار برای نمایش دکمه
+  const tool=L.begin('password');
+  L.refreshButtons();
+  setAuthLoginStatus('در حال بررسی نشست قبلی و اطلاعات ورود...','loading');
+  let slowNotice;
+  try{
+    // نشست قبلی: فقط برای نظم داخلی SDK. ورود با رمز هرگز منتظر آن نمی‌ماند؛
+    // اگر معلق بماند، همین‌جا رها می‌شود (نقص حادثه).
+    setAuthLoginStatus('در حال بررسی نشست قبلی...','loading');
+    L.enterStage(tool,'PREVIOUS_SESSION');
+    const previous=await L.bounded(finoraInitialSessionCheck||Promise.resolve(),L.deadline('previousSession'),'PREVIOUS_SESSION')
+      .then(()=>'settled').catch(()=>'abandoned');
+    if(!L.isCurrent(tool))return;
+    if(previous==='abandoned')setAuthLoginStatus('نشست قبلی پاسخ نداد؛ ورود با رمز ادامه می‌یابد.','loading');
+    setAuthLoginStatus('در حال ارسال اطلاعات ورود...','loading');
+    L.enterStage(tool,'AUTH_REQUEST',L.deadline('authRequest'));
+    slowNotice=setTimeout(()=>setAuthLoginStatus('پاسخ سرور ورود طولانی شده است؛ اگر ادامه یافت از «بررسی اتصال به سرور ورود» استفاده کنید.','slow'),9000);
+    const authResult=await L.bounded(sb.auth.signInWithPassword({email,password:pass}),L.deadline('authRequest'),'AUTH_REQUEST');
+    // پاسخ دیررس تلاش قبلی: نه هویت، نه شرکت، نه پیام خطا را عوض نمی‌کند.
+    if(!L.isCurrent(tool))return;
+    clearTimeout(slowNotice);
+    if(authResult?.error)throw authResult.error;
+    if(!authResult?.data?.user)throw new Error('No authenticated user was returned');
+    L.enterStage(tool,'AUTH_RESPONSE');
+    setAuthLoginStatus('ورود تأیید شد؛ در حال آماده‌سازی محیط و اطلاعات شرکت...','loading');
+    L.enterStage(tool,'ENTER_APP',L.deadline('enterApp'));
+    await L.bounded(enterApp(authResult.data.user),L.deadline('enterApp'),'ENTER_APP');
+    if(!L.isCurrent(tool))return;
+    L.finish(tool,'success');
+  }catch(err){
+    clearTimeout(slowNotice);
+    if(!L.isCurrent(tool))return;              // پاسخ دیررس: هیچ اثری
+    const code=err?.finoraStageTimeout?'TIMEOUT_'+err.finoraStageTimeout:
+      (String((err&&err.name)||'')==='AuthRetryableFetchError'?'AUTH_NETWORK':
+      String((err&&err.status)||(err&&err.code)||'AUTH_FAILED'));
+    L.fail(tool,String(code),'');
+    setAuthLoginStatus('ورود انجام نشد؛ می‌توانید همین‌جا دوباره تلاش کنید. جزئیات در «گزارش ورود».','error');
+    L.markFailed();
+    alert(authMsg(err));
+    if(typeof isAuthNetworkError==='function'&&isAuthNetworkError(err)&&typeof checkAuthConnectivity==='function')void checkAuthConnectivity();
+  }finally{
+    clearTimeout(slowNotice);
+    // پایان هر تلاش همان‌جا busy را آزاد می‌کند؛ این خط برای مسیرهایی است که
+    // پیش از begin خطا می‌دهند.
+    if(!L.current()){authBusy=false;window.authBusy=false;}
+  }
+}
+// مسیر پشتیبان (تنها وقتی لایهٔ مهار بارگذاری نشده باشد).
+async function legacyHandleLogin(){
+  if(window.__finoraRestorePending&&(Date.now()-(window.__finoraRestoreStartedAt||0))<LOGIN_STAGE_DEADLINES.restore){
+    setAuthLoginStatus('نشست قبلی در حال بازیابی است؛ اگر بیش از چند ثانیه طول کشید، دوباره «ورود با رمز» را بزنید.','busy');
+    return;
+  }
   if(authBusy){
     setAuthLoginStatus('درخواست ورود قبلی هنوز در حال انجام است؛ لطفاً منتظر نتیجه بمانید.','busy');
     return;
@@ -261,28 +424,16 @@ async function handleLogin(){
   if(!EMAIL_RE.test(email)){alert('آدرس ایمیل معتبر وارد کنید.');return;}
   if(!pass){alert('رمز عبور را وارد کنید؛ یا «ادامه با کد ایمیل» را بزنید.');return;}
   authBusy=true;
-  setAuthLoginStatus('در حال بررسی نشست قبلی و اطلاعات ورود...','loading');
-  let slowNotice;
   try{
-    // A restored SDK refresh can still hold up later authenticated reads.
-    // Queue this click once, before starting the separate password request.
     await finoraInitialSessionCheck.catch(()=>{});
-    setAuthLoginStatus('در حال بررسی اطلاعات ورود...','loading');
-    slowNotice=setTimeout(()=>setAuthLoginStatus('پاسخ سرور ورود طولانی شده است. اگر ادامه یافت از «بررسی اتصال به سرور ورود» استفاده کنید.','slow'),9000);
     const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
     if(error)throw error;
     if(!data?.user)throw new Error('No authenticated user was returned');
-    clearTimeout(slowNotice);
-    setAuthLoginStatus('ورود تأیید شد؛ در حال آماده‌سازی محیط و اطلاعات شرکت...','loading');
     await enterApp(data.user);
   }catch(err){
     setAuthLoginStatus('ورود انجام نشد؛ پیام خطا را بررسی و دوباره تلاش کنید.','error');
     alert(authMsg(err));
-    if(typeof isAuthNetworkError==='function'&&isAuthNetworkError(err)&&typeof checkAuthConnectivity==='function')void checkAuthConnectivity();
-  }finally{
-    clearTimeout(slowNotice);
-    authBusy=false;
-  }
+  }finally{authBusy=false;}
 }
 async function signInWithGoogle(){
   if(window.FinoraPasswordRecovery?.active)return;
