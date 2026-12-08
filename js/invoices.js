@@ -450,6 +450,38 @@ async function editAttachedDraftOnServer(inv){
   refreshAllSurfaces();
   return result;
 }
+
+// مرحلهٔ ۳ — موجودی فروش از سرور کم می‌شود، نه با کاهش خوش‌بینانهٔ محلی.
+// هر ردیف کالا یک حرکت «out» روی سرور می‌سازد؛ کلید idempotency از منبع،
+// انبار و ردیف ساخته می‌شود تا تلاش دوباره موجودی را دو بار کم نکند.
+// اگر سرور موجودی را نپذیرد، خطا بالا می‌رود و فروش قطعی نمی‌شود.
+async function moveSaleStockOnServer(inv){
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.stockMove!=='function')return {moved:0,skipped:'no-engine'};
+  const warehouse=inv.warehouseId||'';
+  const items=(inv.items||[]).filter(it=>it&&(it.productId||it.prodId)&&Number(it.qty||0)>0);
+  if(!warehouse||!items.length)return {moved:0,skipped:'no-warehouse-or-items'};
+  const wh=(getMyWarehouses().find(w=>w.id===warehouse)||{});
+  const warehouseCode=wh.code||warehouse;
+  let moved=0;
+  for(let i=0;i<items.length;i++){
+    const it=items[i];
+    const productId=it.productId||it.prodId;
+    const product=(getMyProducts().find(p=>p.id===productId)||{});
+    const code=product.code||it.prodCode||productId;
+    if(!code)throw new Error('کد کالا برای کاهش موجودی مشخص نیست.');
+    await engine.stockMove({
+      warehouseCode,itemCode:code,kind:'out',qty:Number(it.qty||0),
+      date:inv.date||getJalaliNumeric(),
+      // بهای تمام‌شده اگر روی ردیف نبود، از میانگین محصول (خرید) می‌آید.
+      unitCost:Number(it.cost||it.unitCost||product.purchase_price||product.cost||0)||'',
+      sourceType:'sale',sourceId:inv.id,
+      idempotencyKey:'sale|'+inv.id+'|'+warehouseCode+'|'+code+'|'+i
+    });
+    moved++;
+  }
+  return {moved};
+}
 async function finalizeInvoiceDocumentServer(invoiceId){
   if(!requireWrite()||!currentUser)throw new Error('مجوز قطعی‌سازی ندارید.');
   const engine=window.FinoraPostingEngine;
@@ -485,6 +517,8 @@ async function finalizeInvoiceDocumentServer(invoiceId){
   });
   if(!result||result.ok!==true||!result.voucherId)
     throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  // موجودی پس از تأیید سند؛ رد سرور یعنی فروش قطعی نمی‌شود.
+  await moveSaleStockOnServer(inv);
   // وضعیت فقط از سرور می‌آید؛ رکورد محلی دستکاری نمی‌شود.
   try{await pullAll();}catch(loadError){console.error('finalize readback failed',loadError);}
   refreshAllSurfaces();

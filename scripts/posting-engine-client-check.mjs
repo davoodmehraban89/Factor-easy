@@ -239,6 +239,41 @@ async function main() {
       err && err.code === 'FINORA_SOURCE_POSTING_NOT_APPLIED', err && err.code);
   }
 
+
+  // ---------------------------------------------------------------------------
+  // CLI-33..36: حرکت انبار از مسیر سرور
+  // ---------------------------------------------------------------------------
+  {
+    const calls = [];
+    const w = makeWindow(async (fn, args) => { calls.push({fn, args}); return { data: {ok: true, movementId: 'M-1', duplicate: false}, error: null }; });
+    const E = w.FinoraPostingEngine;
+    const out = await E.stockMove({warehouseCode: 'WH1', itemCode: 'SKU-1', kind: 'out', qty: 3,
+      date: '۱۴۰۵/۰۷/۱۹', unitCost: 600, sourceType: 'sale', sourceId: 'INV-1', idempotencyKey: 'sale|INV-1|WH1|SKU-1|0'});
+    const sent = calls[0];
+    check('CLI-33', 'حرکت انبار از تابع اتمیک سرور می‌گذرد', sent && sent.fn === 'finora_stock_move', sent && sent.fn);
+    check('CLI-34', 'تاریخ فارسی در مرز قرارداد انبار ASCII می‌شود',
+      sent && sent.args.p_payload.date === '1405/07/19', sent && sent.args.p_payload.date);
+    check('CLI-35', 'کلید idempotency و منبع همراه درخواست می‌روند',
+      sent && sent.args.p_payload.idempotencyKey === 'sale|INV-1|WH1|SKU-1|0' && sent.args.p_payload.sourceId === 'INV-1',
+      sent && sent.args.p_payload.idempotencyKey);
+    check('CLI-36', 'پاسخ بدون تأیید سرور پذیرفته نمی‌شود', out && out.ok === true && out.movementId === 'M-1', out && out.movementId);
+  }
+  {
+    const w = makeWindow(async () => ({data: null, error: {message: 'FINORA_STOCK_INSUFFICIENT', code: '22023'}}));
+    let err = null;
+    try { await w.FinoraPostingEngine.stockMove({warehouseCode: 'WH1', itemCode: 'SKU-1', kind: 'out', qty: 99, date: '1405/07/19'}); }
+    catch (e) { err = e; }
+    check('CLI-37', 'رد موجودی سرور به خطا تبدیل می‌شود، نه موفقیت',
+      err && /STOCK_INSUFFICIENT/.test(String(err.detail || err.message || '')), err && (err.code || err.message));
+  }
+  {
+    const w = makeWindow(async () => ({data: {ok: true, movementId: 'x'}, error: null}));
+    let err = null;
+    try { await w.FinoraPostingEngine.stockMove({warehouseCode: 'WH1', itemCode: 'SKU-1', kind: 'out', qty: 0, date: '1405/07/19'}); }
+    catch (e) { err = e; }
+    check('CLI-38', 'مقدار نامعتبر پیش از شبکه رد می‌شود', err && err.code === 'FINORA_STOCK_QTY_INVALID', err && err.code);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {

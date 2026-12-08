@@ -51,6 +51,15 @@ async function installHarness(page,server){
    if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
    return {ok:true,idempotent:false,sourceLinked:true,voucherId,number:String(seq)};
  });
+ await page.exposeFunction('qaF0Stock',async args=>{
+   server.stockMoves=server.stockMoves||[];
+   const p=(args&&args.p_payload)||{};
+   const dup=server.stockMoves.find(m=>m.idempotencyKey&&m.idempotencyKey===p.idempotencyKey);
+   if(dup)return {data:{ok:true,movementId:dup.movementId,duplicate:true},error:null};
+   const rec=Object.assign({},copy(p),{movementId:'SM-'+(server.stockMoves.length+1)});
+   server.stockMoves.push(rec);
+   return {data:{ok:true,movementId:rec.movementId,duplicate:false},error:null};
+ });
  await page.exposeFunction('qaF0Write',async args=>{
    server.rpcCount++;
    if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
@@ -82,6 +91,8 @@ async function authenticatedMockBrowser(page){
      })
    });
    sb.rpc=async(name,args)=>{
+     // قرارداد انبار (مرحلهٔ ۳): موجودی سرورمحور است و رد آن فروش را متوقف می‌کند.
+     if(name==='finora_stock_move')return await window.qaF0Stock(args);
      // Supabase rpc برمی‌گرداند {data,error}؛ شبیه‌ساز باید همان قرارداد را
      // رعایت کند، وگرنه موتور ثبت پاسخ خالی می‌بیند.
      if(name==='finora_post_source_event'){const r=await window.qaF0PostSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
