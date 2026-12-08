@@ -10,6 +10,47 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  sale-ledger-stock-integrity:
+    # هارنس یکپارچگی روی PostgreSQL واقعی: ۱۰۴ مهاجرت، نقش authenticated، JWT واقعی.
+    # این job همان چیزی را می‌سنجد که PGlite نمی‌بیند: امتیازها، RLS و مسیر کامل
+    # فروش/دفتر/انبار. باگ «organization_id تهی» فقط این‌جا دیده شد.
+    # الگوی سرویس، همان الگوی jobهای دیتابیس موجود است (بدون نصب بستهٔ سرور).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: postgres
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      FINORA_PG_EXTERNAL: '1'
+      FINORA_PG_HOST: 127.0.0.1
+      FINORA_PG_PORT: '5432'
+      FINORA_PG_USER: postgres
+      FINORA_PG_PASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Sale, ledger and stock integrity on real PostgreSQL
+        run: node scripts/integrity/sale-ledger-stock.integrity.mjs
+
   static-quality:
     # Playwright 1.55 supports Ubuntu 24.04; latest now resolves to 26.04.
     runs-on: ubuntu-24.04
@@ -77,6 +118,8 @@ jobs:
         run: node --test supabase/tests/posting/post-source-event.test.mjs
       - name: Attached draft lifecycle (phase 11 - edit and finalise in place, no second voucher)
         run: node --test supabase/tests/posting/source-draft-lifecycle.test.mjs
+      - name: Atomic sale contract (stock + voucher in one transaction, no half write, idempotent)
+        run: node supabase/tests/posting/post-sale-atomic.test.mjs
       - name: Posting client adapter contract (RPC name, errors, timeout, no local writes)
         run: node scripts/posting-engine-client-check.mjs
       - name: Cheque client adapter (ADR-018 - no direct status writes, server path only)

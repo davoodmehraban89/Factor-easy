@@ -274,6 +274,58 @@ async function main() {
     check('CLI-38', 'مقدار نامعتبر پیش از شبکه رد می‌شود', err && err.code === 'FINORA_STOCK_QTY_INVALID', err && err.code);
   }
 
+  // ---------------------------------------------------------------------------
+  // CLI-39..44: قرارداد فروش اتمیک (finora_post_sale)
+  // سند و گردش انبار در یک درخواست؛ خطا یعنی هیچ نوشتنی انجام نشده است.
+  // ---------------------------------------------------------------------------
+  {
+    const calls = [];
+    const w = makeWindow(async (fn, args) => {
+      calls.push({fn, args});
+      return { data: {ok: true, voucherId: 'JV9', number: '9', debit: 1000, credit: 1000,
+        idempotent: false, movements: [{itemCode: 'SKU-1', movementId: 'M1', duplicate: false}]}, error: null };
+    });
+    const out = await w.FinoraPostingEngine.postSale({
+      ...goodEvent, warehouseCode: 'WH1',
+      stockLines: [{itemCode: 'SKU-1', qty: 2, unitCost: 600}]
+    });
+    const sent = calls[0];
+    check('CLI-39', 'فروش اتمیک یک درخواست به finora_post_sale می‌فرستد',
+      sent && sent.fn === 'finora_post_sale', sent && sent.fn);
+    check('CLI-40', 'گردش انبار و رخداد مالی در یک پاکت می‌روند',
+      sent && sent.args.p_payload.warehouseCode === 'WH1'
+        && Array.isArray(sent.args.p_payload.stockLines) && sent.args.p_payload.stockLines.length === 1
+        && sent.args.p_payload.event.sourceId === 'INV-1',
+      sent && JSON.stringify(Object.keys(sent.args.p_payload)));
+    check('CLI-41', 'پاسخ سرور با حرکات انبار به مصرف‌کننده می‌رسد',
+      out && out.ok === true && out.voucherId === 'JV9' && Array.isArray(out.movements)
+        && out.movements[0].movementId === 'M1', out && out.voucherId);
+  }
+  {
+    const w = makeWindow(async () => ({data: null, error: {message: 'FINORA_STOCK_INSUFFICIENT: available 0 requested 4', code: '22023'}}));
+    let err = null;
+    try { await w.FinoraPostingEngine.postSale({...goodEvent, warehouseCode: 'WH1', stockLines: [{itemCode: 'SKU-1', qty: 4}]}); }
+    catch (e) { err = e; }
+    check('CLI-42', 'رد موجودی در فروش اتمیک خطا می‌شود، نه موفقیت',
+      err && /STOCK_INSUFFICIENT/.test(String(err.detail || err.message || '')), err && (err.code || err.message));
+  }
+  {
+    const w = makeWindow(async () => ({data: null, error: {message: 'Could not find the function public.finora_post_sale', code: 'PGRST202'}}));
+    let err = null;
+    try { await w.FinoraPostingEngine.postSale({...goodEvent, warehouseCode: 'WH1', stockLines: []}); }
+    catch (e) { err = e; }
+    check('CLI-43', 'نبودِ قرارداد روی سرور صریح گزارش می‌شود (سقوط خاموش به مسیر غیراتمیک ممنوع)',
+      err && err.code === 'FINORA_SALE_POSTING_NOT_APPLIED', err && err.code);
+  }
+  {
+    const w = makeWindow(async () => ({data: {ok: true, voucherId: 'JV9'}, error: null}));
+    let err = null;
+    try { await w.FinoraPostingEngine.postSale({...goodEvent, stockLines: []}); }
+    catch (e) { err = e; }
+    check('CLI-44', 'فروش اتمیک بدون انبار پیش از شبکه رد می‌شود',
+      err && err.code === 'FINORA_WAREHOUSE_UNKNOWN', err && err.code);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {

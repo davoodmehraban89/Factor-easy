@@ -96,6 +96,23 @@ async function authenticatedMockBrowser(page){
      // Supabase rpc برمی‌گرداند {data,error}؛ شبیه‌ساز باید همان قرارداد را
      // رعایت کند، وگرنه موتور ثبت پاسخ خالی می‌بیند.
      if(name==='finora_post_source_event'){const r=await window.qaF0PostSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     // قرارداد فروش اتمیک: گردش انبار و سند در یک درخواست. در این آزمون موجودی
+     // همیشه کافی است؛ هدف، شمارش سند و یکتایی آن است.
+     if(name==='finora_post_sale'){
+       const payload=args.p_payload||{};
+       const movements=[];
+       for(const l of (payload.stockLines||[])){
+         const r=await window.qaF0Stock({p_payload:{warehouseCode:payload.warehouseCode,itemCode:l.itemCode,
+           kind:'out',qty:l.qty,unitCost:l.unitCost,date:payload.date||(payload.event&&payload.event.date),
+           sourceType:'sale',sourceId:payload.event&&payload.event.sourceId,
+           idempotencyKey:'sale|'+(payload.event&&payload.event.sourceId)+'|'+payload.warehouseCode+'|'+l.itemCode+'|'+movements.length}});
+         if(r.error)return {data:null,error:r.error};
+         movements.push(r.data);
+       }
+       const r=await window.qaF0PostSource({p_event:payload.event});
+       if(r.error)return {data:null,error:r.error};
+       return {data:Object.assign({},r,{ok:true,movements}),error:null};
+     }
      if(name!=='finora_sync_records')throw Error('Unexpected RPC '+name);
      const w=await window.qaF0Write(args);return {data:null,error:w.error||null};
    };

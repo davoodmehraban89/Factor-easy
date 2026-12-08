@@ -13,6 +13,9 @@ async function openApp(page){
   const moves=[];
   const state={refuse:null};
   let attempts=0;
+  // شمارش درخواست‌های قرارداد فروش اتمیک؛ در این مسیر رد موجودی پیش از هر
+  // حرکت انبار رخ می‌دهد، پس شمارش حرکت به‌تنهایی صفر می‌ماند.
+  let saleAttempts=0;
   await page.exposeFunction('qaSeed',async(rows)=>{for(const r of rows)server.set(r.collection+'|'+r.id,{collection:r.collection,id:r.id,data:COPY(r.data)});return true;});
   await page.exposeFunction('qaRead',async()=>[...server.values()].map(COPY));
   await page.exposeFunction('qaWrite',async args=>{
@@ -20,7 +23,7 @@ async function openApp(page){
     for(const r of args.p_deletes||[])server.delete(r.collection+'|'+r.id);
     return {error:null};
   });
-  await page.exposeFunction('qaStockMove',async args=>{
+  const stockMove=async args=>{
     const p=args.p_payload||{};
     attempts++;
     if(state.refuse)return {error:{message:state.refuse,code:'22023'}};
@@ -33,13 +36,38 @@ async function openApp(page){
     const rec=Object.assign({},COPY(p),{movementId:'SM-'+(moves.length+1)});
     moves.push(rec);
     return {data:{ok:true,movementId:rec.movementId,duplicate:false},error:null};
+  };
+  await page.exposeFunction('qaStockMove',stockMove);
+  // قرارداد فروش اتمیک: گردش انبار و سند در یک درخواست. همان سه ادعا را
+  // می‌سنجد: یک حرکت به‌ازای هر ردیف، رد موجودی ⇒ نه سند و نه حرکت، و تکرار ⇒
+  // حرکت دوم نمی‌سازد.
+  await page.exposeFunction('qaPostSale',async args=>{
+    saleAttempts++;
+    const payload=args.p_payload||{};
+    const lines=payload.stockLines||[];
+    // رد موجودی پیش از هر نوشتنی سنجیده می‌شود.
+    if(state.refuse)return {error:{message:state.refuse,code:'22023'}};
+    const recorded=[];
+    for(const l of lines){
+      const moveArgs={p_payload:{warehouseCode:payload.warehouseCode,itemCode:l.itemCode,kind:'out',
+        qty:l.qty,unitCost:l.unitCost,date:payload.date||payload.event.date,
+        sourceType:'sale',sourceId:payload.event.sourceId,
+        idempotencyKey:'sale|'+payload.event.sourceId+'|'+payload.warehouseCode+'|'+l.itemCode+'|'+recorded.length}};
+      const r=await stockMove(moveArgs);
+      if(r.error)return {error:r.error};
+      recorded.push(r.data);
+    }
+    const post=await postTo({p_event:payload.event});
+    if(post.error)return {error:post.error};
+    return {data:Object.assign({},post.data,{ok:true,movements:recorded}),error:null};
   });
-  await page.exposeFunction('qaPost',async args=>{
+  const postTo=async args=>{
     const ev=args.p_event||{};
     const existing=[...server.values()].find(r=>r.collection==='journalVouchers'&&r.data.sourceType===ev.sourceType&&r.data.sourceId===ev.sourceId);
     if(existing)return {data:{ok:true,idempotent:true,voucherId:existing.id,sourceLinked:true},error:null};
     return {data:{ok:true,idempotent:false,voucherId:'JV-SALE',sourceLinked:true},error:null};
-  });
+  };
+  await page.exposeFunction('qaPost',postTo);
   await page.route(/https:\/\/[^/]*supabase\.co\//,r=>r.abort());
   await page.goto(BASE,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>typeof enterApp==='function'&&typeof pullAll==='function'&&window.FinoraStartupStatus?.extensionsReady===true,{timeout:20000});
@@ -49,6 +77,7 @@ async function openApp(page){
     maybeMigrateLegacyData=()=>{};
     sb.from=c=>({select:()=>({order(){return this;},async range(f,t){const rows=(await window.qaRead()).sort((a,b)=>a.collection.localeCompare(b.collection)||a.id.localeCompare(b.id));return {data:rows.slice(f,t+1),error:null};}})});
     sb.rpc=async(n,a)=>{
+      if(n==='finora_post_sale')return await window.qaPostSale(a);
       if(n==='finora_post_source_event')return await window.qaPost(a);
       if(n==='finora_stock_move')return await window.qaStockMove(a);
       if(n==='finora_sync_records'){const r=await window.qaWrite(a);return {data:null,error:r.error||null};}
@@ -56,7 +85,7 @@ async function openApp(page){
     };
     await enterApp();await pullAll();
   });
-  return {server,moves,state,attempts:()=>attempts};
+  return {server,moves,state,attempts:()=>attempts,saleAttempts:()=>saleAttempts};
 }
 
 async function seedFixture(page){
@@ -104,7 +133,7 @@ test('a finalized sale moves stock through the server for every item line',async
 });
 
 test('a server stock refusal stops the sale from being finalized',async({page})=>{
-  const {moves,state,attempts}=await openApp(page);
+  const {moves,state,attempts,saleAttempts}=await openApp(page);
   await seedFixture(page);
   state.refuse='FINORA_STOCK_INSUFFICIENT: available 0 requested 3';
   await page.evaluate(()=>{
@@ -117,7 +146,7 @@ test('a server stock refusal stops the sale from being finalized',async({page})=
   expect(res.ok).toBe(false);
   expect(res.error).toMatch(/موجودی|STOCK/);
   // درخواست واقعاً به سرور رسیده است؛ رد شدنش حرکت انبار نمی‌سازد.
-  expect(attempts()).toBeGreaterThan(0);
+  expect(attempts()+saleAttempts()).toBeGreaterThan(0);
   expect(moves.length).toBe(0);
 });
 

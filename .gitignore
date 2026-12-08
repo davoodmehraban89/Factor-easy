@@ -21,3 +21,7 @@ node_modules/
 
 # never commit credentials
 .finora-keys/
+
+# خروجی اجرای Playwright (شاهد موقت، نه بخشی از مخزن)
+test-results/
+playwright-report/

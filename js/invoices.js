@@ -455,6 +455,27 @@ async function editAttachedDraftOnServer(inv){
 // هر ردیف کالا یک حرکت «out» روی سرور می‌سازد؛ کلید idempotency از منبع،
 // انبار و ردیف ساخته می‌شود تا تلاش دوباره موجودی را دو بار کم نکند.
 // اگر سرور موجودی را نپذیرد، خطا بالا می‌رود و فروش قطعی نمی‌شود.
+// ردیف‌های گردش انبار فروش، هم برای قرارداد اتمیک و هم برای مسیر قدیمی.
+// کلید idempotency برای هر ردیف پایدار است؛ تکرار قطعی‌سازی حرکت دوم نمی‌سازد.
+function saleStockLinesPayload(inv){
+  const items=(inv&&Array.isArray(inv.items)?inv.items:[]).filter(it=>it&&(it.productId||it.prodId)&&Number(it.qty||0)>0);
+  const warehouse=(inv&&(inv.warehouseId||''))||'';
+  if(!warehouse||!items.length)return {required:!!items.length,warehouseCode:'',lines:[]};
+  const wh=(typeof getMyWarehouses==='function'?(getMyWarehouses().find(w=>w.id===warehouse)||{}):{});
+  const warehouseCode=wh.code||warehouse;
+  const lines=[];
+  for(let i=0;i<items.length;i++){
+    const it=items[i];
+    const productId=it.productId||it.prodId;
+    const product=(typeof getMyProducts==='function'?(getMyProducts().find(p=>p.id===productId)||{}):{});
+    const code=product.code||it.prodCode||productId;
+    if(!code)throw new Error('کد کالا برای کاهش موجودی مشخص نیست.');
+    lines.push({itemCode:String(code),qty:Number(it.qty||0),
+      // بهای تمام‌شده اگر روی ردیف نبود، از میانگین محصول (خرید) می‌آید.
+      unitCost:Number(it.cost||it.unitCost||product.purchase_price||product.cost||0)||''});
+  }
+  return {required:true,warehouseCode,lines};
+}
 async function moveSaleStockOnServer(inv){
   const engine=window.FinoraPostingEngine;
   if(!engine||typeof engine.stockMove!=='function')return {moved:0,skipped:'no-engine'};
@@ -509,16 +530,38 @@ async function finalizeInvoiceDocumentServer(invoiceId){
     }
     if(syncPending)throw new Error('ذخیرهٔ پیش‌نویس روی سرور تأیید نشد؛ قطعی‌سازی آغاز نشد.');
   }
-  const result=await engine.postSourceEvent({
+  // ردیف‌های انبار پیش از درخواست ساخته می‌شوند تا سرور بتواند همهٔ حرکت‌ها و
+  // سند را در یک تراکنش انجام دهد. اگر ردیفی کد کالا یا انبار نداشته باشد،
+  // اجازه نمی‌دهیم سند قطعی شود و بعد موجودی کم نشود.
+  const stockLines=saleStockLinesPayload(inv);
+  if(stockLines.required&&!stockLines.lines.length)
+    throw new Error('کد کالا یا انبار برای قطعی‌سازی مشخص نیست؛ گردش انبار ممکن نمی‌شود.');
+  const payload={
     companyId:inv.companyId,fiscalYearId:fy.id,date:inv.date||getJalaliNumeric(),
     description:'فروش — '+(inv.number||inv.id),reference:String(inv.number||''),
     voucherType:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.accountingVersion||1),
-    sourceCollection:'invoices',lines
-  });
+    sourceCollection:'invoices',lines,
+    warehouseCode:stockLines.warehouseCode,stockLines:stockLines.lines
+  };
+  // قرارداد اتمیک فروش: سند و گردش انبار با هم، در یک تراکنش سرور. اگر
+  // موجودی کافی نباشد هیچ سند قطعی و هیچ حرکت نیمه‌کاره‌ای باقی نمی‌ماند.
+  let result;
+  if(typeof engine.postSale==='function'){
+    result=await engine.postSale(payload);
+  }else{
+    result=await engine.postSourceEvent({
+      companyId:payload.companyId,fiscalYearId:payload.fiscalYearId,date:payload.date,
+      description:payload.description,reference:payload.reference,voucherType:payload.voucherType,
+      sourceType:payload.sourceType,sourceId:payload.sourceId,sourceVersion:payload.sourceVersion,
+      sourceCollection:payload.sourceCollection,lines
+    });
+    if(!result||result.ok!==true||!result.voucherId)
+      throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+    // مسیر قدیمی (موتور بدون قرارداد اتمیک): موجودی پس از سند.
+    await moveSaleStockOnServer(inv);
+  }
   if(!result||result.ok!==true||!result.voucherId)
     throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
-  // موجودی پس از تأیید سند؛ رد سرور یعنی فروش قطعی نمی‌شود.
-  await moveSaleStockOnServer(inv);
   // وضعیت فقط از سرور می‌آید؛ رکورد محلی دستکاری نمی‌شود.
   try{await pullAll();}catch(loadError){console.error('finalize readback failed',loadError);}
   refreshAllSurfaces();
