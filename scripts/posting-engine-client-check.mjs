@@ -192,6 +192,53 @@ async function main() {
       threw && threw.code === 'FINORA_CHEQUE_REASON_REQUIRED', threw && threw.code);
   }
 
+
+  // ---------------------------------------------------------------------------
+  // CLI-27..31: مسیر اتمیک منبع + سازگاری ارقام فارسی
+  // ---------------------------------------------------------------------------
+  {
+    const calls = [];
+    const w = makeWindow(async (fn, args) => {
+      calls.push({ fn, args });
+      return { data: { ok: true, sourceLinked: true, voucherId: 'V-1', number: '1', idempotent: false }, error: null };
+    });
+    const E = w.FinoraPostingEngine;
+    // ارقام فارسی در تاریخ و مبالغ باید در مرز قرارداد به ASCII تبدیل شوند.
+    const out = await E.postSourceEvent({
+      companyId: 'CO-1', fiscalYearId: 'FY-1', date: '۱۴۰۵/۰۷/۱۹',
+      sourceType: 'sale', sourceId: 'INV-1', sourceCollection: 'invoices',
+      lines: [{ accountId: 'A1', debit: 1000, credit: 0 }, { accountId: 'A2', debit: 0, credit: 1000 }],
+    });
+    const sent = calls[0];
+    check('CLI-27', 'ثبت منبع از تابع اتمیک سرور فینورا می‌گذرد',
+      sent && sent.fn === 'finora_post_source_event', sent && sent.fn);
+    check('CLI-28', 'تاریخ فارسی در مرز قرارداد به ارقام ASCII تبدیل می‌شود',
+      sent && sent.args.p_event.date === '1405/07/19', sent && sent.args.p_event.date);
+    check('CLI-29', 'پیوند منبع (collection/sourceId) در همان درخواست فرستاده می‌شود',
+      sent && sent.args.p_event.sourceCollection === 'invoices' && sent.args.p_event.sourceId === 'INV-1',
+      sent && JSON.stringify([sent.args.p_event.sourceCollection, sent.args.p_event.sourceId]));
+    check('CLI-30', 'پاسخ سرور بدون نبودِ تأیید پیوند پذیرفته نمی‌شود',
+      out && out.sourceLinked === true && out.voucherId === 'V-1', out && out.voucherId);
+    let missing = null;
+    try { await E.postSourceEvent({ companyId: 'CO-1', fiscalYearId: 'FY-1', date: '1405/07/19', sourceType: 'sale', lines: [{ accountId: 'A1', debit: 1, credit: 0 }, { accountId: 'A2', debit: 0, credit: 1 }] }); }
+    catch (e) { missing = e; }
+    check('CLI-31', 'منبع بدون شناسه یا نام مجموعه در کلاینت رد می‌شود (بدون درخواست شبکه)',
+      missing && /FINORA_SOURCE/.test(missing.code || ''), missing && missing.code);
+  }
+
+  {
+    // نبودِ تابع روی سرور نباید به مسیر غیراتمیک تبدیل شود؛ باید کد صریح بدهد.
+    const w = makeWindow(async () => ({ data: null, error: { message: "Could not find the function public.finora_post_source_event(p_event) in the schema cache", code: 'PGRST202' } }));
+    let err = null;
+    try {
+      await w.FinoraPostingEngine.postSourceEvent({ companyId: 'CO-1', fiscalYearId: 'FY-1', date: '1405/07/19',
+        sourceType: 'sale', sourceId: 'INV-1', sourceCollection: 'invoices',
+        lines: [{ accountId: 'A1', debit: 1, credit: 0 }, { accountId: 'A2', debit: 0, credit: 1 }] });
+    } catch (e) { err = e; }
+    check('CLI-32', 'قرارداد اعمال‌نشده روی سرور کد صریح FINORA_SOURCE_POSTING_NOT_APPLIED می‌دهد',
+      err && err.code === 'FINORA_SOURCE_POSTING_NOT_APPLIED', err && err.code);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {

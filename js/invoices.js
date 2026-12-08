@@ -379,7 +379,88 @@ function invoiceDocumentStatusLabel(inv){
 function invoiceMayEdit(inv){
   return !!inv&&invoiceDocumentStatus(inv)==='draft'||!!inv&&invoiceDocumentStatus(inv)==='operational';
 }
+// ---------------------------------------------------------------------------
+// قطعی‌سازی فروش — «سرور اول، محلی هرگز».
+//
+// مسئله: پیش‌تر ابتدا سند محلی ساخته می‌شد (jePostSourceRecord) و سپس همان
+// رکوردها با همگام‌سازی عمومی فرستاده می‌شدند. آن مسیر اتمیک نیست: اگر پاسخ
+// گم شود، کلاینت سند خودش را «قطعی» می‌داند و سرور ممکن است هیچ سندی نسازد.
+//
+// قرارداد جدید: سند، آرتیکل و پیوند منبع فقط با `finora_post_source_event` روی
+// سرور ساخته می‌شوند. کلاینت پیش از تأیید سرور هیچ رکورد مالی نمی‌نویسد و
+// accountingStatus را خودش «posted» نمی‌کند؛ وضعیت از خواندن دوباره از سرور
+// می‌آید. تا اعمال‌شدن آن مهاجرت، فراخوان با کد FINORA_SOURCE_POSTING_NOT_APPLIED
+// صریحاً رد می‌شود و سند محلی ساخته نمی‌شود (بدون سقوط بی‌صدا به مسیر غیراتمیک).
+// ---------------------------------------------------------------------------
+function invoiceServerPostingEnabled(){
+  try{
+    if(window.FINORA_SERVER_POSTING===false)return false;
+    if(window.FINORA_SERVER_POSTING===true)return true;
+  }catch(_){}
+  return true; // مسیر پیش‌فرض همین است؛ فقط آزمون/محیط قدیمی صریحاً خاموشش می‌کند.
+}
+// پیش‌نمایش آرتیکل‌ها با همان پروفایل ثبت خودکار، بدون هیچ نوشتن محلی.
+function invoicePostingLinesPreview(inv){
+  const original=typeof datastore!=='undefined'?datastore:null;
+  if(!original)throw new Error('چیدمان داده آماده نیست.');
+  const snapshot={journalVouchers:(original.journalVouchers||[]).slice(),journalLines:(original.journalLines||[]).slice(),
+    journalLineDimensions:(original.journalLineDimensions||[]).slice(),invoices:(original.invoices||[]).slice()};
+  try{
+    original.journalVouchers=[];original.journalLines=[];original.journalLineDimensions=[];
+    const v=jeAutoPost('sale',inv);
+    const lines=getMyJournalLines().filter(l=>l.voucherId===v.id)
+      .map(l=>({accountId:l.accountId,debit:Number(l.debit||0),credit:Number(l.credit||0),description:l.description||'',
+        dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id)
+          .map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));
+    if(!lines.length)throw new Error('آرتیکل‌های سند قابل ساخت نیستند.');
+    return lines;
+  }finally{
+    original.journalVouchers=snapshot.journalVouchers;original.journalLines=snapshot.journalLines;
+    original.journalLineDimensions=snapshot.journalLineDimensions;original.invoices=snapshot.invoices;
+  }
+}
+async function finalizeInvoiceDocumentServer(invoiceId){
+  if(!requireWrite()||!currentUser)throw new Error('مجوز قطعی‌سازی ندارید.');
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.postSourceEvent!=='function')throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است.');
+  const inv=getMyInvoices().find(i=>i.id===invoiceId);
+  if(!inv||inv.ownerUserId!==currentUser.id)throw new Error('فاکتور برای این حساب یافت نشد.');
+  if(!invoiceCreatesAccountingEntry(inv.kind))throw new Error('این سند عملیاتی قابلیت قطعی‌سازی حسابداری فروش ندارد.');
+  const status=invoiceDocumentStatus(inv);
+  if(status==='posted')return inv.journalVoucherId;
+  if(status!=='draft')throw new Error('فقط پیش‌نویس جدید و معتبر قابل قطعی‌سازی است؛ اسناد قدیمی ابتدا باید تطبیق داده شوند.');
+  const activeCompany=typeof afCompanyId==='function'?afCompanyId():getMySettings().default_company_id;
+  if(!activeCompany||inv.companyId!==activeCompany)throw new Error('ابتدا شرکت ثبت‌کننده فاکتور را در سربرگ انتخاب کنید.');
+  if(!Array.isArray(inv.items)||!inv.items.length||!Number.isFinite(inv.grandTotal)||inv.grandTotal<=0)throw new Error('ردیف‌ها و مبلغ فاکتور معتبر نیست.');
+  const lines=invoicePostingLinesPreview(inv);
+  const fy=typeof jeFiscalForDate==='function'?jeFiscalForDate(inv.date):null;
+  if(!fy)throw new Error('برای تاریخ فاکتور سال مالی باز وجود ندارد.');
+  // پیش از درخواست اتمیک، نوشتن‌های معلق محلی (همان پیش‌نویس) تخلیه می‌شود؛
+  // وگرنه یک همگام‌سازی زمان‌بندی‌شده می‌تواند بعد از پاسخ سرور، رکورد محلی
+  // قدیمی را روی وضعیت «قطعی» سرور بازنویسی کند.
+  if(typeof runSync==='function'&&typeof syncSnap!=='undefined'){
+    const deadline=Date.now()+10000;
+    while((syncPending||syncRunning)&&Date.now()<deadline){
+      if(!syncRunning)await runSync();
+      else await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    if(syncPending)throw new Error('ذخیرهٔ پیش‌نویس روی سرور تأیید نشد؛ قطعی‌سازی آغاز نشد.');
+  }
+  const result=await engine.postSourceEvent({
+    companyId:inv.companyId,fiscalYearId:fy.id,date:inv.date||getJalaliNumeric(),
+    description:'فروش — '+(inv.number||inv.id),reference:String(inv.number||''),
+    voucherType:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.accountingVersion||1),
+    sourceCollection:'invoices',lines
+  });
+  if(!result||result.ok!==true||!result.voucherId)
+    throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  // وضعیت فقط از سرور می‌آید؛ رکورد محلی دستکاری نمی‌شود.
+  try{await pullAll();}catch(loadError){console.error('finalize readback failed',loadError);}
+  refreshAllSurfaces();
+  return result.voucherId;
+}
 async function finalizeInvoiceDocument(invoiceId){
+  if(invoiceServerPostingEnabled())return finalizeInvoiceDocumentServer(invoiceId);
   if(!requireWrite()||!currentUser)throw new Error('مجوز قطعی‌سازی ندارید.');
   const inv=getMyInvoices().find(i=>i.id===invoiceId);
   if(!inv||inv.ownerUserId!==currentUser.id)throw new Error('فاکتور برای این حساب یافت نشد.');
@@ -390,7 +471,7 @@ async function finalizeInvoiceDocument(invoiceId){
   const activeCompany=typeof afCompanyId==='function'?afCompanyId():getMySettings().default_company_id;
   if(!activeCompany||inv.companyId!==activeCompany)throw new Error('ابتدا شرکت ثبت‌کننده فاکتور را در سربرگ انتخاب کنید.');
   if(!Array.isArray(inv.items)||!inv.items.length||!Number.isFinite(inv.grandTotal)||inv.grandTotal<=0)throw new Error('ردیف‌ها و مبلغ فاکتور معتبر نیست.');
-  // The source remains a draft if accounting validation or posting rejects it.
+  // مسیر آزمایشی قدیمی (فقط با FINORA_SERVER_POSTING=false) — اتمیک نیست.
   const v=jePostSourceRecord('sale',inv);
   inv.documentStatus='posted';
   inv.documentPostedAt=v.postedAt||new Date().toISOString();

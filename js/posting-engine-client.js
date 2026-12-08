@@ -14,6 +14,16 @@
     e.code=code;e.detail=detail||'';e.finoraEngine=true;
     return e;
   }
+  // ارقام فارسی/عربی → ASCII. تاریخ و مبالغ در UI فارسی وارد می‌شوند؛ قرارداد
+  // سرور فقط ASCII را می‌پذیرد. تبدیل باید در همین مرز انجام شود، نه با تغییر
+  // معنای ورودی کاربر.
+  const FA_DIGITS=/[۰-۹٠-٩]/g;
+  function normalizeDigits(v){
+    return String(v==null?'':v).replace(FA_DIGITS,d=>{
+      const code=d.charCodeAt(0);
+      return String(code>=0x06F0&&code<=0x06F9?code-0x06F0:code-0x0660);
+    });
+  }
   function normalizeLines(lines){
     if(!Array.isArray(lines)||lines.length<2)throw engineError('FINORA_MIN_TWO_LINES',String(lines&&lines.length||0));
     return lines.map(l=>({
@@ -28,7 +38,7 @@
     const ev=input||{};
     const companyId=String(ev.companyId||(typeof afCompanyId==='function'?afCompanyId():'')||'');
     const fiscalYearId=String(ev.fiscalYearId||'');
-    const date=String(ev.date||(typeof getJalaliNumeric==='function'?getJalaliNumeric():'')||'');
+    const date=normalizeDigits(ev.date||(typeof getJalaliNumeric==='function'?getJalaliNumeric():'')||'');
     if(!companyId)throw engineError('FINORA_COMPANY_REQUIRED');
     if(!fiscalYearId)throw engineError('FINORA_FISCAL_YEAR_REQUIRED');
     if(!/^\d{4}\/\d{2}\/\d{2}$/.test(date))throw engineError('FINORA_DATE_FORMAT',date);
@@ -58,6 +68,12 @@
         const code=(msg.match(/FINORA_[A-Z_]+/)||['FINORA_RPC_FAILED'])[0];
         throw engineError(code,msg.slice(0,200));
       }
+      if(data===undefined||data===null){
+        // تشخیص دقیق نبودِ پاسخ: نام تابع و طول پاسخ، بدون هیچ داده حساس.
+        const diag='empty payload for '+fn;
+        try{window.FinoraStartupStatus=window.FinoraStartupStatus||{};window.FinoraStartupStatus.lastEngineRpc={fn,empty:true,at:Date.now()};}catch(_){}
+        throw engineError('FINORA_RPC_EMPTY_RESPONSE',diag);
+      }
       return data;
     }finally{clearTimeout(timer)}
   }
@@ -69,6 +85,39 @@
     return {...result,engine:ENGINE};
   }
   // برگشت با سند جبرانی. دلیل اجباری است (ADR-004).
+  // ------------------------------------------------------------------------
+  // ثبت منبع از مسیر اتمیک سرور (فاز ۰ هستهٔ مالی).
+  //
+  // قرارداد `finora_post_source_event` هم سند و هم پیوند رکورد منبع را در یک
+  // تراکنش می‌سازد. تا این مهاجرت روی محیط تست اعمال نشده باشد، این تابع با
+  // کد خطای مشخص رد می‌شود؛ فراخوان باید «مسیر جایگزین» را آگاهانه انتخاب کند،
+  // نه اینکه یک نوشتن همگام‌سازی عمومی را «ثبت اتمیک» بنامد.
+  // ------------------------------------------------------------------------
+  const SOURCE_FN='finora_post_source_event';
+  async function postSourceEvent(input,opts){
+    const ev=input||{};
+    const sourceType=String(ev.sourceType||'');
+    const sourceId=String(ev.sourceId||'');
+    if(!sourceType)throw engineError('FINORA_SOURCE_TYPE_REQUIRED');
+    if(!sourceId)throw engineError('FINORA_SOURCE_ID_REQUIRED');
+    if(!String(ev.sourceCollection||''))throw engineError('FINORA_SOURCE_COLLECTION_REQUIRED');
+    const event=buildEvent(Object.assign({},ev,{voucherType:ev.voucherType||sourceType}));
+    let result;
+    try{
+      result=await rpc(SOURCE_FN,{p_event:Object.assign({},event,{
+        sourceCollection:String(ev.sourceCollection),eventId:event.eventId||''
+      })},opts&&opts.timeoutMs);
+    }catch(e){
+      // نبودِ تابع روی سرور یعنی قرارداد اعمال نشده است؛ این وضعیت باید صریح و
+      // قابل تشخیص باشد تا فراخوان ناخواسته به مسیر غیراتمیک سقوط نکند.
+      const msg=String((e&&e.detail)||(e&&e.message)||'');
+      if(/could not find|does not exist|schema cache|PGRST202/i.test(msg))
+        throw engineError('FINORA_SOURCE_POSTING_NOT_APPLIED',SOURCE_FN);
+      throw e;
+    }
+    if(!result||result.ok!==true)throw engineError('FINORA_RPC_FAILED','unexpected payload');
+    return {...result,engine:ENGINE};
+  }
   async function reverseVoucher(voucherId,reason,date,opts){
     const id=String(voucherId||'');const why=String(reason||'').trim();
     if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
@@ -145,5 +194,5 @@
       p_reason:String(input.reason||'')
     },opts&&opts.timeoutMs);
   }
-  window.FinoraPostingEngine={version:ENGINE,postEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();
