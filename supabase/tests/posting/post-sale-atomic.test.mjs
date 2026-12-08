@@ -17,6 +17,9 @@ const M7 = readFileSync(new URL('../../migrations/20261206060000_finora_stock_ka
 // گارد سازمان: رکورد بدون organization_id سازمان جاری را می‌گیرد.
 const M8 = readFileSync(new URL('../../migrations/20261208000000_finora_posting_rls_organization.sql', import.meta.url), 'utf8');
 const M9 = readFileSync(new URL('../../migrations/20261209000000_finora_post_sale_atomic.sql', import.meta.url), 'utf8');
+// F03: مرجع تعیین آرتیکل سمت سرور (بدون پروفایل، مسیر قبلی حفظ می‌شود).
+const MF1 = readFileSync(new URL('../../migrations/20261210000000_finora_server_side_posting_lines.sql', import.meta.url), 'utf8');
+const MF2 = readFileSync(new URL('../../migrations/20261210010000_finora_post_sale_authoritative_lines.sql', import.meta.url), 'utf8');
 
 const U = '11111111-1111-1111-1111-111111111111';
 const ORG = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -48,6 +51,7 @@ async function boot() {
   await installRecordsSchema(db); await installExistingRepoGuards(db);
   await installProfilesSchema(db); await installOrganizationSchema(db);
   await db.exec(M1); await db.exec(M7); await db.exec(M8); await db.exec(M9);
+  await db.exec(MF1); await db.exec(MF2);
   SHARED = db; return db;
 }
 
