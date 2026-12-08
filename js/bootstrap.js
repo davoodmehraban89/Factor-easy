@@ -57,8 +57,23 @@ if(finoraFontLink){
   finoraFontLink.addEventListener('load',applyFont,{once:true});
   if(finoraFontLink.sheet)applyFont();
 }
+// سنجش تفکیکی مسیر ورود: مستقل از بستهٔ افزونه‌ها بارگذاری می‌شود تا خرابی یک
+// افزونه، سنجش را از کار نیندازد و قرارداد «۱۴ ماژول» بسته دست‌نخورده بماند.
+function finoraLoadLoginPerf(){
+  return new Promise(resolve=>{
+    if(typeof window.finoraRecordLoginStage==='function')return resolve(true);
+    const el=document.createElement('script');
+    el.src='js/login-perf.js?v=20261210-login-perf-v1';
+    el.async=false;
+    el.onload=()=>resolve(true);
+    el.onerror=()=>resolve(false);
+    document.head.appendChild(el);
+  });
+}
 window.addEventListener('DOMContentLoaded',async()=>{
   const started=performance.now();
+  // موازی، نه سریالی: سنجش نباید در مسیر راه‌اندازی تأخیر بیندازد.
+  finoraLoadLoginPerf();
   const sources=FINORA_EXTENSION_BUNDLE_URL?[FINORA_EXTENSION_BUNDLE_URL]:FINORA_EXTENSION_SCRIPTS;
   const results=await Promise.allSettled(sources.map(finoraLoadScript));
   const failed=results.flatMap((r,i)=>r.status==='rejected'?[sources[i]]:[]);
@@ -70,6 +85,9 @@ window.addEventListener('DOMContentLoaded',async()=>{
     extensionRetryEnabled:true,
     extensionsReady:true
   });
+  // سنجش تفکیکی: پایان بارگذاری اجزا، یک مرحلهٔ مسیر ورود است.
+  if(typeof window.finoraRecordLoginStage==='function')
+    window.finoraRecordLoginStage('APP_ASSETS',window.FinoraStartupStatus.extensionLoadMs||0);
   if(failed.length){
     console.warn('Finora workspace assets unavailable; partial ERP is blocked.');
     window.finoraMarkAppAssetsFailed();

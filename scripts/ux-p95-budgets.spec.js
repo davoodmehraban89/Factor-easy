@@ -87,3 +87,67 @@ test('the invoice form opens within the 3s budget once the workspace is ready',a
   console.log('P95_FORM_OPEN_MS',JSON.stringify({samples,p95:v,budget:BUDGET.formOpen}));
   expect(v).toBeLessThanOrEqual(BUDGET.formOpen);
 });
+
+// اندازه‌گیری تفکیکی مسیر ورود: کتابچه یک عدد کلی نمی‌پذیرد. هر مرحله جدا
+// سنجیده می‌شود تا معلوم شود زمان کجا می‌رود (اجزا، مشخصات، اطلاعات شرکت، پوسته).
+test('the entry path is measured stage by stage, not as one opaque number',async({page})=>{
+  await page.goto(BASE,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>typeof enterApp==='function'&&window.FinoraStartupStatus?.extensionsReady===true,{timeout:20000});
+  const samples=[];
+  for(let i=0;i<3;i++){
+    const sample=await page.evaluate(async()=>{
+      if(typeof window.finoraResetLoginPerf==='function')window.finoraResetLoginPerf();
+      fetchCurrentUser=async()=>({id:'FINORA_UX_FIXTURE',username:'qa',email:'qa@example.invalid',
+        fullName:'QA',role:'admin',maxCompanies:2,subscription:{type:'lifetime',status:'active',endDate:'2099-12-31'}});
+      maybeMigrateLegacyData=()=>{};
+      sb.from=()=>({select:()=>({order(){return this;},async range(){return {data:[],error:null};}})});
+      sb.rpc=async()=>({data:null,error:null});
+      await enterApp();
+      return {sample:window.FinoraStartupStatus.lastLogin||null,
+        report:typeof window.finoraLoginPerfReport==='function'?window.finoraLoginPerfReport():''};
+    });
+    samples.push(sample);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>typeof enterApp==='function'&&window.FinoraStartupStatus?.extensionsReady===true,{timeout:20000});
+  }
+  const valid=samples.filter(s=>s&&s.sample&&s.sample.stages).map(s=>s.sample);
+  expect(valid.length).toBeGreaterThan(0);
+  const last=valid[valid.length-1];
+  // هر چهار مرحله باید اندازه‌گیری شده باشند — نه پرشِ بی‌صدا.
+  ['APP_ASSETS','ACCOUNT_CONTEXT','TENANT_RECORDS','SHELL_READY'].forEach(stage=>{
+    expect(typeof last.stages[stage],'stage '+stage+' measured').toBe('number');
+  });
+  // و گزارش متنی پشتیبانی باید همان نمونه‌ها را نشان دهد.
+  // گزارش از همان نشستی خوانده می‌شود که اندازه‌گیری در آن انجام شد (پس از
+  // reload گزارش صفر است، چون نمونه‌ها در حافظهٔ همان صفحه‌اند).
+  const report=(samples.filter(s=>s&&s.report).pop()||{report:''}).report;
+  expect(report).toContain('مسیر ورود');
+  expect(report).toContain('TENANT_RECORDS');
+  console.log('LOGIN_STAGE_SPLIT',JSON.stringify({stages:last.stages,total:last.total}));
+});
+
+// اگر سنجش تفکیکی واقعاً کار نکند، همهٔ اعداد صفر می‌مانند و «کندی ورود»
+// قابل تشخیص نیست. این سنجه یک تأخیر عمدی در یک مرحله می‌گذارد و می‌خواهد
+// همان مرحله بزرگ شود — نه مرحله‌های دیگر.
+test('a deliberately slow stage shows up in that stage only',async({page})=>{
+  await page.goto(BASE,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>typeof enterApp==='function'&&window.FinoraStartupStatus?.extensionsReady===true,{timeout:20000});
+  const out=await page.evaluate(async()=>{
+    if(typeof window.finoraResetLoginPerf==='function')window.finoraResetLoginPerf();
+    fetchCurrentUser=async()=>({id:'FINORA_UX_FIXTURE',username:'qa',email:'qa@example.invalid',
+      fullName:'QA',role:'admin',maxCompanies:2,subscription:{type:'lifetime',status:'active',endDate:'2099-12-31'}});
+    maybeMigrateLegacyData=()=>{};
+    sb.from=()=>({select:()=>({order(){return this;},async range(){return {data:[],error:null};}})});
+    sb.rpc=async()=>({data:null,error:null});
+    // تنها مرحلهٔ «اطلاعات شرکت» کند می‌شود.
+    const realPull=pullAll;
+    pullAll=async(o)=>{await new Promise(r=>setTimeout(r,160));return realPull?realPull(o):undefined;};
+    await enterApp();
+    return window.FinoraStartupStatus.lastLogin||null;
+  });
+  expect(out).not.toBeNull();
+  expect(out.stages.TENANT_RECORDS).toBeGreaterThanOrEqual(140);   // تأخیر به همان مرحله نسبت داده شد
+  expect(out.stages.ACCOUNT_CONTEXT).toBeLessThan(140);            // و به مرحله‌های دیگر نشت نکرد
+  expect(out.total).toBeGreaterThanOrEqual(140);
+  console.log('LOGIN_STAGE_ATTRIBUTION',JSON.stringify({stages:out.stages,total:out.total}));
+});
