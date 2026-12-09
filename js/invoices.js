@@ -545,25 +545,16 @@ async function finalizeInvoiceDocumentServer(invoiceId){
   };
   // قرارداد اتمیک فروش: سند و گردش انبار با هم، در یک تراکنش سرور. اگر
   // موجودی کافی نباشد هیچ سند قطعی و هیچ حرکت نیمه‌کاره‌ای باقی نمی‌ماند.
-  let result;
-  if(typeof engine.postSale==='function'){
-    result=await engine.postSale(payload);
-  }else{
-    // ترتیب روی این مسیر هم باید مثل مسیر اتمیک باشد: اول گردش انبار، بعد
-    // سند. اگر برعکس بود و انبار رد می‌شد، سندی بدون کاهش موجودی باقی
-    // می‌ماند. حرکت‌ها با کلید idempotency می‌روند، پس تکرار، آن‌ها را دوباره
-    // نمی‌سازد.
-    await moveSaleStockOnServer(inv);
-    result=await engine.postSourceEvent({
-      companyId:payload.companyId,fiscalYearId:payload.fiscalYearId,date:payload.date,
-      description:payload.description,reference:payload.reference,voucherType:payload.voucherType,
-      postingKind:payload.postingKind||payload.voucherType,
-      sourceType:payload.sourceType,sourceId:payload.sourceId,sourceVersion:payload.sourceVersion,
-      sourceCollection:payload.sourceCollection,lines
-    });
-    if(!result||result.ok!==true||!result.voucherId)
-      throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  // قرارداد اتمیک **الزامی** است. پیش از این، در نبود postSale سه نوشتن جدا انجام
+  // می‌شد (حرکت انبار، سپس سند، و اگر دومی رد می‌شد موجودی کم‌شده می‌ماند). این
+  // مسیر بسته شده است: بدون قرارداد اتمیک، درخواست **پیش از نخستین نوشتن** متوقف
+  // می‌شود و هیچ حرکت انبار یا سندی ساخته نمی‌شود.
+  if(typeof engine.postSale!=='function'){
+    const err=new Error('قطعی‌سازی فروش در این نسخه در دسترس نیست؛ سند و گردش انبار باید با هم و در یک تراکنش سرور ثبت شوند. صفحه را دوباره بارگذاری کنید و اگر ادامه داشت، به پشتیبانی گزارش دهید (کد: SALE_ATOMIC_REQUIRED).');
+    err.code='SALE_ATOMIC_REQUIRED';
+    throw err;
   }
+  const result=await engine.postSale(payload);
   if(!result||result.ok!==true||!result.voucherId)
     throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
   // وضعیت فقط از سرور می‌آید؛ رکورد محلی دستکاری نمی‌شود.
@@ -611,6 +602,32 @@ async function finalizeInvoiceDocument(invoiceId){
   refreshAllSurfaces();
   return v.id;
 }
+// پیام فارسی قابل‌اقدام برای کدهای سرور در مسیر فروش/ویرایش.
+// پیش از این، پیام خام انگلیسی سرور (`FINORA_ACCOUNT_NOT_IN_PROFILE: ...`) مستقیم
+// به کاربر می‌رسید؛ نه قابل‌فهم بود و نه می‌گفت چه کاری شود. هر کد یک اقدام دارد.
+const FINORA_POSTING_FA_MESSAGES={
+  SALE_ATOMIC_REQUIRED:'قطعی‌سازی فروش در این نسخه در دسترس نیست؛ سند و گردش انبار باید با هم و در یک تراکنش سرور ثبت شوند. صفحه را دوباره بارگذاری کنید و اگر ادامه داشت، به پشتیبانی گزارش دهید.',
+  FINORA_POSTING_DIRECTION_MISMATCH:'جهت بدهکار/بستانکار این سند با تنظیم پروفایل ثبت خودکار شرکت نمی‌خواند؛ سند ثبت نشد. تنظیمات حسابداری ← پروفایل‌های ثبت خودکار را بررسی کنید.',
+  FINORA_POSTING_DIRECTION_MISSING:'سند ردیف بدهکار لازم را ندارد؛ سند ثبت نشد. ردیف‌های حسابداری فاکتور را بررسی کنید.',
+  FINORA_POSTING_PROFILE_MISSING:'برای این نوع سند، پروفایل ثبت خودکار فعالی تعریف نشده است؛ سند ثبت نشد. تنظیمات حسابداری ← پروفایل‌های ثبت خودکار را تکمیل کنید.',
+  FINORA_POSTING_PROFILE_AMBIGUOUS:'برای این نوع سند بیش از یک پروفایل فعال وجود دارد؛ سند ثبت نشد. فقط یکی را فعال نگه دارید.',
+  FINORA_POSTING_PROFILE_INCOMPLETE:'پروفایل ثبت خودکار این نوع سند حساب بدهکار یا بستانکار ندارد؛ تکمیلش کنید.',
+  FINORA_POSTING_PROFILE_SELF:'در پروفایل ثبت خودکار، حساب بدهکار و بستانکار یکی است؛ اصلاحش کنید.',
+  FINORA_ACCOUNT_NOT_IN_PROFILE:'یکی از حساب‌های سند در پروفایل ثبت خودکار این نوع نیست؛ سند ثبت نشد. کدینگ حساب‌ها را بررسی کنید.',
+  FINORA_AMOUNT_NOT_AUTHORITATIVE:'جمع سند با مبلغ فاکتور نمی‌خواند؛ سند ثبت نشد. ردیف‌ها و مبلغ فاکتور را بررسی کنید.',
+  FINORA_SOURCE_IMMUTABLE:'این سند قبلاً قطعی شده و قابل تغییر مستقیم نیست؛ برای اصلاح، سند اصلاحی/برگشتی ثبت کنید.',
+  FINORA_SOURCE_NOT_DRAFT:'فقط پیش‌نویس قابل ویرایش است؛ این سند قبلاً قطعی شده است.',
+  FINORA_STOCK_INSUFFICIENT:'موجودی انبار برای این فروش کافی نیست؛ هیچ سندی ثبت نشد. موجودی را بررسی یا انبار دیگری انتخاب کنید.',
+  FINORA_WAREHOUSE_UNKNOWN:'انبار انتخاب‌شده برای این شرکت تعریف نشده است؛ سند ثبت نشد.',
+  FINORA_POSTING_KIND_REQUIRED:'نوع سند برای ثبت خودکار مشخص نیست؛ سند ثبت نشد.'
+};
+function finoraPostingErrorMessage(e){
+  const raw=String((e&&e.message)||e||'');
+  const code=String((e&&e.code)||'')||(raw.match(/FINORA_[A-Z_]+/)||[''])[0];
+  const fa=FINORA_POSTING_FA_MESSAGES[code];
+  if(fa)return fa+' (کد: '+code+')';
+  return 'قطعی‌سازی تأیید نشد: '+raw;
+}
 async function finalizeInvoiceDocumentUi(id){
   const inv=getMyInvoices().find(i=>i.id===id);
   if(!inv||invoiceDocumentStatus(inv)!=='draft')return alert('فقط پیش‌نویس قابل قطعی‌سازی است.');
@@ -620,7 +637,7 @@ async function finalizeInvoiceDocumentUi(id){
     // خطای کنترل دسترسی باید همان پیام فارسی روشن را نشان دهد، نه کد فنی.
     const code=String((e&&e.code)||'');
     const capability=/FINORA_CAPABILITY_REQUIRED/.test(String((e&&e.message)||''))?'create':'';
-    let msg=(e&&e.persian)?e.persian:('قطعی‌سازی تأیید نشد: '+(e&&e.message||e));
+    let msg=(e&&e.persian)?e.persian:finoraPostingErrorMessage(e);
     if(capability&&!/دسترسی/.test(msg))
       msg='برای قطعی‌سازی و ثبت سند در حسابداری دسترسی «ایجاد» لازم است؛ از مدیر سازمان درخواست شود.';
     if(code==='FINORA_CAPABILITY_REQUIRED'&&!/دسترسی/.test(msg))

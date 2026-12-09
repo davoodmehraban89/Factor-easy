@@ -70,7 +70,8 @@
     if (open === false) el.hidden = true;
   }
   function report(){
-    const lines = ['گزارش ورود فینورا', 'نسخهٔ صفحه: ' + (window.FinoraBuildStamp || 'نامشخص')];
+    const metaStamp = document.querySelector('meta[name="finora-build"]')?.getAttribute('content') || '';
+    const lines = ['گزارش ورود فینورا', 'نسخهٔ صفحه: ' + (window.FinoraBuildStamp || metaStamp || 'نامشخص')];
     if (history.length) {
       const last = history[history.length - 1];
       const STAGE_LABEL2 = Object.assign({}, STAGE_LABEL);
