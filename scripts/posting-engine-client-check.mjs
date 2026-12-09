@@ -326,6 +326,31 @@ async function main() {
       err && err.code === 'FINORA_WAREHOUSE_UNKNOWN', err && err.code);
   }
 
+  // ---------------------------------------------------------------- F03 (بند ۶)
+  // سرور پروفایل را با نوع ثبت انتخاب می‌کند؛ اگر پاکت، نوع ثبت را نفرستد
+  // ثبت با «نبود پروفایل» رد می‌شود، هرچند پروفایل همان نوع وجود دارد.
+  {
+    let seen = null;
+    const w = makeWindow(async (fn, args) => { seen = args.p_event; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' });
+    check('F03-CLI-1', 'پاکت ثبت، نوع ثبت (postingKind) را صریح برای انتخاب پروفایل می‌فرستد',
+      seen && seen.postingKind === 'sale', seen && seen.postingKind);
+  }
+  {
+    let seen = null;
+    const w = makeWindow(async (fn, args) => { seen = args.p_event; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceType: 'purchase', voucherType: 'purchase', postingKind: 'purchase', sourceCollection: 'purchases' });
+    check('F03-CLI-2', 'نوع ثبت صریح بر مقدار پیش‌فرض اولویت دارد',
+      seen && seen.postingKind === 'purchase', seen && seen.postingKind);
+  }
+  {
+    let seen = null;
+    const w = makeWindow(async (fn, args) => { seen = args.p_event; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, voucherType: undefined, sourceType: 'expense', sourceCollection: 'expenses' });
+    check('F03-CLI-3', 'بی‌نوعِ صریح، نوع ثبت از نوع منبع پر می‌شود (نه خالی)',
+      seen && seen.postingKind === 'expense', seen && seen.postingKind);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {

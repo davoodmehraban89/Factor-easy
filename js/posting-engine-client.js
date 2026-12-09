@@ -48,6 +48,9 @@
       description:String(ev.description||''),
       reference:String(ev.reference||''),
       voucherType:String(ev.voucherType||ev.sourceType||'manual'),
+      // F03: سرور مرجع انتخاب پروفایل ثبت خودکار است؛ نوع ثبت باید صریح برود
+      // وگرنه ثبت با «نبود پروفایل» رد می‌شود، هرچند پروفایل همان نوع وجود دارد.
+      postingKind:String(ev.postingKind||ev.voucherType||ev.sourceType||'manual'),
       sourceType:String(ev.sourceType||'manual'),
       sourceId:String(ev.sourceId||''),
       sourceVersion:Number(ev.sourceVersion||1),
