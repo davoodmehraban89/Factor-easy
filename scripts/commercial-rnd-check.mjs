@@ -17,5 +17,13 @@ ok(html.includes('js/commercial-rnd.js'),'Commerce slice must be loaded.');
 ok(!html.includes('🧾 فاکتور فروش</button>')&&!html.includes('🛒 فاکتور خرید</button>'),'Invoice form must not duplicate sale/purchase shortcut buttons beside the document heading.');
 ok(!fs.readFileSync('js/ux-hardening-r2.js','utf8').includes('finora-commerce-toolbar'),'Invoice workspace must not duplicate sale/purchase/pre-invoice workflow buttons above the form.');
 ok(['sale','purchase','pre_invoice','contract_statement'].every(v=>commerce.includes('<option value="'+v+'"')),'Context-specific document selectors must retain existing purchase and sales document types.');
-ok(purchase.includes("jePostSourceRecord('purchase',record)"),'Purchase posting must remain automatic.');
+// این گیت قبلاً «ثبت خودکار خرید» را الزام می‌کرد، یعنی همان رفتاری که خرید را
+// با سند مرورگری و پیش از تأیید سرور «قطعی» می‌کرد. قرارداد فعلی (مرحلهٔ ۳):
+// ذخیرهٔ عادی = پیش‌نویس + سند موقت با تأیید سرور، و قطعی‌سازی اقدام جداست.
+ok(!purchase.includes("jePostSourceRecord('purchase',record)"),
+  'Purchase save must not post a voucher in the browser; it saves a draft and finalize is a separate action.');
+ok(purchase.includes('purchasePersistDraft(')&&purchase.includes("mode:'draft'"),
+  'Purchase save must persist a draft through the server contract (mode draft).');
+ok(purchase.includes('async function finalizePurchaseDocument('),
+  'Purchase finalize must be a separate explicit action.');
 console.log('Commercial R&D invariants passed.');
