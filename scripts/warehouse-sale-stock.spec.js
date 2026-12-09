@@ -118,7 +118,7 @@ async function seedFixture(page){
 async function finalizeSale(page,id){
   return await page.evaluate(async x=>{
     try{ const v=await finalizeInvoiceDocument(x); return {ok:true,voucherId:v}; }
-    catch(e){ return {ok:false,error:String(e.message)}; }
+    catch(e){ return {ok:false,error:String(e.message),code:String((e&&e.code)||'')}; }
   },id);
 }
 
@@ -225,7 +225,11 @@ test('a two-item sale moves only the rows the server accepted, and a failing sec
   expect(invState.documentStatus).not.toBe('posted');
 });
 
-test('without the atomic sale contract the stock still moves before the voucher is written',async({page})=>{
+test('without the atomic sale contract the sale stops before any write',async({page})=>{
+  // این گیت قبلاً عکسِ قرارداد را می‌سنجید: «بدون postSale، انبار حرکت می‌کند و
+  // بعد سند نوشته می‌شود». همان رفتار در دور ششم به‌عنوان نقص بسته شد (بند ۲):
+  // نوشتن‌های مستقل می‌توانستند نیمه‌کاره بمانند. انتظار فعلی = توقف پیش از
+  // نخستین نوشتن، با کد SALE_ATOMIC_REQUIRED و پیام فارسی.
   const {moves,state,order,server}=await openApp(page);
   await seedFixture(page);
   await page.evaluate(()=>{
@@ -237,28 +241,20 @@ test('without the atomic sale contract the stock still moves before the voucher 
       itemsText:'کالای آزمون و کالای دوم',grandTotal:1500,vat:0,accountingStatus:'draft',documentStatus:'draft'}];
     refreshAllSurfaces();
   });
-  const ok=await finalizeSale(page,'INV-P3F');
-  expect(ok.ok).toBe(true);
-  const seq=order.slice();
-  // هر دو حرکت انبار **پیش از** نوشتن سند، نه پس از آن.
-  expect(seq.filter(x=>x.startsWith('move:')).length).toBe(2);
-  expect(seq.indexOf('post')).toBeGreaterThan(-1);
-  expect(seq.lastIndexOf('move:SKU-2')).toBeLessThan(seq.indexOf('post'));
-
-  // و اگر انبار رد کند، هیچ سندی نوشته نمی‌شود.
-  order.length=0;
-  state.refuseRow='SKU-2';
-  await page.evaluate(()=>{
-    datastore.invoices.push({id:'INV-P3G',ownerUserId:currentUser.id,companyId:'CO-P3',kind:'formal',number:'P3-7',date:getJalaliNumeric(),
-      warehouseId:'WH1',contactName:'مشتری آزمون',items:[{productId:'P1',qty:1,price:1000},{productId:'P2',qty:1,price:500}],
-      itemsText:'کالای آزمون و کالای دوم',grandTotal:1500,vat:0,accountingStatus:'draft',documentStatus:'draft'});
-    refreshAllSurfaces();
-  });
-  // شمارش سند روی سرور شبیه‌سازی‌شده (نه اندازهٔ کل جدول: خودِ seed هم می‌نویسد).
   const vouchers=()=>[...server.values()].filter(r=>r.collection==='journalVouchers').length;
   const before=vouchers();
-  const failed=await finalizeSale(page,'INV-P3G');
-  expect(failed.ok).toBe(false);
+  const blocked=await finalizeSale(page,'INV-P3F');
+  // ۱) رد شدن با کد قرارداد، و ۲) هیچ نوشتنی: نه حرکت انبار، نه سند، نه ترتیب کهنه.
+  expect(blocked.ok).toBe(false);
+  expect(blocked.code).toBe('SALE_ATOMIC_REQUIRED');
+  expect(order.filter(x=>x.startsWith('move:')).length).toBe(0);
   expect(order).not.toContain('post');
   expect(vouchers()).toBe(before);
+  expect(moves.length).toBe(0);
+  // فاکتور هم دست‌نخورده می‌ماند (پیش‌نویس).
+  const invState=await page.evaluate(()=>{
+    const i=getMyInvoices().find(x=>x.id==='INV-P3F')||{};
+    return {accountingStatus:i.accountingStatus||'',documentStatus:i.documentStatus||''};
+  });
+  expect(invState.accountingStatus).toBe('draft');
 });
