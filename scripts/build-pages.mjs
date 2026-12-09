@@ -120,7 +120,36 @@ fs.writeFileSync(bootstrapPath,originalBootstrap.replace(marker,
   'const FINORA_EXTENSION_BUNDLE_URL="js/finora-extension-bundle.js?v='+bundleHash+'";'));
 
 html=bundleFinoraPagesBlockingScripts(html,out);
-fs.writeFileSync(path.join(out,'index.html'),html);
+// این دو فایل باید **پیش از** محاسبهٔ شناسه نوشته شوند؛ وگرنه شناسه از محتوایی
+// ساخته می‌شود که هنوز کامل نیست و بازتولیدپذیر نخواهد بود.
 fs.writeFileSync(path.join(out,'js','generated-event-handlers.js'),generated);
 fs.writeFileSync(path.join(out,'js','generated-dynamic-handlers.js'),dynamic);
+
+// شناسهٔ ساخت: «گزارش ورود» باید بتواند بگوید کاربر کدام نسخه را دیده است.
+// از خود هش بایل‌های ساخته‌شده ساخته می‌شود و در دو جا می‌نشیند:
+//   • متاتگ finora-build در <head> (قابل خواندن از صفحهٔ منتشرشده)
+//   • فایل js/build-stamp.js که «گزارش ورود» می‌خواند.
+// مقدار پیش‌فرض صریح «نامشخص» است؛ اگر این جای‌گذاری انجام نشود، آزمون
+// گزارش ورود شکست می‌خورد (نه اینکه بی‌صدا «نامشخص» سبز شود).
+// متاتگ در سورس با مقدار «dev» هست؛ همین‌جا با هش واقعی جای‌گذاری می‌شود.
+html=html.replace(/name="finora-build"\s+content="[^"]*"/i,'name="finora-build" content="__FINORA_BUILD__"');
+// فایل‌های ورودی هش: فقط JSهای ساخته‌شده. index.html و build-stamp.js خودشان
+// شناسه را در خود دارند، پس در هش نمی‌آیند (وگرنه دوری می‌شد و شناسه
+// بازتولیدپذیر نبود). با همین فهرست می‌توان شناسه را از خروجی منتشرشده
+// دوباره ساخت و بررسی کرد که واقعاً همین کد است.
+const stampFiles=['js/core.js','js/invoices.js','js/posting-engine-client.js',
+  'js/organization-rbac.js','js/login-incident.js','js/finora-extension-bundle.js','js/generated-event-handlers.js',
+  'js/generated-dynamic-handlers.js'];
+const stampHash=createHash('sha256');
+for(const f of stampFiles){
+  const fpath=path.join(out,f);
+  if(fs.existsSync(fpath))stampHash.update(fs.readFileSync(fpath));
+}
+const buildStamp=stampHash.digest('hex').slice(0,12);
+html=html.replace('content="__FINORA_BUILD__"','content="'+buildStamp+'"');
+fs.writeFileSync(path.join(out,'js','build-stamp.js'),
+  '// ساخته‌شده در build-pages.mjs — نسخهٔ همین خروجی Pages.\n'+
+  'window.FinoraBuildStamp="'+buildStamp+'";\n');
+fs.writeFileSync(path.join(out,'index.html'),html);
+console.log('Pages build stamp: '+buildStamp);
 console.log(`Pages artifact built: ${handlers.length} static + ${dynamicHandlers} runtime inline handlers externalized; diag.html intentionally excluded.`);
