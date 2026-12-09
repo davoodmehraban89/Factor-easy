@@ -59,6 +59,10 @@
       // جداست. اگر mode از این پاکت حذف شود، سرور همیشه posted می‌کند و کلاینت
       // مجبور می‌شود سند را در مرورگر بسازد (همان نقصی که بسته شد).
       mode:ev.mode==='draft'?'draft':undefined,
+      // قطعی‌سازی پیش‌نویس متصل: سرور باید بداند کدام سند موقت ارتقا یابد.
+      // اگر این فیلد از allow-list حذف شود، سرور سند **دوم** می‌سازد و
+      // پیش‌نویس یتیم می‌ماند (شاهد: security gate finalize-linked-draft).
+      voucherId:ev.voucherId?String(ev.voucherId):undefined,
       lines:normalizeLines(ev.lines)
     };
   }
@@ -245,6 +249,46 @@
     return {...result,engine:ENGINE,atomic:true};
   }
   // ------------------------------------------------------------------------
+  // Issues #245 / #246 — قطعی‌سازی انبار اقدام جداگانه است، نه اثر جانبی ذخیره.
+  //
+  // قبل: دکمهٔ «ثبت قطعی گردش» رکورد را با status='posted' خودِ کلاینت می‌نوشت و
+  // سرور هم می‌پذیرفت؛ هیچ مجوزی به نام approve در کد نبود. پس هر عضو با
+  // inventory:create اثر انبار و سند قطعی می‌ساخت.
+  // بعد: نوشتن = پیش‌نویس؛ effect فقط از finora_inventory_approve که مجوز
+  // 'approve' را در سرور می‌سنجد. پیام موفقیت فقط با ok===true سرور.
+  // ------------------------------------------------------------------------
+  function inventoryApproveError(code){
+    const map={
+      FINORA_INVENTORY_APPROVE_DENIED:'مجوز «تأیید انبار» لازم است؛ این کار را به تأییدکنندهٔ انبار بسپارید.',
+      FINORA_INVENTORY_APPROVE_REQUIRED:'قطعی‌سازی انبار فقط از دکمهٔ «تأیید» انجام می‌شود.',
+      FINORA_INVENTORY_RECORD_NOT_FOUND:'رکورد انبار پیدا نشد؛ ابتدا پیش‌نویس را ذخیره کنید.',
+      FINORA_STOCK_INSUFFICIENT:'موجودی انبار برای این خروج کافی نیست.',
+      FINORA_WAREHOUSE_UNKNOWN:'انبار شناخته نشد.',
+      FINORA_INVENTORY_PAYLOAD_INVALID:'کالا و انبار برای تأیید لازم است.'
+    };
+    return map[code]||'تأیید انبار انجام نشد؛ پیام سرور: '+code;
+  }
+  async function inventoryApprove(input,opts){
+    const i=input||{};
+    const recordId=String(i.recordId||'');
+    const collection=String(i.collection||'stockMovements');
+    if(!recordId)throw engineError('FINORA_INVENTORY_RECORD_REQUIRED');
+    const fn=collection==='inventoryCounts'?'finora_inventory_count_approve':'finora_inventory_approve';
+    let result;
+    try{
+      result=await rpc(fn,{p_record_id:recordId,p_payload:i.payload||{}},opts&&opts.timeoutMs);
+    }catch(e){
+      const code=(e&&(e.code||(String(e.message||'').match(/FINORA_[A-Z_]+/)||[''])[0]))||'FINORA_RPC_FAILED';
+      const err=engineError(code,String(e&&e.message||''));
+      err.persian=inventoryApproveError(code);
+      throw err;
+    }
+    // موفقیت فقط با تأیید صریح سرور؛ نه با خوش‌بینی کلاینت.
+    if(!result||result.ok!==true||result.status!=='posted')
+      throw engineError('FINORA_INVENTORY_APPROVE_UNCONFIRMED','server did not confirm the approval');
+    return {...result,engine:ENGINE,atomic:true};
+  }
+  // ------------------------------------------------------------------------
   // فروش اتمیک: گردش انبار هر ردیف و سند حسابداری در یک تراکنش سرور.
   //
   // چرا این تابع جدا از postSourceEvent است: در مسیر قدیمی اول سند قطعی می‌شد
@@ -302,5 +346,5 @@
       throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
     return {...result,engine:ENGINE,atomic:true};
   }
-  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,postSale,updateSourceEvent,stockMove,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,postSale,updateSourceEvent,stockMove,inventoryApprove,inventoryApproveError,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();

@@ -252,8 +252,12 @@ function paymentPostingLinesPreview(kind,source){
   try{
     datastore.journalVouchers=[];datastore.journalLines=[];datastore.journalLineDimensions=[];
     const v=jeAutoPost(kind,source);
+    // تفصیلی‌های هر آرتیکل باید همراه بیایند؛ سرور همان‌ها را می‌نویسد.
+    // بدون این، هر برگشت/اصلاحِ سندِ سرورساخته با «تفصیلی الزامی» شکست می‌خورد.
     const lines=(datastore.journalLines||[]).filter(l=>l.voucherId===v.id).map(l=>({
-      accountId:l.accountId,debit:Number(l.debit||0),credit:Number(l.credit||0),description:l.description||''}));
+      accountId:l.accountId,debit:Number(l.debit||0),credit:Number(l.credit||0),description:l.description||'',
+      dimensions:(datastore.journalLineDimensions||[]).filter(d=>d.journalLineId===l.id)
+        .map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));
     if(!lines.length)throw new Error('آرتیکل‌های سند قابل ساخت نیستند.');
     return lines;
   }finally{
@@ -285,6 +289,62 @@ async function paymentPersistDraft(payload){
   return payload;
 }
 window.paymentPersistDraft=paymentPersistDraft;
+// ---------------------------------------------------------------------------
+// قطعی‌سازی دریافت/پرداخت — اقدام جداگانه، همان قرارداد خرید (#238).
+// قبل: پیش‌نویس ساخته می‌شد ولی هیچ راهی برای قطعی‌کردن آن از UI نبود؛
+//       «مدیریت اسناد» فقط سند موقت را نشان می‌داد.
+// بعد: همان سند موقت قطعی می‌شود (سند دوم ساخته نمی‌شود) و وضعیت منبع فقط
+//       با پاسخ تأییدشدهٔ سرور عوض می‌شود.
+// ---------------------------------------------------------------------------
+function paymentDocumentStatus(p){
+  if(!p)return 'none';
+  if(p.accountingStatus==='posted'||p.documentStatus==='posted')return 'posted';
+  if(p.accountingStatus==='draft'||p.documentStatus==='draft')return 'draft';
+  return 'none';
+}
+async function finalizePaymentDocument(id){
+  if(typeof requireWrite==='function'&&!requireWrite())throw new Error('مجوز قطعی‌سازی دریافت/پرداخت ندارید.');
+  const p=(datastore.payments||[]).find(x=>x.id===id);
+  if(!p)throw new Error('دریافت/پرداخت پیدا نشد.');
+  if(paymentDocumentStatus(p)==='posted')return p.journalVoucherId;
+  if(paymentDocumentStatus(p)!=='draft')throw new Error('فقط پیش‌نویس دریافت/پرداخت قابل قطعی‌سازی است.');
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.postSourceEvent!=='function')
+    throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است؛ قطعی‌سازی انجام نشد.');
+  const kind=p.direction==='outbound'?'payment':'receipt';
+  const lines=paymentPostingLinesPreview(kind,p);
+  const fy=typeof jeFiscalForDate==='function'?jeFiscalForDate(p.date):null;
+  if(!fy)throw new Error('برای تاریخ این سند سال مالی باز وجود ندارد.');
+  const result=await engine.postSourceEvent({companyId:p.companyId,fiscalYearId:fy.id,date:p.date,
+    description:(kind==='payment'?'پرداخت':'دریافت')+' — '+(p.contactName||p.id),
+    reference:String(p.reference||p.id),voucherType:kind,postingKind:kind,
+    sourceType:kind,sourceId:p.id,sourceVersion:Number(p.accountingVersion||1),
+    sourceCollection:'payments',voucherId:p.journalVoucherId,
+    sourceData:{amount:p.amount,contactId:p.contactId,invoiceId:p.invoiceId||'',date:p.date},
+    lines});
+  if(!result||result.ok!==true||!result.voucherId)
+    throw new Error('سرور قطعی‌سازی دریافت/پرداخت را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  p.accountingStatus='posted';p.documentStatus='posted';
+  if(typeof saveDatastore==='function')saveDatastore();
+  if(typeof runSync==='function')await runSync();
+  // سند قطعی‌شده باید از سرور بازخوانی شود تا سند محلی ساختگی نداشته باشیم.
+  try{if(typeof pullAll==='function')await pullAll();}catch(_){}
+  if(typeof refreshAllSurfaces==='function')refreshAllSurfaces();
+  return result.voucherId;
+}
+async function paymentFinalizeAction(id){
+  try{
+    const vid=await finalizePaymentDocument(id);
+    alert('دریافت/پرداخت قطعی شد (سند '+vid+').');
+  }catch(e){
+    alert('قطعی‌سازی انجام نشد: '+String((e&&e.code)||(e&&e.message)||e));
+  }
+  if(typeof renderPayments==='function')renderPayments();
+}
+window.finalizePaymentDocument=finalizePaymentDocument;
+window.paymentFinalizeAction=paymentFinalizeAction;
+window.paymentDocumentStatus=paymentDocumentStatus;
+
 
 function editPayment(id){
   const p=paymentCurrentVisible(id);if(!p)return;
@@ -321,6 +381,8 @@ function renderPayments(){
    .slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   body.innerHTML=rows.length?rows.map(p=>{const displayDate=/^\d{4}\/\d{2}\/\d{2}$/.test(String(p.date||''))?p.date:new Date(p.date).toLocaleDateString('fa-IR');return `<tr><td>${escP(displayDate)}</td><td>${escP(paymentDirectionLabel(p.direction))}</td><td>${escP(p.contactName)}</td><td>${escP(paymentMethodLabel(p.method))}</td><td>${num(p.amount).toLocaleString('fa-IR')}</td><td>${escP(p.reference||'-')}</td><td>${paymentPostingStatus(p)==='posted'&&paymentCanAmend(p)?
   '<button class="btn btn-secondary btn-inline" onclick="editPayment(&#39;'+escP(p.id)+'&#39;)">اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deletePayment(&#39;'+escP(p.id)+'&#39;)">ابطال ثبت</button>':
+  paymentPostingStatus(p)==='draft'?
+  '<button class="btn btn-primary btn-inline" onclick="paymentFinalizeAction(&#39;'+escP(p.id)+'&#39;)">قطعی‌سازی</button>':
   paymentPostingStatus(p)==='reversed'?'ابطال‌شده':
   '<button class="btn btn-secondary btn-inline" disabled title="نیازمند تطبیق ثبت‌های مرتبط">نیازمند تطبیق</button>'}</td></tr>`}).join(''):'<tr><td colspan="7" style="text-align:center">هنوز دریافت یا پرداختی ثبت نشده است.</td></tr>';
 }

@@ -265,8 +265,14 @@
     if(!(amount>0))throw new Error('مبلغ فاکتور خرید معتبر نیست.');
     const credit=prof.creditAccountId||'';
     if(!prof.debitAccountId||!credit)throw new Error('پروفایل ثبت خودکار خرید حساب بدهکار یا بستانکار ندارد.');
-    return [{accountId:prof.debitAccountId,debit:amount,credit:0,description:'خرید — '+(p.number||p.id)},
-            {accountId:credit,debit:0,credit:amount,description:'خرید — '+(p.number||p.id)}];
+    // تفصیلی‌های اجباری (مثلاً طرف حساب) باید همراه آرتیکل بیایند؛ سرور همان
+    // مجموعه را می‌نویسد و گردش بعدی (تقویم/برگشت) به آن تکیه می‌کند.
+    const dims=typeof jeDimensionAssignmentsForContext==='function'
+      ? (a)=>jeDimensionAssignmentsForContext(a,{contactId:p.supplierId||'',projectId:p.projectId||'',
+          branchId:p.branchId||'',contractId:p.contractId||'',costCenterId:p.costCenterId||''})
+      : ()=>[];
+    return [{accountId:prof.debitAccountId,debit:amount,credit:0,description:'خرید — '+(p.number||p.id),dimensions:dims(prof.debitAccountId)},
+            {accountId:credit,debit:0,credit:amount,description:'خرید — '+(p.number||p.id),dimensions:dims(credit)}];
   }
 
   // ------------------------------------------------- ذخیرهٔ خرید پیش از تأیید سرور ممنوع

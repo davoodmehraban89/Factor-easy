@@ -9,9 +9,13 @@ function expensePostingLinesPreview(kind,source){
   try{
     datastore.journalVouchers=[];datastore.journalLines=[];datastore.journalLineDimensions=[];
     const v=jeAutoPost(kind,source);
+    // تفصیلی حفظ می‌شود (همان دلیل payments.js): سند سرورساخته باید بدون
+    // از دست دادن تفصیلی، در مسیر اصلاح/برگشت قابل استفاده باشد.
     const lines=(datastore.journalLines||[]).filter(l=>l.voucherId===v.id).map(l=>({
       accountId:l.accountId,debit:Number(l.debit||0),credit:Number(l.credit||0),
-      description:l.description||''}));
+      description:l.description||'',
+      dimensions:(datastore.journalLineDimensions||[]).filter(d=>d.journalLineId===l.id)
+        .map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));
     if(!lines.length)throw new Error('آرتیکل‌های سند قابل ساخت نیستند.');
     return lines;
   }finally{
