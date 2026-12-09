@@ -55,6 +55,10 @@
       sourceId:String(ev.sourceId||''),
       sourceVersion:Number(ev.sourceVersion||1),
       number:ev.number?String(ev.number):undefined,
+      // مرحلهٔ ۳ (خرید): «ذخیرهٔ عادی» سند را موقت می‌گذارد؛ قطعی‌سازی اقدام
+      // جداست. اگر mode از این پاکت حذف شود، سرور همیشه posted می‌کند و کلاینت
+      // مجبور می‌شود سند را در مرورگر بسازد (همان نقصی که بسته شد).
+      mode:ev.mode==='draft'?'draft':undefined,
       lines:normalizeLines(ev.lines)
     };
   }
