@@ -86,6 +86,9 @@ jobs:
         run: node --test supabase/tests/posting/posted-source-immutability.test.mjs
       - name: Sync path guards (the client never writes records directly)
         run: node --test supabase/tests/posting/sync-path-guards.test.mjs
+      - name: Source delete with dependents (F02 - server-side, audited, atomic)
+        run: node supabase/tests/posting/source-delete-audit.test.mjs
+
       - name: Server-side posting lines (F03 - accounts decided by the server, not the client)
         run: node --test supabase/tests/posting/server-side-posting-lines.test.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
@@ -250,6 +253,10 @@ jobs:
           declared=$(npx playwright test scripts/login-acceptance.spec.js --list 2>/dev/null | grep -c '›')
           if [ "$declared" -lt 10 ]; then echo "expected at least 10 login scenarios, found $declared"; exit 1; fi
           echo "login-acceptance: $declared scenarios ran on the generated Pages output"
+
+      - name: Access control (F02) on the real generated Pages output
+        run: |
+          npx playwright test scripts/access-control-f02.spec.js --reporter=list --workers=1
 
       - name: About support on generated Pages
         run: |

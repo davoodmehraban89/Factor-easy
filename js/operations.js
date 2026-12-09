@@ -191,11 +191,95 @@ function resetExpense(){ee='';clr(['trx-amount-input','trx-desc-input']);if($('t
 window.cancelExpenseEdit=resetExpense;
 window.editExpense=function(id){const e=getMyExpenses().find(x=>x.id===id);if(!e)return;ee=id;refreshExpenseContacts();$('trx-kind-input').value=e.kind;$('trx-category-input').value=e.category;$('trx-contact-select').value=e.contactId||'';refreshExpenseProjects();$('trx-project-select').value=e.projectId||'';$('trx-amount-input').value=fmt(e.amount);$('trx-desc-input').value=e.desc||'';btn('expense-save-btn','expense-edit-cancel-btn',true,'','💾 ذخیره اصلاحات');switchView('view-expenses');};
 window.commitSaveExpense=function(){if(!requireWrite()||!currentUser)return;const amount=parseFormattedNumber($('trx-amount-input').value);if(amount<=0){alert('مبلغ معتبر نیست.');return;}const contactId=$('trx-contact-select')?.value||'',contact=getMyContacts().find(x=>x.id===contactId),projectId=$('trx-project-select')?.value||'',companyId=getMySettings().default_company_id||getMyCompanies()[0]?.id||'';const p={kind:$('trx-kind-input').value,category:$('trx-category-input').value,companyId,contactId,contactName:contact?.name||'',projectId,amount,desc:$('trx-desc-input').value||''};if(ee){const e=datastore.expenses.find(x=>x.id===ee&&x.ownerUserId===currentUser.id);if(!e)return;if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(e,'هزینه/درآمد');}catch(err){alert(err.message);return;}}Object.assign(e,p);alert('سند اصلاح شد.');}else{const rec={id:'TRX_'+Date.now(),ownerUserId:currentUser.id,...p,date:getJalaliNumeric()};datastore.expenses.push(rec);if(typeof jePostSourceRecord==='function'){try{jePostSourceRecord(rec.kind==='income'?'income':'expense',rec);}catch(err){datastore.expenses=datastore.expenses.filter(x=>x.id!==rec.id);alert('رکورد ثبت نشد: '+err.message);return;}}}saveDatastore();resetExpense();refreshAllSurfaces();};
-window.deleteExpense=function(id){if(!requireWrite())return;const source=getMyExpenses().find(x=>x.id===id);if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(source,'هزینه/درآمد');}catch(e){alert(e.message);return;}}if(!confirm('این سند حذف شود؟'))return;if(ee===id)resetExpense();datastore.expenses=datastore.expenses.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
+window.deleteExpense=async function(id){
+  if(!requireWrite())return;
+  const source=getMyExpenses().find(x=>x.id===id);
+  if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(source,'هزینه/درآمد');}catch(e){alert(e.message);return;}}
+  if(typeof finoraDeleteCapability==='function'&&!finoraDeleteCapability())return finoraRefuseUnauthorizedDelete('هزینه/درآمد');
+  if(!confirm('این سند و سند حسابداری وابسته‌اش حذف شود؟'))return;
+  const r=await window.FinoraSourceDelete.remove(source?.kind==='income'?'income':'expense',id,source?.companyId||'');
+  if(!r.ok){alert(window.FinoraSourceDelete.explain(r));return;}
+  if(ee===id)resetExpense();
+  datastore.expenses=datastore.expenses.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));
+  if(typeof window.FinoraSourceDelete.resync==='function')await window.FinoraSourceDelete.resync();
+  else saveDatastore();
+};
 window.renderExpenses=function(){const tb=$('expenses-ledger-table-body'),list=getMyExpenses();if(!tb)return;refreshExpenseContacts();const projectName=e=>{const c=getMyContacts().find(x=>x.id===e.contactId);for(const p of (c?.projects||[])){if(p.id===e.projectId)return p.name;const s=(p.subprojects||[]).find(x=>x.id===e.projectId);if(s)return p.name+' / '+s.name;}return e.projectId?'پروژه حذف/تغییر یافته':'—';};tb.innerHTML=list.length?list.map(e=>`<tr><td>${esc(e.kind)}</td><td>${esc(e.category)}</td><td>${esc(e.contactName||'—')}</td><td>${esc(projectName(e))}</td><td>${esc(e.desc)}</td><td>${fmt(e.amount)}</td><td><button class="btn btn-secondary btn-inline" onclick="editExpense('${e.id}')">✏️ اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deleteExpense('${e.id}')">حذف</button></td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px">موردی ثبت نشده است.</td></tr>';};
 
 // فاکتور فروش: حذف در کنار ویرایش/چاپ
-window.deleteInvoice=function(id){const source=getMyInvoices().find(x=>x.id===id);if(typeof invoiceDocumentStatus==='function'&&(!source||!['draft','operational'].includes(invoiceDocumentStatus(source)))){alert('حذف مستقیم اسناد قطعی یا قدیمی مجاز نیست؛ از مدیریت اسناد استفاده کنید.');return;}if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(source,'فاکتور فروش');}catch(e){alert(e.message);return;}}if(typeof getMyPayments==='function'&&getMyPayments().some(p=>p.invoiceType==='sale'&&p.invoiceId===id)){alert('برای این فاکتور دریافت ثبت شده است؛ برای حفظ سابقه مالی ابتدا تخصیص دریافت را اصلاح کنید.');return;}if(!requireWrite())return;if(typeof finoraDeleteCapability==='function'&&!finoraDeleteCapability())return finoraRefuseUnauthorizedDelete('فاکتور');if(!confirm('این فاکتور حذف شود؟'))return;datastore.invoices=datastore.invoices.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));if(typeof finoraAuditDelete==='function')finoraAuditDelete('invoice',id,source?.number||source?.id||'');saveDatastore();refreshAllSurfaces();};
+window.deleteInvoice=async function(id){
+  const source=getMyInvoices().find(x=>x.id===id);
+  if(typeof invoiceDocumentStatus==='function'&&(!source||!['draft','operational'].includes(invoiceDocumentStatus(source)))){alert('حذف مستقیم اسناد قطعی یا قدیمی مجاز نیست؛ از مدیریت اسناد استفاده کنید.');return;}
+  if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(source,'فاکتور فروش');}catch(e){alert(e.message);return;}}
+  if(typeof getMyPayments==='function'&&getMyPayments().some(p=>p.invoiceType==='sale'&&p.invoiceId===id)){alert('برای این فاکتور دریافت ثبت شده است؛ برای حفظ سابقه مالی ابتدا تخصیص دریافت را اصلاح کنید.');return;}
+  if(!requireWrite())return;
+  if(typeof finoraDeleteCapability==='function'&&!finoraDeleteCapability())return finoraRefuseUnauthorizedDelete('فاکتور');
+  if(!confirm('این فاکتور و سند وابسته‌اش حذف شود؟'))return;
+  const r=await window.FinoraSourceDelete.remove('invoice',id,source?.companyId||'');
+  if(!r.ok){alert(window.FinoraSourceDelete.explain(r));return;}
+  // پس از تأیید سرور، آینهٔ محلی به‌روز می‌شود؛ حسابرسی را سرور نوشته است.
+  datastore.invoices=datastore.invoices.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));
+  if(typeof window.FinoraSourceDelete.resync==='function')await window.FinoraSourceDelete.resync();
+  else saveDatastore();
+};
 const ri=window.renderInvoices;window.renderInvoices=function(){ri();document.querySelectorAll('#invoice-archive-table-body tr').forEach(tr=>{const edit=tr.querySelector('button[onclick^="editInvoice"]');if(!edit)return;const m=(edit.getAttribute('onclick')||'').match(/editInvoice\('([^']+)'\)/);if(!m)return;const cell=tr.lastElementChild;if(cell&&!cell.querySelector('.delete-invoice')){const b=document.createElement('button');b.className='btn btn-danger btn-inline delete-invoice';b.style.cssText='padding:4px 8px;font-size:12px;min-height:30px';b.textContent='حذف';b.onclick=()=>deleteInvoice(m[1]);cell.appendChild(b);}});};
 try{if(currentUser)refreshAllSurfaces();}catch(e){console.error('crud init',e);}
+})();
+// ============================================================================
+// F02 (سمت رابط) — حذف سند دارای سند وابسته فقط از سرور.
+//
+// چرا: پیش‌تر حذف فاکتور/هزینه در خود مرورگر انجام می‌شد و سند دفتری و
+// ردیف‌های وابسته دست‌نخورده در پایگاه‌داده می‌ماندند (یا برعکس). حالا:
+//   ۱) قابلیت «حذف» در رابط سنجیده می‌شود (تجربهٔ کاربر)؛
+//   ۲) تصمیم نهایی و حذف اتمیک در سرور انجام می‌شود
+//      (`finora_delete_source_with_dependents`)؛
+//   ۳) اگر سرور رد کند، **هیچ چیز** در رابط حذف نمی‌شود و هیچ رکورد حسابرسی
+//      ساختگی ساخته نمی‌شود؛ پیام همان کد سرور است؛
+//   ۴) پس از موفقیت، وضعیت از خود سرور بازخوانی می‌شود (نه از حافظهٔ مرورگر).
+// ============================================================================
+window.FinoraSourceDelete = (function () {
+  const COLLECTION_OF = {invoice: 'invoices', sale: 'invoices', purchase: 'purchases',
+    payment: 'payments', receipt: 'payments', expense: 'expenses', income: 'expenses'};
+  function rpc() { return (typeof sb !== 'undefined' && sb && sb.rpc) ? sb.rpc.bind(sb) : null; }
+  // حذف از سرور؛ نتیجه همیشه صریح است: {ok:true,...} یا {ok:false,code}
+  async function remove(entity, id, companyId) {
+    const collection = COLLECTION_OF[String(entity || '').toLowerCase()] || '';
+    if (!collection) return {ok: false, code: 'FINORA_SOURCE_TYPE_INVALID'};
+    const call = rpc();
+    if (!call) return {ok: false, code: 'FINORA_SERVER_UNAVAILABLE'};
+    try {
+      const {data, error} = await call('finora_delete_source_with_dependents',
+        {p_collection: collection, p_id: id, p_company: companyId || null});
+      if (error) {
+        // PostgREST کد SQLSTATE را در `code` و متن پایدار FINORA_* را در
+        // `message` می‌گذارد؛ برای کاربر، متن پایدار گویاست نه SQLSTATE.
+        const text = String(error.message || '');
+        const stable = text.match(/FINORA_[A-Z_]+/);
+        const fallback = String(error.code || 'FINORA_DELETE_FAILED');
+        return {ok: false, code: stable ? stable[0] : fallback, message: text};
+      }
+      return Object.assign({ok: true}, data || {});
+    } catch (e) {
+      const known = (String(e && e.message || e).match(/FINORA_[A-Z_]+/) || ['FINORA_NETWORK'])[0];
+      return {ok: false, code: known, message: String(e && e.message || e)};
+    }
+  }
+  const MESSAGES = {
+    FINORA_SOURCE_POSTED_IMMUTABLE: 'این سند سند حسابداری قطعی دارد و برای حفظ سابقه قابل حذف نیست.',
+    FINORA_SOURCE_NOT_FOUND: 'این سند پیدا نشد یا دسترسی حذف آن را ندارید.',
+    FINORA_DELETE_FORBIDDEN: 'برای حذف این سند دسترسی «حذف» لازم است؛ از مدیر سازمان درخواست شود.',
+    FINORA_SOURCE_COMPANY_MISMATCH: 'این سند به شرکت جاری تعلق ندارد.',
+    FINORA_LICENSE_REQUIRED: 'اشتراک فعال لازم است.',
+    FINORA_AUTH_REQUIRED: 'نشست شما معتبر نیست؛ دوباره وارد شوید.',
+    FINORA_SERVER_UNAVAILABLE: 'ارتباط با سرور برقرار نشد؛ چیزی حذف نشد.'
+  };
+  function explain(result) {
+    return MESSAGES[result.code] || ('حذف انجام نشد (' + result.code + ').');
+  }
+  // پس از موفقیت: بازخوانی از سرور تا رابط آینهٔ واقعیت باشد.
+  async function resync() {
+    try { if (typeof pullAll === 'function') await pullAll({}); } catch (_) {}
+    try { if (typeof refreshAllSurfaces === 'function') refreshAllSurfaces(); } catch (_) {}
+  }
+  return {remove, explain, resync, COLLECTION_OF};
 })();
