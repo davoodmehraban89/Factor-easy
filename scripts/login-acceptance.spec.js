@@ -358,6 +358,9 @@ test('A9 — پاسخ دیررس تلاش اول پس از یک ورود موف�
   expect(first.outcome).toBe('failed');
   expect(first.code).toBe('TIMEOUT_TENANT_READS');
   expect(first.user).toBe(null);
+  // پاسخ پروفایل تلاش اول واقعاً نگه داشته شده است (وگرنه آزمون بی‌محتوا می‌شد).
+  expect(state.held).toBe(1);
+  expect(state.profiles).toBe(1);
   expect(first.screenVisible).toBe(true);
   expect(first.retryVisible).toBe(true);
   expect(state.held).toBe(1);                       // پاسخ تلاش اول واقعاً نگه داشته شده
@@ -464,6 +467,12 @@ test('A9 — پاسخ دیررس تلاش اول پس از یک ورود موف�
   // دقیقاً دو تلاش و دو نتیجه: یکی ناموفق (timeout) و یکی موفق.
   const outcomes = await page.evaluate(() => window.FinoraLoginIncident.history().map(h => h.outcome));
   expect(outcomes).toEqual(['failed', 'success']);
+  // شمارش واقعی درخواست‌ها: هر تلاش یک درخواست رمز، و پروفایل تلاش اول + تلاش
+  // دوم (پاسخ دیررس دومین پروفایل نبود؛ نگه‌داشتن فقط روی پروفایل اول بود).
+  console.log('A9_REQUESTS ' + JSON.stringify({token: state.token, profiles: state.profiles, held: state.held,
+    records: state.records, outcomes}));
+  expect(state.token).toBe(2);
+  expect(state.profiles).toBe(2);
 });
 
 test('A10 — دو تب با نشست مشترک: هر تب یک نتیجه، یک درخواست رمز، و شرکت درست', async ({context}) => {
@@ -525,14 +534,41 @@ test('A10 — دو تب با نشست مشترک: هر تب یک نتیجه، ی
   }
   // ۴) هر تلاش یک پایان صریح دارد
   for (const t of [t1, t2]) expect(['success', 'failed']).toContain(t.outcomes[0]);
-  // ۵) تعداد واقعی درخواست‌های رمز: حداکثر یکی برای هر تب، و اگر یک تب از
-  //    نشست مشترک استفاده کرد، تب دیگر رمز نمی‌فرستد.
+  // ۵) قرارداد نشست مشترک، به‌صورت **قابل‌سنجش**:
+  //    الف) هر تبی که دکمه را زده، دقیقاً یک درخواست رمز فرستاده (۰ یعنی بی‌نتیجه،
+  //         بیشتر از ۱ یعنی تکرار بی‌دلیل همان تلاش).
+  //    ب) تعداد کل درخواست‌های رمز ۱ یا ۲ است: اگر یک تب نشست مشترک را دیده باشد،
+  //        ۱ می‌شود؛ اگر هر دو هم‌زمان وارد شده باشند، ۲ — ولی در هر دو حالت
+  //        **هویت و شرکت یکی است**. صفر درخواست یعنی هیچ ورودی رخ نداده و سبز نیست.
+  //    ج) تعداد ورودهای موفق دست‌کم یکی است و هر موفقیت هویت درست دارد.
   const tokens = s1.token + s2.token;
+  console.log('A10_REQUESTS ' + JSON.stringify({tokens, t1: s1.token, t2: s2.token,
+    outcomes: [t1.outcomes, t2.outcomes], users: [t1.user, t2.user],
+    companies: [t1.company, t2.company]}));
+  expect(s1.token).toBe(1);
+  expect(s2.token).toBe(1);
   expect(tokens).toBeGreaterThanOrEqual(1);
   expect(tokens).toBeLessThanOrEqual(2);
-  // ۶) و هیچ صفحه‌ای بی‌هویت و بی‌نتیجه سبز نشده است
-  expect(t1.user === null && t1.screenVisible === false).toBe(false);
-  expect(t2.user === null && t2.screenVisible === false).toBe(false);
+  const successes = [t1, t2].filter(t => t.outcomes[0] === 'success');
+  expect(successes.length).toBeGreaterThanOrEqual(1);
+  for (const t of successes) {
+    expect(t.user).toBe(QA.userId);
+    expect(t.company).toBe(QA.companyName);
+    expect(t.shellVisible).toBe(true);
+  }
+  // دو هویت یا دو شرکت مختلف در هیچ حالتی مجاز نیست.
+  const identities = new Set([t1.user, t2.user].filter(Boolean));
+  expect([...identities]).toEqual([QA.userId]);
+  // ۶) و هیچ صفحه‌ای بی‌هویت و بی‌نتیجه سبز نشده است: تبی که وارد نشد باید
+  //    فرم را نشان دهد یا پیام روشن داشته باشد؛ نه صفحهٔ خالی و نه «موفق».
+  for (const t of [t1, t2]) {
+    if (t.user === null) {
+      expect(t.screenVisible || t.status.length > 0).toBe(true);
+      expect(t.outcomes[0]).not.toBe('success');
+    }
+  }
+  expect(t1.user === null && t1.screenVisible === false && !t1.status).toBe(false);
+  expect(t2.user === null && t2.screenVisible === false && !t2.status).toBe(false);
 });
 
 test('A11 — گزینه‌های enterApp از زنجیرهٔ افزونه‌ها تا هسته می‌رسند و ویجت فرعی ورود را نمی‌شکند', async ({page}) => {
@@ -628,4 +664,77 @@ test('A13 — خطای یک ویجت اختیاری کاربر را بیرون �
   expect(survived.view).toBe(true);
   expect(survived.screen).toBe(false);            // فرم ورود برنگشت
   expect(survived.lastOutcome).toBe('success');   // نتیجهٔ ورود عوض نشد
+});
+
+test('A10b — تب دوم با نشست مشترک موجود: نتیجهٔ صریح دارد و هرگز صفحهٔ بی‌هویتِ بی‌پیام نمی‌ماند', async ({context}) => {
+  test.setTimeout(120000);
+  // قرارداد: اگر تبی وارد شده باشد، تبی که بعد باز می‌شود یا نشست را برمی‌دارد
+  // (هویت + شرکت + نمای کاری) یا صریحاً فرم ورود با پیام نشان می‌دهد. حالت سوم —
+  // صفحهٔ باز، بی‌هویت، بی‌نتیجه، بی‌پیام — همان چیزی است که نباید سبز شود.
+  const first = await context.newPage();
+  await installSupabase(first, {});
+  await boot(first);
+  await first.fill('#auth-email', QA.email);
+  await first.fill('#auth-password', 'qa-not-a-real-password');
+  await first.evaluate(() => document.getElementById('auth-login-button').click());
+  await first.waitForFunction(() => !window.FinoraLoginIncident.current() && window.authBusy !== true, null, {timeout: 40000});
+  const entered = await first.evaluate(() => {
+    const h = window.FinoraLoginIncident.history().slice(-1)[0] || {};
+    return {outcome: h.outcome, user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null};
+  });
+  expect(entered.outcome).toBe('success');
+  expect(entered.user).toBe(QA.userId);
+
+  // تب دوم: همان نشست مشترک (همان context = همان localStorage).
+  const second = await context.newPage();
+  const s2 = await installSupabase(second, {});
+  await second.goto(BASE, {waitUntil: 'domcontentloaded'});
+  await second.waitForFunction(() => window.FinoraLoginActionsBound === true, null, {timeout: 30000});
+  // پایان مسیر بازیابی/ورود در تب دوم: تا وقتی وضعیت «در حال انجام» است صبر
+  // می‌کنیم؛ نمونه‌برداری در میانهٔ بازیابی، آزمون را بی‌معنا می‌کرد.
+  await second.waitForFunction(() => {
+    const st = document.getElementById('auth-login-status')?.dataset.state || '';
+    const hasUser = typeof currentUser !== 'undefined' && currentUser;
+    return window.authBusy !== true && !window.__finoraRestorePending
+      && !window.FinoraLoginIncident.current()
+      && (hasUser ? st !== 'loading' : st !== 'loading');
+  }, null, {timeout: 45000, polling: 100});
+
+  const secondState = await second.evaluate(() => {
+    const vv = el => !!(el && (el.offsetWidth || el.offsetHeight));
+    return {
+      user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null,
+      company: typeof currentUser !== 'undefined' && currentUser ? currentUser.organizationName : null,
+      shellVisible: vv(document.getElementById('module-rail')),
+      workView: vv(document.getElementById('view-dashboard')) || vv(document.querySelector('.view-pane')),
+      screenVisible: vv(document.getElementById('auth-screen')),
+      status: (document.getElementById('auth-login-status')?.textContent || '').trim(),
+      formUsable: (() => { const b = document.getElementById('auth-login-button'); return !!(b && !b.disabled); })()
+    };
+  });
+  const diag = await second.evaluate(() => ({
+    startup: window.FinoraStartupStatus,
+    history: window.FinoraLoginIncident.history().map(h => [h.outcome, h.code, h.failedStage]),
+    statusState: document.getElementById('auth-login-status')?.dataset.state,
+    restorePending: window.__finoraRestorePending
+  }));
+  console.log('A10b_SECOND ' + JSON.stringify(secondState) + ' counters=' + JSON.stringify({token: s2.token, profiles: s2.profiles, companies: s2.companies, records: s2.records}) + ' diag=' + JSON.stringify(diag));
+
+  if (secondState.user) {
+    // نشست مشترک برداشته شد: همان هویت و همان شرکت، بدون درخواست رمز تازه.
+    expect(secondState.user).toBe(QA.userId);
+    expect(secondState.company).toBe(QA.companyName);
+    expect(secondState.shellVisible).toBe(true);
+    expect(secondState.workView).toBe(true);
+    expect(secondState.screenVisible).toBe(false);
+    // نشست مشترک: هیچ درخواست رمز تازه‌ای در تب دوم.
+    expect(s2.token).toBe(0);
+    // وضعیت پایانی «آماده» است، نه «در حال دریافت» رهاشده.
+    expect(String(secondState.status)).not.toMatch(/در حال/);
+  } else {
+    // یا صریحاً فرم ورود با امکان تلاش: نه صفحهٔ خالی و نه «موفق».
+    expect(secondState.screenVisible).toBe(true);
+    expect(secondState.formUsable).toBe(true);
+    expect(secondState.status.length + String(secondState.formUsable)).toBeGreaterThan(0);
+  }
 });
