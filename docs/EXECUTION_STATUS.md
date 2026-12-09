@@ -661,6 +661,12 @@ GitHub شکست خورد** (`Fetching artifact metadata failed`، مرحلهٔ �
 | سایت عمومی `factoreasy.ir` | فایل‌ها برابر build؛ رفتار حادثه درست |
 | دستگاه مالک | **هنوز اجرا نشده** — تنها شاهدی که در دسترس من نیست (نیاز به گزارش بی‌حساسیت «گزارش ورود») |
 
+**نشر نهایی این دور:** `a638210` → Deploy با خطای زیرساختی GitHub (`Fetching artifact metadata failed`) → PR #321 →
+**`6502025`** با `Deploy gated Pages = success`. بازخوانی زنده: `js/core.js`، `js/login-incident.js` و `index.html`
+هر سه بایت‌به‌بایت برابر build (`MATCH`)، و `core.js` سروشده شامل `AUTH_INVALID_CREDENTIALS` و
+`finoraEssentialSurfaceState` است. آزمون زندهٔ رفتار: تلاش اول `BOOT_ACCOUNT_UNAVAILABLE` با فرم و «تلاش دوباره»،
+تلاش دوم با رمز نادرست `AUTH_INVALID_CREDENTIALS` و **بدون موفقیت کاذب**.
+
 ### ۶) کارهای باز (به ترتیب)
 1. **دستگاه مالک:** یک گزارش بی‌حساسیت از «گزارش ورود» برای یک ورود واقعی (کد مرحله/کد خطا، بدون ایمیل/رمز).
 2. **F02 (بند ۵):** پیش‌نویس مالی دارای سند وابسته + دو نقش مجاز/غیرمجاز + خواندن از سرور مستقل.
