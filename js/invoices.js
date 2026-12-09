@@ -539,7 +539,7 @@ async function finalizeInvoiceDocumentServer(invoiceId){
   const payload={
     companyId:inv.companyId,fiscalYearId:fy.id,date:inv.date||getJalaliNumeric(),
     description:'فروش — '+(inv.number||inv.id),reference:String(inv.number||''),
-    voucherType:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.accountingVersion||1),
+    voucherType:'sale',postingKind:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.accountingVersion||1),
     sourceCollection:'invoices',lines,
     warehouseCode:stockLines.warehouseCode,stockLines:stockLines.lines
   };
@@ -549,16 +549,20 @@ async function finalizeInvoiceDocumentServer(invoiceId){
   if(typeof engine.postSale==='function'){
     result=await engine.postSale(payload);
   }else{
+    // ترتیب روی این مسیر هم باید مثل مسیر اتمیک باشد: اول گردش انبار، بعد
+    // سند. اگر برعکس بود و انبار رد می‌شد، سندی بدون کاهش موجودی باقی
+    // می‌ماند. حرکت‌ها با کلید idempotency می‌روند، پس تکرار، آن‌ها را دوباره
+    // نمی‌سازد.
+    await moveSaleStockOnServer(inv);
     result=await engine.postSourceEvent({
       companyId:payload.companyId,fiscalYearId:payload.fiscalYearId,date:payload.date,
       description:payload.description,reference:payload.reference,voucherType:payload.voucherType,
+      postingKind:payload.postingKind||payload.voucherType,
       sourceType:payload.sourceType,sourceId:payload.sourceId,sourceVersion:payload.sourceVersion,
       sourceCollection:payload.sourceCollection,lines
     });
     if(!result||result.ok!==true||!result.voucherId)
       throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
-    // مسیر قدیمی (موتور بدون قرارداد اتمیک): موجودی پس از سند.
-    await moveSaleStockOnServer(inv);
   }
   if(!result||result.ok!==true||!result.voucherId)
     throw new Error('سرور قطعی‌سازی را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
@@ -612,7 +616,18 @@ async function finalizeInvoiceDocumentUi(id){
   if(!inv||invoiceDocumentStatus(inv)!=='draft')return alert('فقط پیش‌نویس قابل قطعی‌سازی است.');
   if(!confirm('فاکتور '+(inv.number||'')+' قطعی و در دفترکل ثبت شود؟ پس از آن اصلاح مستقیم ممکن نیست.'))return;
   try{await finalizeInvoiceDocument(id);alert('فاکتور و سند حسابداری روی سرور قطعی شد.');renderDocumentManagement();}
-  catch(e){alert('قطعی‌سازی تأیید نشد: '+e.message)}
+  catch(e){
+    // خطای کنترل دسترسی باید همان پیام فارسی روشن را نشان دهد، نه کد فنی.
+    const code=String((e&&e.code)||'');
+    const capability=/FINORA_CAPABILITY_REQUIRED/.test(String((e&&e.message)||''))?'create':'';
+    let msg=(e&&e.persian)?e.persian:('قطعی‌سازی تأیید نشد: '+(e&&e.message||e));
+    if(capability&&!/دسترسی/.test(msg))
+      msg='برای قطعی‌سازی و ثبت سند در حسابداری دسترسی «ایجاد» لازم است؛ از مدیر سازمان درخواست شود.';
+    if(code==='FINORA_CAPABILITY_REQUIRED'&&!/دسترسی/.test(msg))
+      msg='برای این کار در حسابداری دسترسی لازم را ندارید؛ از مدیر سازمان درخواست شود.';
+    alert(msg);
+    if(typeof window!=='undefined')window.__finoraLastFinalizeError=String((e&&e.code)||''); 
+  }
 }
 
 // Pilot only: a posted sale is NEVER turned back into a mutable posted record.

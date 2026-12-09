@@ -103,6 +103,18 @@ window.hasFinoraCapability=function(moduleKey,capability='read'){
   if(currentUser.isOrganizationOwner)return true;
   return (currentUser.modulePermissions||[]).some(p=>(p.module_key===moduleKey||p.module_key==='full_suite')&&Array.isArray(p.capabilities)&&p.capabilities.includes(capability));
 };
+// تصمیم «نوشتن در حسابداری» در همان دامنه‌ای گرفته می‌شود که currentUser و
+// hasFinoraCapability واقعاً در آن‌اند. لایهٔ آداپتور ثبت (js/posting-engine-client.js)
+// نمی‌تواند به `currentUser` دسترسی مطمئن داشته باشد؛ اگر خودش حدس بزند، یا کار
+// مجاز را می‌بندد یا بی‌مجوز را رد نمی‌کند.
+window.finoraAccountingWriteAllowed=function(capability){
+  if(!currentUser)return false;
+  if(currentUser.isOrganizationOwner)return true;
+  const list=Array.isArray(currentUser.modulePermissions)?currentUser.modulePermissions:[];
+  // کاربر در دامنهٔ RBAC سازمانی نیست: مالکیت/مجوز را خود سرور می‌سنجد.
+  if(!currentUser.organizationId&&!list.length)return true;
+  try{return Boolean(hasFinoraCapability('accounting',capability));}catch(_){return false}
+};
 const legacyPullAll=pullAll;
 pullAll=async function(options={}){
   const signal=options?.signal;

@@ -351,6 +351,58 @@ async function main() {
       seen && seen.postingKind === 'expense', seen && seen.postingKind);
   }
 
+  // -------------------------------------------- F02/F03 کنترل دسترسی پیش از درخواست
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true }, error: null }; });
+    w.finoraAccountingWriteAllowed = () => false;      // نقش غیرمجاز
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-4', 'نقش بی‌مجوز «ثبت»: هیچ درخواستی به سرور نمی‌رود و کد صریح برمی‌گردد',
+      err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
+    check('F03-CLI-5', 'پیام کنترل دسترسی فارسی و روشن است',
+      err && /دسترسی/.test(String(err.persian || '')), err && err.persian);
+  }
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, edited: true }, error: null }; });
+    w.finoraAccountingWriteAllowed = (c) => c === 'read'; // فقط مشاهده
+    let err = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-6', 'نقش فقط‌خواننده نمی‌تواند ویرایش سند پیوندخورده را شروع کند',
+      err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
+  }
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    w.finoraAccountingWriteAllowed = (c) => c === 'create';
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-7', 'نقش دارای «ایجاد» می‌تواند ثبت کند (گارد مانع کار مجاز نیست)',
+      !err && called, err && err.code);
+  }
+
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    // کاربر بدون سازمان: تصمیم مالکیت/مجوز سرور است، نه گارد محلی.
+    w.finoraAccountingWriteAllowed = () => true;
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-8', 'کاربر بدون سازمان با گارد محلی بی‌دلیل بسته نمی‌شود (تصمیم سرور)',
+      !err && called, err && err.code);
+  }
+
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, voucherId: 'JV1' }, error: null }; });
+    w.finoraAccountingWriteAllowed = () => false;
+    let err = null;
+    try { await w.FinoraPostingEngine.postSale({ ...goodEvent, warehouseCode: 'WH1', stockLines: [] }); } catch (e) { err = e; }
+    check('F03-CLI-9', 'مسیر فروش اتمیک هم پیش از درخواست مجوز «ایجاد» را می‌سنجد',
+      err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {
