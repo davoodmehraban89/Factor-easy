@@ -245,7 +245,11 @@ jobs:
           python3 -m http.server 4173 >/tmp/finora-http.log 2>&1 &
           sleep 1
           npx playwright test scripts/login-acceptance.spec.js --reporter=list --workers=1
-          echo "login-acceptance: $(npx playwright test scripts/login-acceptance.spec.js --list 2>/dev/null | grep -c '›' ) scenarios declared"
+          echo "— شاهد: سناریوهای پذیرش ورود که همین حالا روی _site اجرا شدند —"
+          npx playwright test scripts/login-acceptance.spec.js --list 2>/dev/null | grep '›'
+          declared=$(npx playwright test scripts/login-acceptance.spec.js --list 2>/dev/null | grep -c '›')
+          if [ "$declared" -lt 10 ]; then echo "expected at least 10 login scenarios, found $declared"; exit 1; fi
+          echo "login-acceptance: $declared scenarios ran on the generated Pages output"
 
       - name: About support on generated Pages
         run: |

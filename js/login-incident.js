@@ -182,7 +182,11 @@
     const stageName = tool.stage;
     tool.failedStage = stageName;
     finish(tool, 'failed', code, stageName + (detail ? ' · ' + detail : ''));
+    // پایان تلاش با مهلت: اول گزارش/پیام خطا ثبت می‌شود، بعد کار در حال اجرا
+    // واقعاً متوقف می‌شود؛ ترتیب برعکس باعث می‌شد کارِ متوقف‌شده آخرین وضعیت
+    // («در حال دریافت…») را روی پیام خطا بنویسد.
     if (typeof window.finoraLoginFailure === 'function') window.finoraLoginFailure(code, stageName, tool.id);
+    try { if (typeof window.__finoraAbortActiveEntry === 'function') window.__finoraAbortActiveEntry(); } catch (_) {}
   }
   function cancel(tool, reason){
     if (!tool || tool.finished) return;

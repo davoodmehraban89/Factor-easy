@@ -63,6 +63,6 @@ if(typeof applyLicenseDurationChange==='function')applyLicenseDurationChange=asy
  if(ok&&currentUser?.id===uid){currentUser=await fetchCurrentUser({id:uid});await pullAll();refreshAllSurfaces()}
  return ok
 };
-if(typeof enterApp==='function'){const baseEnter=enterApp;enterApp=async function(authUser){const r=await baseEnter(authUser);if(r&&r.ok===true&&currentUser)applyLicensedUI();return r}}
+if(typeof enterApp==='function'){const baseEnter=enterApp;enterApp=async function(authUser,options){const r=await baseEnter(authUser,options);if(r&&r.ok===true&&currentUser)applyLicensedUI();return r}}
 applyLicensedUI();
 })();
