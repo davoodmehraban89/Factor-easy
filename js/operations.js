@@ -190,7 +190,19 @@ window.refreshExpenseProjects=refreshExpenseProjects;
 function resetExpense(){ee='';clr(['trx-amount-input','trx-desc-input']);if($('trx-contact-select'))$('trx-contact-select').value='';refreshExpenseProjects();btn('expense-save-btn','expense-edit-cancel-btn',false,'➕ ثبت سند','💾 ذخیره اصلاحات');}
 window.cancelExpenseEdit=resetExpense;
 window.editExpense=function(id){const e=getMyExpenses().find(x=>x.id===id);if(!e)return;ee=id;refreshExpenseContacts();$('trx-kind-input').value=e.kind;$('trx-category-input').value=e.category;$('trx-contact-select').value=e.contactId||'';refreshExpenseProjects();$('trx-project-select').value=e.projectId||'';$('trx-amount-input').value=fmt(e.amount);$('trx-desc-input').value=e.desc||'';btn('expense-save-btn','expense-edit-cancel-btn',true,'','💾 ذخیره اصلاحات');switchView('view-expenses');};
-window.commitSaveExpense=function(){if(!requireWrite()||!currentUser)return;const amount=parseFormattedNumber($('trx-amount-input').value);if(amount<=0){alert('مبلغ معتبر نیست.');return;}const contactId=$('trx-contact-select')?.value||'',contact=getMyContacts().find(x=>x.id===contactId),projectId=$('trx-project-select')?.value||'',companyId=getMySettings().default_company_id||getMyCompanies()[0]?.id||'';const p={kind:$('trx-kind-input').value,category:$('trx-category-input').value,companyId,contactId,contactName:contact?.name||'',projectId,amount,desc:$('trx-desc-input').value||''};if(ee){const e=datastore.expenses.find(x=>x.id===ee&&x.ownerUserId===currentUser.id);if(!e)return;if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(e,'هزینه/درآمد');}catch(err){alert(err.message);return;}}Object.assign(e,p);alert('سند اصلاح شد.');}else{const rec={id:'TRX_'+Date.now(),ownerUserId:currentUser.id,...p,date:getJalaliNumeric()};datastore.expenses.push(rec);if(typeof jePostSourceRecord==='function'){try{jePostSourceRecord(rec.kind==='income'?'income':'expense',rec);}catch(err){datastore.expenses=datastore.expenses.filter(x=>x.id!==rec.id);alert('رکورد ثبت نشد: '+err.message);return;}}}saveDatastore();resetExpense();refreshAllSurfaces();};
+window.commitSaveExpense=function(){if(!requireWrite()||!currentUser)return;const amount=parseFormattedNumber($('trx-amount-input').value);if(amount<=0){alert('مبلغ معتبر نیست.');return;}const contactId=$('trx-contact-select')?.value||'',contact=getMyContacts().find(x=>x.id===contactId),projectId=$('trx-project-select')?.value||'',companyId=getMySettings().default_company_id||getMyCompanies()[0]?.id||'';const p={kind:$('trx-kind-input').value,category:$('trx-category-input').value,companyId,contactId,contactName:contact?.name||'',projectId,amount,desc:$('trx-desc-input').value||''};if(ee){const e=datastore.expenses.find(x=>x.id===ee&&x.ownerUserId===currentUser.id);if(!e)return;if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(e,'هزینه/درآمد');}catch(err){alert(err.message);return;}}Object.assign(e,p);alert('سند اصلاح شد.');}else{
+    // قرارداد مرحلهٔ ۳: ثبت = پیش‌نویس + سند **موقت** با تأیید سرور.
+    // این تعریف، تعریف هم‌نام در expenses.js را سایه می‌اندازد (بارگذاری دیرتر)،
+    // پس اصلاح باید همین‌جا باشد؛ وگرنه اصلاح آن فایل در زمان اجرا بی‌اثر است.
+    const rec={id:'TRX_'+Date.now(),ownerUserId:currentUser.id,...p,date:getJalaliNumeric()};
+    if(typeof window.expensePersistDraft!=='function'){alert('مسیر ثبت هزینه/درآمد بارگذاری نشده است.');return;}
+    void window.expensePersistDraft(rec).then(saved=>{
+      alert('هزینه/درآمد به‌صورت پیش‌نویس ذخیره شد (سند موقت '+(saved.journalVoucherId||'')+'). برای ثبت قطعی، از «مدیریت اسناد» قطعی‌سازی کنید.');
+      resetExpense();refreshAllSurfaces();
+    }).catch(err=>{alert('رکورد ثبت نشد: '+String((err&&err.message)||err));refreshAllSurfaces();});
+    return;
+  }
+  saveDatastore();resetExpense();refreshAllSurfaces();};
 window.deleteExpense=async function(id){
   if(!requireWrite())return;
   const source=getMyExpenses().find(x=>x.id===id);

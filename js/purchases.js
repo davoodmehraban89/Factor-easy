@@ -66,7 +66,10 @@
     const linked=typeof jeSourceVoucher==='function'?jeSourceVoucher(p):null;
     if(linked?.status==='reversed'||p.accountingStatus==='reversed')return 'reversed';
     if(linked?.status==='posted')return 'posted';
-    if(p.accountingStatus==='draft'&&!p.journalVoucherId)return 'draft';
+    // پیش‌نویس خرید **همیشه** پیوندی به سند موقت دارد (قرارداد ذخیرهٔ عادی).
+    // شرط قبلی «بدون پیوند» بود، پس خرید پیش‌نویسِ پیوندخورده legacy_review
+    // شناخته می‌شد و قابل قطعی‌سازی نبود.
+    if(p.accountingStatus==='draft')return 'draft';
     return 'legacy_review';
   }
   window.purchaseDocumentStatus=purchaseDocumentStatus;
@@ -250,6 +253,122 @@
     $('pur-subtotal').innerText=fmt(sub);$('pur-vat').innerText=fmt(vat);$('pur-grand').innerText=fmt(after+vat);
     return {sub,disc,vat,grand:after+vat};
   };
+  // ---------------------------------------------------------------- پیش‌نمایش آرتیکل خرید
+  // همان چیزی که پروفایل ثبت خودکار شرکت تعیین می‌کند: خرید بدهکار، و طرف
+  // بستانکار نقد (خرید نقدی) یا حساب پرداختنی (خرید نسیه).
+  function purchasePostingLinesPreview(p){
+    const companyId=p.companyId||afCompanyId();
+    const profiles=(datastore.postingProfiles||[]).filter(x=>x.companyId===companyId&&x.kind==='purchase'&&x.active!==false);
+    if(profiles.length!==1)throw new Error(profiles.length?'برای خرید بیش از یک پروفایل ثبت فعال است؛ فقط یکی را فعال نگه دارید.':'برای خرید پروفایل ثبت خودکار فعال تعریف نشده است.');
+    const prof=profiles[0];
+    const amount=Number(p.grandTotal||0);
+    if(!(amount>0))throw new Error('مبلغ فاکتور خرید معتبر نیست.');
+    const credit=prof.creditAccountId||'';
+    if(!prof.debitAccountId||!credit)throw new Error('پروفایل ثبت خودکار خرید حساب بدهکار یا بستانکار ندارد.');
+    // تفصیلی‌های اجباری (مثلاً طرف حساب) باید همراه آرتیکل بیایند؛ سرور همان
+    // مجموعه را می‌نویسد و گردش بعدی (تقویم/برگشت) به آن تکیه می‌کند.
+    const dims=typeof jeDimensionAssignmentsForContext==='function'
+      ? (a)=>jeDimensionAssignmentsForContext(a,{contactId:p.supplierId||'',projectId:p.projectId||'',
+          branchId:p.branchId||'',contractId:p.contractId||'',costCenterId:p.costCenterId||''})
+      : ()=>[];
+    return [{accountId:prof.debitAccountId,debit:amount,credit:0,description:'خرید — '+(p.number||p.id),dimensions:dims(prof.debitAccountId)},
+            {accountId:credit,debit:0,credit:amount,description:'خرید — '+(p.number||p.id),dimensions:dims(credit)}];
+  }
+
+  // ------------------------------------------------- ذخیرهٔ خرید پیش از تأیید سرور ممنوع
+  // پیش از این، `purSave` سند را **در مرورگر** می‌ساخت (jePostSourceRecord) و
+  // بی‌درنگ «فاکتور خرید و سند حسابداری ثبت شد» نشان می‌داد؛ نتیجه: خرید
+  // accountingStatus=posted با سندی که هیچ‌جا روی سرور نبود.
+  // قرارداد فعلی:
+  //   ذخیرهٔ عادی  ⇒ خرید draft + سند draft مرتبط، هر دو روی سرور تأییدشده
+  //   قطعی‌سازی    ⇒ اقدام جدا و صریح (finalizePurchaseDocument)
+  //   پیام موفقیت  ⇒ فقط با تأیید سرور
+  async function purchasePersistDraft(payload,recordId){
+    if(!requireWrite()||!currentUser)throw new Error('مجوز ذخیرهٔ خرید ندارید.');
+    const engine=window.FinoraPostingEngine;
+    if(!engine||typeof engine.postEvent!=='function'||typeof engine.updateSourceEvent!=='function')
+      throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است؛ خرید بدون تأیید سرور ذخیره نمی‌شود.');
+    const record=Object.assign({},payload,{id:recordId,ownerUserId:currentUser.id,
+      accountingStatus:'draft',documentStatus:'draft'});
+    const lines=purchasePostingLinesPreview(record);
+    const fy=typeof jeFiscalForDate==='function'?jeFiscalForDate(record.date):null;
+    if(!fy)throw new Error('برای تاریخ فاکتور خرید سال مالی باز وجود ندارد.');
+    const base={companyId:record.companyId,fiscalYearId:fy.id,date:record.date,description:'خرید — '+(record.number||record.id),
+      reference:String(record.number||''),voucherType:'purchase',postingKind:'purchase',
+      sourceType:'purchase',sourceId:record.id,sourceVersion:1,sourceCollection:'purchases',
+      sourceData:{grandTotal:record.grandTotal,items:record.items||[],supplierId:record.supplierId||'',
+        supplierName:record.supplierName||'',paymentMethod:record.paymentMethod||'cash',date:record.date},
+      lines};
+    const created=await engine.postEvent(Object.assign({},base,{mode:'draft'}));
+    if(!created||created.ok!==true||!created.voucherId)
+      throw new Error('سرور سند موقت خرید را تأیید نکرد؛ خرید ذخیره نشد.');
+    record.journalVoucherId=created.voucherId;
+    if(created.status!=='draft')
+      throw new Error('سند خرید باید موقت باشد؛ سرور وضعیت '+String(created.status)+' برگرداند و خرید ذخیره نشد.');
+    // خرید و پیوند سند، هر دو روی سرور؛ تأیید نبودن ⇒ هیچ چیز ذخیره نمی‌شود.
+    const ok=await purchaseSyncRecord(record);
+    if(!ok)throw new Error('ذخیرهٔ فاکتور خرید روی سرور تأیید نشد.');
+    return record;
+  }
+
+  // نوشتن رکورد خرید از همان مسیر همگام‌سازی پروژه و انتظار تأیید آن.
+  async function purchaseSyncRecord(record){
+    if(!Array.isArray(datastore.purchases))datastore.purchases=[];
+    const idx=datastore.purchases.findIndex(x=>x.id===record.id);
+    const snapshot=idx>=0?JSON.parse(JSON.stringify(datastore.purchases[idx])):null;
+    if(idx>=0)datastore.purchases[idx]=record;else datastore.purchases.push(record);
+    saveDatastore();
+    try{
+      if(typeof runSync!=='function')return false;
+      await runSync();
+      // همگام‌سازی موفق است اگر دیگر نوشتن معلقی نمانده باشد.
+      return !(typeof syncPending!=='undefined'&&syncPending);
+    }catch(e){
+      // برگشت حالت محلی تا شکست، ثبت نیمه‌کاره نگذارد.
+      if(idx>=0)datastore.purchases[idx]=snapshot;
+      else datastore.purchases=datastore.purchases.filter(x=>x.id!==record.id);
+      saveDatastore();
+      throw new Error('ذخیرهٔ فاکتور خرید روی سرور انجام نشد: '+String((e&&e.message)||e));
+    }
+  }
+
+  // قطعی‌سازی خرید: اقدام **جدا** و فقط با تأیید سرور. خرید و سند و اثر
+  // انباری و ممیزی با هم، در یک قرارداد سرور.
+  async function finalizePurchaseDocument(id){
+    if(!requireWrite()||!currentUser)throw new Error('مجوز قطعی‌سازی خرید ندارید.');
+    const p=myPurchases().find(x=>x.id===id);
+    if(!p)throw new Error('فاکتور خرید پیدا نشد.');
+    if(purchaseDocumentStatus(p)==='posted')return p.journalVoucherId;
+    if(purchaseDocumentStatus(p)!=='draft')throw new Error('فقط پیش‌نویس خرید قابل قطعی‌سازی است.');
+    const engine=window.FinoraPostingEngine;
+    if(!engine||typeof engine.postEvent!=='function')throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است.');
+    const fy=typeof jeFiscalForDate==='function'?jeFiscalForDate(p.date):null;
+    if(!fy)throw new Error('برای تاریخ فاکتور خرید سال مالی باز وجود ندارد.');
+    const lines=purchasePostingLinesPreview(p);
+    const wh=p.warehouseId||'';
+    const whCode=(typeof getMyWarehouses==='function'?(getMyWarehouses().find(w=>w.id===wh)||{}):{}).code||wh;
+    const stockLines=(p.items||[]).filter(it=>(it.prodId||it.productId)&&Number(it.qty||0)>0).map(it=>({
+      itemCode:(typeof getMyProducts==='function'?(getMyProducts().find(x=>x.id===(it.prodId||it.productId))||{}):{}).code||'',
+      qty:Number(it.qty||0),unitCost:Number(it.price||0)}));
+    if(stockLines.length&&!whCode)throw new Error('برای قطعی‌سازی خرید، انبار ورود کالا را انتخاب کنید.');
+    // قرارداد «پیش‌نویس متصل → قطعی» (20261206190000): همان سند موقت قطعی
+    // می‌شود، نه سند دوم؛ منبع هم در همان تراکنش posted می‌شود.
+    const result=await engine.postSourceEvent({companyId:p.companyId,fiscalYearId:fy.id,date:p.date,
+      description:'خرید — '+(p.number||p.id),reference:String(p.number||''),
+      voucherType:'purchase',postingKind:'purchase',sourceType:'purchase',sourceId:p.id,
+      sourceVersion:Number(p.accountingVersion||1),sourceCollection:'purchases',
+      voucherId:p.journalVoucherId,
+      sourceData:{grandTotal:p.grandTotal,items:p.items||[],supplierId:p.supplierId||'',date:p.date},
+      lines,warehouseCode:whCode,stockLines});
+    if(!result||result.ok!==true||!result.voucherId)
+      throw new Error('سرور قطعی‌سازی خرید را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+    try{await pullAll();}catch(_){}
+    refreshAllSurfaces();
+    return result.voucherId;
+  }
+  window.finalizePurchaseDocument=finalizePurchaseDocument;
+  window.purchasePostingLinesPreview=purchasePostingLinesPreview;
+
   window.purSave=function(){
     if(!requireWrite()||!currentUser)return;
     const items=[];
@@ -293,12 +412,28 @@
       if(!old){alert('فاکتور خرید پیدا نشد.');return;}
       if(typeof jeGuardSourceMutation==='function'){try{jeGuardSourceMutation(old,'فاکتور خرید');}catch(e){alert(e.message);return;}}
       Object.assign(old,payload);
-      alert('فاکتور خرید اصلاح شد.');
+      // اصلاح پیش‌نویس هم به تأیید سرور گره می‌خورد (نه پیام خوش‌بینانه).
+      void purchaseSyncRecord(JSON.parse(JSON.stringify(old)))
+        .then(()=>alert('اصلاح پیش‌نویس فاکتور خرید ذخیره شد.'))
+        .catch(e=>alert('اصلاح فاکتور خرید ذخیره نشد: '+String((e&&e.message)||e)));
     }else{
-      const record={id:'PUR_'+Date.now(),ownerUserId:currentUser.id,...payload};datastore.purchases.push(record);
-      if(typeof jePostSourceRecord==='function'){try{jePostSourceRecord('purchase',record);}catch(e){datastore.purchases=datastore.purchases.filter(x=>x.id!==record.id);alert('فاکتور خرید ثبت نشد: '+e.message);return;}}
-      alert('فاکتور خرید و سند حسابداری ثبت شد.');
+      // ذخیرهٔ عادی = پیش‌نویس + سند موقت، هر دو با تأیید سرور.
+      // هیچ سند قطعی و هیچ پیام موفقیتی پیش از تأیید ساخته نمی‌شود.
+      const btn=$('pur-save-btn');if(btn)btn.disabled=true;
+      const recordId='PUR_'+Date.now();
+      const itemsForPrices=items;
+      return void purchasePersistDraft(payload,recordId).then(saved=>{
+        let okMsg='فاکتور خرید به‌صورت پیش‌نویس ذخیره شد (سند موقت '+saved.journalVoucherId+'). برای ثبت قطعی، از «مدیریت اسناد» قطعی‌سازی کنید.';
+        alert(okMsg);
+        if(typeof syncProductDefaultPrices==='function')syncProductDefaultPrices(itemsForPrices,'purchase');
+        purCancelEdit();
+        refreshAllSurfaces();
+      }).catch(e=>{
+        alert('فاکتور خرید ثبت نشد: '+String((e&&e.message)||e));
+        refreshAllSurfaces();
+      }).finally(()=>{if(btn)btn.disabled=false;});
     }
+    // مسیر قدیمی (سند سمت مرورگر) حذف شد؛ این خط فقط برای اصلاح پیش‌نویس است.
     // Editing an unposted correction draft must not reset real supplier prices.
     if(!editId&&typeof syncProductDefaultPrices==='function')syncProductDefaultPrices(items,'purchase');
     saveDatastore();

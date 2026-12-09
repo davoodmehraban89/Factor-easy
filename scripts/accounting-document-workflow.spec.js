@@ -20,6 +20,22 @@ function fakeServer(){
  ])records.set(collection+'|'+id,{collection,id,data:copy(data)});
  return {records,failNext:false,failCount:0,rpcCount:0};
 }
+// سرور واقعی آرتیکل و تفصیلی آرتیکل را با هم ذخیره می‌کند؛ بدون تفصیلی،
+// برگشت/اصلاح سند پس از بازخوانی با «تفصیلی الزامی» شکست می‌خورد.
+function writeLines(server,ev,voucherId){
+ (ev.lines||[]).forEach((l,i)=>{
+  const lineId=voucherId+'-'+(i+1);
+  server.records.set('journalLines|'+lineId,{collection:'journalLines',id:lineId,data:copy({
+    id:lineId,voucherId,companyId:ev.companyId,accountId:l.accountId,debit:Number(l.debit||0),
+    credit:Number(l.credit||0),lineNo:i+1,description:l.description||''})});
+  (l.dimensions||[]).forEach((d,j)=>{
+   const dimId=lineId+'-D'+(j+1);
+   server.records.set('journalLineDimensions|'+dimId,{collection:'journalLineDimensions',id:dimId,data:copy({
+     id:dimId,voucherId,journalLineId:lineId,companyId:ev.companyId,
+     dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId})});
+  });
+ });
+}
 function remoteInvoices(server){return [...server.records.values()].filter(r=>r.collection==='invoices').map(r=>copy(r.data));}
 
 async function installHarness(page,server){
@@ -30,6 +46,17 @@ async function installHarness(page,server){
    server.rpcCount++;
    if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
    const sourceKey=String(ev.sourceCollection||'')+'|'+String(ev.sourceId||'');
+   // قرارداد «پیش‌نویس متصل → قطعی» (مهاجرت 20261212110000): اگر شناسهٔ سند
+   // موقت داده شده باشد، همان سند posted می‌شود؛ سند دوم ساخته نمی‌شود.
+   const linked=String(ev.voucherId||'');
+   if(linked){
+     const dv=server.records.get('journalVouchers|'+linked);
+     if(!dv)return {error:{message:'FINORA_SOURCE_LINK_INVALID '+linked,code:'22023'}};
+     dv.data.status='posted';
+     const src=server.records.get(sourceKey);
+     if(src){src.data.journalVoucherId=linked;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
+     return {ok:true,idempotent:false,sourceLinked:true,voucherId:linked,status:'posted',number:dv.data.number};
+   }
    const existing=[...server.records.values()].find(r=>r.collection==='journalVouchers'&&r.data.sourceType===ev.sourceType&&r.data.sourceId===ev.sourceId&&r.data.status==='posted');
    if(existing){
      const src=server.records.get(sourceKey);
@@ -42,14 +69,45 @@ async function installHarness(page,server){
      id:voucherId,companyId:ev.companyId,fiscalYearId:ev.fiscalYearId,date:ev.date,description:ev.description,
      number:String(seq),status:'posted',sourceType:ev.sourceType,sourceId:ev.sourceId,
      sourceVersion:ev.sourceVersion,postedAt:'1405/07/19'})});
-   (ev.lines||[]).forEach((l,i)=>server.records.set('journalLines|'+voucherId+'-'+(i+1),{collection:'journalLines',id:voucherId+'-'+(i+1),data:copy({
-     id:voucherId+'-'+(i+1),voucherId,companyId:ev.companyId,accountId:l.accountId,debit:Number(l.debit||0),
-     credit:Number(l.credit||0),lineNo:i+1,description:l.description||''})}));
+   writeLines(server,ev,voucherId);
    const src=server.records.get(sourceKey);
    // همان قرارداد مهاجرت 20261206170000 (F01): پیوند + accountingStatus=posted
    // در همان تراکنش، پیش از بازگشت پاسخ.
    if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
    return {ok:true,idempotent:false,sourceLinked:true,voucherId,number:String(seq)};
+ });
+ // قرارداد مرحلهٔ ۳ (Issue #238): ذخیرهٔ دریافت/پرداخت از finora_post_event با
+ // mode='draft' می‌آید و سند موقت می‌سازد؛ قطعی‌سازی از finora_post_source_event.
+ // تا قبل از این، شبیه‌ساز این RPC را نمی‌شناخت و هر ذخیرهٔ تازه شکست می‌خورد.
+ await page.exposeFunction('qaF0PostEvent',async args=>{
+   const ev=args.p_event||{};
+   server.rpcCount++;
+   if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
+   const sourceKey=String(ev.sourceCollection||'')+'|'+String(ev.sourceId||'');
+   const seq=[...server.records.values()].filter(r=>r.collection==='journalVouchers').length+1;
+   const voucherId='JV-D'+seq;
+   server.records.set('journalVouchers|'+voucherId,{collection:'journalVouchers',id:voucherId,data:copy({
+     id:voucherId,companyId:ev.companyId,fiscalYearId:ev.fiscalYearId,date:ev.date,description:ev.description,
+     number:String(seq),status:ev.mode==='draft'?'draft':'posted',sourceType:ev.sourceType,sourceId:ev.sourceId,
+     sourceVersion:ev.sourceVersion})});
+   writeLines(server,ev,voucherId);
+   const src=server.records.get(sourceKey);
+   if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='draft';src.data.accountingStatus='draft';}
+   return {ok:true,idempotent:false,voucherId,status:ev.mode==='draft'?'draft':'posted',number:String(seq)};
+ });
+ // قطعی‌سازی پیش‌نویس متصل: همان سند موقت posted می‌شود، سند دومی ساخته نمی‌شود.
+ await page.exposeFunction('qaF0UpdateSource',async args=>{
+   const ev=args.p_event||{};
+   server.rpcCount++;
+   if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
+   const sourceKey=String(ev.sourceCollection||'')+'|'+String(ev.sourceId||'');
+   const voucherId=String(args.voucherId||ev.voucherId||'');
+   const v=server.records.get('journalVouchers|'+voucherId);
+   if(!v)return {error:{message:'FINORA_SOURCE_VOUCHER_NOT_FOUND',code:'22023'}};
+   v.data.status='posted';
+   const src=server.records.get(sourceKey);
+   if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
+   return {ok:true,edited:true,voucherId,status:'posted'};
  });
  await page.exposeFunction('qaF0Stock',async args=>{
    server.stockMoves=server.stockMoves||[];
@@ -96,6 +154,8 @@ async function authenticatedMockBrowser(page){
      // Supabase rpc برمی‌گرداند {data,error}؛ شبیه‌ساز باید همان قرارداد را
      // رعایت کند، وگرنه موتور ثبت پاسخ خالی می‌بیند.
      if(name==='finora_post_source_event'){const r=await window.qaF0PostSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_post_event'){const r=await window.qaF0PostEvent(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_update_source_event'){const r=await window.qaF0UpdateSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      // قرارداد فروش اتمیک: گردش انبار و سند در یک درخواست. در این آزمون موجودی
      // همیشه کافی است؛ هدف، شمارش سند و یکتایی آن است.
      if(name==='finora_post_sale'){
@@ -546,6 +606,9 @@ test('seamless purchase correction: same visible number, no write on opening, sa
  await expect(page.locator('#finora-purchase-document-management-body tr')).toHaveCount(1);
 });
 function remotePayments(server){return [...server.records.values()].filter(x=>x.collection==='payments').map(x=>copy(x.data));}
+// قرارداد مرحلهٔ ۳ (Issue #238): ذخیره = پیش‌نویس، قطعی‌سازی = اقدام جداگانه.
+// این helper سند را عمداً از طریق همان اقدام UI قطعی می‌کند، چون آزمون‌های زیر
+// دربارهٔ اصلاح/ابطال سند **قطعی** هستند، نه دربارهٔ لحظهٔ ذخیره.
 async function createUiPayment(page,server,amount=1000,direction='inbound'){
  await page.evaluate(()=>{switchView('view-payments');renderPayments()});
  await page.locator('#pay-direction').selectOption(direction);
@@ -555,6 +618,8 @@ async function createUiPayment(page,server,amount=1000,direction='inbound'){
  await page.locator('#pay-reference').fill('REF-ORIGINAL-001');
  await page.evaluate(()=>commitSavePayment());
  await expect.poll(()=>remotePayments(server).length,{timeout:13000}).toBe(1);
+ await expect.poll(()=>remotePayments(server)[0]?.accountingStatus,{timeout:13000}).toBe('draft');
+ await page.evaluate(id=>finalizePaymentDocument(id),remotePayments(server)[0].id);
  await expect.poll(()=>remotePayments(server)[0]?.accountingStatus,{timeout:13000}).toBe('posted');
  return remotePayments(server)[0].id;
 }
@@ -725,7 +790,8 @@ for(const [script,typed,pasted] of [
   await page.locator('#pay-save').click();
   await expect.poll(()=>remotePayments(server).length,{timeout:13000}).toBe(1);
   expect(remotePayments(server)[0].amount).toBe(1234567);
-  expect(remotePayments(server)[0].accountingStatus).toBe('posted');
+  // ذخیره فقط پیش‌نویس می‌سازد؛ این آزمون دربارهٔ قالب مبلغ است نه قطعی‌سازی.
+  expect(remotePayments(server)[0].accountingStatus).toBe('draft');
  });
 }
 
@@ -830,6 +896,10 @@ test('contact operational balance reflects a saved unallocated supplier payment 
  await page.locator('#pay-method').selectOption('bank');
  await page.locator('#pay-amount').fill('450');
  await page.locator('#pay-save').click();
+ // قرارداد #238: ذخیره = پیش‌نویس؛ قطعی‌سازی اقدام جداست. این آزمون دربارهٔ
+ // مانده طرف حساب روی سند **قطعی** است، پس هر دو گام صریح سنجیده می‌شود.
+ await expect.poll(()=>remotePayments(server)[0]?.accountingStatus,{timeout:13000}).toBe('draft');
+ await page.evaluate(id=>finalizePaymentDocument(id),remotePayments(server)[0].id);
  await expect.poll(()=>remotePayments(server)[0]?.accountingStatus,{timeout:13000}).toBe('posted');
  await page.evaluate(()=>{switchView('view-contacts');renderContacts();openContactLedger('QA_CONTACT')});
  await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');

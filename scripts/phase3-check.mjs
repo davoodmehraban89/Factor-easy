@@ -10,7 +10,10 @@ need(inv,['function invoiceDocumentStatus','function finalizeInvoiceDocument','a
 need(s,["sb.rpc('finora_sync_records'",'p_upserts','p_deletes'],'atomic sync');
 need(pay,["date:old?.date||getJalaliNumeric()"],'payment fiscal date');
 need(inv,['invoiceCreatesAccountingEntry',"kind==='formal'||kind==='non_formal'"],'invoice posting semantics');
-need(exp,['jePostSourceRecord(kind,record)','contactId','projectId','accountingVersion:1'],'expense/income posting semantics');
+// مرحلهٔ ۳ (#238): ثبت هزینه/درآمد از قرارداد «پیش‌نویس + قطعی‌سازی جدا» می‌آید.
+// نیاز به jePostSourceRecord (قطعیت در مرورگر) با یادداشت صریح جایگزین شد؛
+// اگر مسیر پیش‌نویس یا اقدام قطعی‌سازی حذف شود، این گیت قرمز می‌شود.
+need(exp,['expensePersistDraft','mode:\'draft\'','finalizeExpenseDocument','postSourceEvent','contactId','projectId','accountingVersion:1'],'expense/income draft then finalize semantics');
 need(sourceGuard,['finora_guard_posted_source_records',"'invoices','purchases','payments','expenses','cheques','contractStatements'",'posted/reversed accounting history is immutable',"old.collection='cheques'"],'prepared source immutability migration');
 need(e,["['posted','reversed'].includes(v.status)","['posted','reversed'].includes(x.status)"],'reversal history');
 if(e.includes('datastore.journalVouchers=datastore.journalVouchers.filter')&&!e.includes("v.status!=='draft'"))throw new Error('posted voucher destructive delete guard missing');
