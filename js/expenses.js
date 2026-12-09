@@ -50,6 +50,56 @@ async function expensePersistDraft(record){
   return record;
 }
 window.expensePersistDraft=expensePersistDraft;
+// ---------------------------------------------------------------------------
+// قطعی‌سازی هزینه/درآمد — اقدام جداگانه، همان قرارداد خرید و دریافت/پرداخت.
+// ذخیره فقط پیش‌نویس می‌سازد؛ بدون این گام هیچ راهی برای قطعی‌کردن نبود.
+// ---------------------------------------------------------------------------
+function expenseDocumentStatus(r){
+  if(!r)return 'none';
+  if(r.accountingStatus==='posted'||r.documentStatus==='posted')return 'posted';
+  if(r.accountingStatus==='draft'||r.documentStatus==='draft')return 'draft';
+  return 'none';
+}
+async function finalizeExpenseDocument(id){
+  if(typeof requireWrite==='function'&&!requireWrite())throw new Error('مجوز قطعی‌سازی هزینه/درآمد ندارید.');
+  const r=(datastore.expenses||[]).find(x=>x.id===id);
+  if(!r)throw new Error('سند هزینه/درآمد پیدا نشد.');
+  if(expenseDocumentStatus(r)==='posted')return r.journalVoucherId;
+  if(expenseDocumentStatus(r)!=='draft')throw new Error('فقط پیش‌نویس هزینه/درآمد قابل قطعی‌سازی است.');
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.postSourceEvent!=='function')
+    throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است؛ قطعی‌سازی انجام نشد.');
+  const kind=r.kind==='income'?'income':'expense';
+  const lines=expensePostingLinesPreview(kind,r);
+  const fy=typeof jeFiscalForDate==='function'?jeFiscalForDate(r.date):null;
+  if(!fy)throw new Error('برای تاریخ این سند سال مالی باز وجود ندارد.');
+  const result=await engine.postSourceEvent({companyId:r.companyId,fiscalYearId:fy.id,date:r.date,
+    description:(kind==='income'?'درآمد':'هزینه')+' — '+(r.category||r.id),
+    reference:String(r.id),voucherType:kind,postingKind:kind,sourceType:kind,sourceId:r.id,
+    sourceVersion:Number(r.accountingVersion||1),sourceCollection:'expenses',voucherId:r.journalVoucherId,
+    sourceData:{amount:r.amount,kind,date:r.date},lines});
+  if(!result||result.ok!==true||!result.voucherId)
+    throw new Error('سرور قطعی‌سازی هزینه/درآمد را تأیید نکرد؛ وضعیت را دوباره بررسی کنید.');
+  r.accountingStatus='posted';r.documentStatus='posted';
+  if(typeof saveDatastore==='function')saveDatastore();
+  if(typeof runSync==='function')await runSync();
+  try{if(typeof pullAll==='function')await pullAll();}catch(_){}
+  if(typeof refreshAllSurfaces==='function')refreshAllSurfaces();
+  return result.voucherId;
+}
+async function expenseFinalizeAction(id){
+  try{
+    const vid=await finalizeExpenseDocument(id);
+    alert('هزینه/درآمد قطعی شد (سند '+vid+').');
+  }catch(e){
+    alert('قطعی‌سازی انجام نشد: '+String((e&&e.code)||(e&&e.message)||e));
+  }
+  if(typeof renderExpenses==='function')renderExpenses();
+}
+window.finalizeExpenseDocument=finalizeExpenseDocument;
+window.expenseFinalizeAction=expenseFinalizeAction;
+window.expenseDocumentStatus=expenseDocumentStatus;
+
 
 function commitSaveExpense(){
   if(!requireWrite())return;
@@ -70,5 +120,9 @@ function commitSaveExpense(){
 function renderExpenses(){
   const tbody=document.getElementById('expenses-ledger-table-body');
   const myExpenses=getMyExpenses();
-  tbody.innerHTML=myExpenses.length===0?'<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--text-muted)">موردی ثبت نشده است.</td></tr>':myExpenses.map(e=>`<tr><td>${esc(e.kind)}</td><td>${esc(e.category)}</td><td>${esc(e.desc)}</td><td>${e.amount.toLocaleString('fa-IR')}</td></tr>`).join('');
+  // ستون عملیات: قطعی‌سازی پیش‌نویس (اقدام جداگانه) و نمایش وضعیت سند.
+  tbody.innerHTML=myExpenses.length===0?'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text-muted)">موردی ثبت نشده است.</td></tr>':myExpenses.map(e=>{
+    const st=typeof expenseDocumentStatus==='function'?expenseDocumentStatus(e):'none';
+    const action=st==='draft'?`<button class="btn btn-primary btn-inline" onclick="expenseFinalizeAction(&#39;${esc(e.id)}&#39;)">قطعی‌سازی</button>`:(st==='posted'?'قطعی':'—');
+    return `<tr><td>${esc(e.kind)}</td><td>${esc(e.category)}</td><td>${esc(e.contactName||'')}</td><td>${esc(e.projectId||'')}</td><td>${esc(e.desc)}</td><td>${e.amount.toLocaleString('fa-IR')}</td><td>${action}</td></tr>`}).join('');
 }
