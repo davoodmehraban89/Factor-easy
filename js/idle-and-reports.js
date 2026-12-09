@@ -164,8 +164,8 @@
 
   // اتصال بدون دست‌زدن به کد اصلی enterApp/handleLogout
   const oldEnterApp=window.enterApp;
-  window.enterApp=async function(authUser){
-    const result=await oldEnterApp(authUser);
+  window.enterApp=async function(authUser,options){
+    const result=await oldEnterApp(authUser,options);
     if(result&&result.ok===true&&typeof currentUser!=='undefined'&&currentUser){
       window.startIdleWatcher();
       window.offerInvoiceDraftRestoreIfAny();

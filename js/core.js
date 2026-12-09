@@ -578,6 +578,24 @@ function finoraSessionFrom(result){
   if(result.data&&result.data.session)return result.data.session;
   return null;
 }
+// حداقلِ «نمای کاری قابل‌استفاده»: پوسته + یک نمای کاری اصلی قابل مشاهده.
+// خطای ویجت‌های فرعی (نمودار، پیشنهاد، شمارنده) هرگز ورود را خراب نمی‌کند.
+function finoraEssentialSurfaceState(){
+  try{
+    const visible=el=>!!(el&&(el.offsetWidth||el.offsetHeight||el.getClientRects().length));
+    const shell=document.querySelector('.app-shell-nav,.sidebar,#module-rail,.main-surface');
+    if(!visible(shell))return {ok:false,code:'BOOT_SHELL_MISSING'};
+    // نمای کاری = هم نمای فعال پوسته و هم یک نمای باز. «داشبورد» فقط یکی از
+    // نماهاست؛ بعد از ورود دوباره کاربر ممکن است نمای کاری دیگری باز باشد.
+    const panes=Array.from(document.querySelectorAll('.view-pane'));
+    const openPane=panes.some(visible);
+    const dashboard=document.getElementById('view-dashboard');
+    const mainSurface=document.querySelector('.main-surface');
+    if(!openPane&&!visible(dashboard)&&!visible(mainSurface))return {ok:false,code:'BOOT_WORK_VIEW_HIDDEN'};
+    if(!openPane&&!visible(dashboard))return {ok:false,code:'BOOT_WORK_VIEW_MISSING'};
+    return {ok:true};
+  }catch(_){return {ok:false,code:'BOOT_SHELL_CHECK_FAILED'};}
+}
 function finoraEnterAppResult(ok,extra){
   const result=Object.assign({ok:!!ok},extra||{});
   try{window.FinoraStartupStatus=window.FinoraStartupStatus||{};window.FinoraStartupStatus.lastEnterApp=Object.assign({at:new Date().toISOString()},result);}catch(_){}
@@ -615,6 +633,13 @@ function finoraEnterAppSerially(fn){
 function enterApp(authUser,options){
   return finoraEnterAppSerially(()=>enterAppInner(authUser,options));
 }
+function finoraEntryStale(attempt){
+  try{
+    if(!attempt)return false;
+    const L=window.finoraLoginAttempts;
+    return !!(L&&typeof L.isCurrent==='function'&&!L.isCurrent(attempt));
+  }catch(_){return false;}
+}
 async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
   // استقرار خودکار در برابر تلاش کاربر عقب می‌نشیند: اگر کاربر خودش خواسته
   // وارد شود، بازیابی پس‌زمینه هویت را نمی‌سازد (نه دو هویت، نه دو بار خواندن).
@@ -636,6 +661,9 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     controller.abort();
   };
   let timer=setTimeout(abortLogin,45000);
+  // مهلت مرحله باید کار را واقعاً متوقف کند، نه فقط «ناموفق» بنویسد؛ وگرنه
+  // محیط بعد از پایان تلاش ساخته می‌شود و گزارش با واقعیت می‌جنگد.
+  try{window.__finoraAbortActiveEntry=abortLogin;}catch(_){}
   try{
     setAuthLoginStatus('در حال دریافت اجزای نرم‌افزار؛ درخواست ورود شما در حال انجام است...','loading');
     // Slow workspace downloads must not consume the server-read deadline or
@@ -668,9 +696,18 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     setAuthLoginStatus('در حال دریافت اطلاعات شرکت...','loading');
     await finoraTrackLoginRead('TENANT_RECORDS',finoraAbortableRead(pullAll({signal:controller.signal}),controller.signal));
     if(controller.signal.aborted)throw new Error('FINORA_LOGIN_READ_TIMEOUT');
+    // پاسخ دیررس: تلاشی که این استقرار را خواسته دیگر جاری نیست ⇒ هیچ نوشتنی
+    // (هویت، پوسته، ویجت) و هیچ نتیجه‌ای نباید ثبت شود.
+    if(finoraEntryStale(ownerAttempt)){
+      currentUser=null;
+      return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
+    }
     const prefs=typeof getMySettings==='function'?getMySettings():null;if(prefs?.user_display_name&&!currentUser.fullName)currentUser.fullName=prefs.user_display_name;if(prefs?.professional_role)currentUser.professionalRole=prefs.professional_role;
   }catch(err){
     currentUser=null;
+    // خطای پاسخ دیررس: پیام باید همان‌جایی که کاربر می‌بیند نوشته شود، ولی
+    // نتیجهٔ ثبت‌شده متعلق به تلاشی است که دیگر جاری نیست.
+    const lateResponse=finoraEntryStale(ownerAttempt);
     const timedOut=controller.signal.aborted||err?.message==='FINORA_LOGIN_READ_TIMEOUT';
     // مرحلهٔ شکست از همان نشانگرهای مسیر خواندن استخراج می‌شود تا در گزارش
     // ورود بماند و «موفق» هرگز برای محیط نیمه‌کاره ثبت نشود.
@@ -695,9 +732,11 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     }
     finoraRollbackPartialBoot();
     if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage(failedStage+'_FAILED');
+    if(lateResponse)return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
     return finoraEnterAppResult(false,{stage:failedStage,code,message:code});
   }finally{
     clearTimeout(timer);
+    try{if(window.__finoraAbortActiveEntry===abortLogin)window.__finoraAbortActiveEntry=null;}catch(_){}
   }
   if(ownerAttempt&&typeof window.finoraLoginAttempts?.isCurrent==='function'&&!window.finoraLoginAttempts.isCurrent(ownerAttempt)){
     currentUser=null;finoraRollbackPartialBoot();
@@ -720,8 +759,15 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
   document.body.classList.toggle('is-admin',currentUser.role==='admin');
   const shellStarted=Date.now();
   try{refreshAllSurfaces();}catch(e){console.error('refreshAllSurfaces failed',e);}
-  // پایان مسیر ورود: پوسته ساخته شد و کاربر می‌تواند کار کند.
+  // پایان مسیر ورود: پوسته ساخته شد. ولی «موفق» فقط وقتی که یک نمای کاری
+  // اصلی واقعاً قابل استفاده باشد؛ خطای یک ویجت فرعی نباید این را بشکند.
   if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage('SHELL_READY',Date.now()-shellStarted);
+  const essential=finoraEssentialSurfaceState();
+  if(!essential.ok){
+    finoraRollbackPartialBoot();
+    setAuthLoginStatus('هویت و شرکت خوانده شد، ولی نمای اصلی قابل استفاده نشد. با همین صفحه دوباره تلاش کنید؛ جزئیات در «گزارش ورود». ('+essential.code+')','error');
+    return finoraEnterAppResult(false,{stage:'WORK_SURFACE',code:essential.code});
+  }
   if(typeof window.finoraMarkLoginComplete==='function')try{window.finoraMarkLoginComplete();}catch(_){}
   try{maybeMigrateLegacyData();}catch(e){console.error('maybeMigrateLegacyData failed',e);}
   try{maybeShowUserOnboarding(authUser);}catch(e){console.error('user onboarding failed',e);}

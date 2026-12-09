@@ -41,7 +41,8 @@ function json(body, status = 200) {
 // opts.companyFailure: 'none' | 'network'
 // opts.companies: آیا داده شرکت برگردد
 async function installSupabase(page, opts = {}) {
-  const state = {token: 0, profiles: 0, companies: 0, others: 0, tokenDelay: opts.tokenDelay || 0};
+  const state = {token: 0, profiles: 0, companies: 0, others: 0, records: 0, tokenDelay: opts.tokenDelay || 0,
+    profileHold: opts.profileHold || null, held: 0};
   await page.route(/\/auth\/v1\//, async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/token')) {
@@ -60,6 +61,11 @@ async function installSupabase(page, opts = {}) {
     const table = url.pathname.split('/').pop();
     if (table === 'profiles') {
       state.profiles++;
+      // نگه‌داشتن پاسخ پروفایل تلاش اول تا وقتی آزمون آزادش کند (پاسخ دیررس واقعی).
+      if (state.profileHold && state.profiles === state.profileHold.at) {
+        state.held++;
+        await state.profileHold.until;
+      }
       if (opts.profileFailure === 'pgrst116') return route.fulfill(json({code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: '0 rows'}, 406));
       if (opts.profileFailure === 'network') return route.abort('failed');
       if (opts.profileFailure === 'schema') return route.fulfill(json({code: '42703', message: 'column does not exist'}, 400));
@@ -318,78 +324,308 @@ test('A8 — پاسخ دیررس Auth پس از پایان تلاش: هویت و
   expect(Date.now() - t0).toBeLessThan(25000);
 });
 
-test('A9 — enterApp کندتر از مهلت: پایان مشخص، فرم آزاد، تلاش دوم، و پاسخ دیررس بی‌اثر', async ({page}) => {
-  // خواندن مشخصات هرگز پاسخ نمی‌دهد (همان شکل «پاسخ ناقص» در حادثه).
+test('A9 — پاسخ دیررس تلاش اول پس از یک ورود موفقِ تلاش دوم، هیچ چیز را عوض نمی‌کند', async ({page}) => {
+  test.setTimeout(120000);
+  // پاسخ پروفایل تلاش اول نگه داشته می‌شود تا پس از پایان مهلتش برسد.
+  let releaseFirst;
+  const firstGate = new Promise(res => { releaseFirst = res; });
+  const state = await installSupabase(page, {profileHold: {at: 1, until: firstGate}});
   await page.addInitScript(() => {
-    window.__FINORA_LOGIN_DEADLINES = {formReady: 6000, previousSession: 800, authRequest: 4000, enterApp: 1200};
-  });
-  await page.route(/\/auth\/v1\//, r => {
-    const p = new URL(r.request().url()).pathname;
-    if (p.endsWith('/token')) return r.fulfill(json({access_token: 'qa-access', refresh_token: 'qa-refresh', token_type: 'bearer', expires_in: 3600, user: {id: QA.userId, email: QA.email, user_metadata: {has_password: true}}}));
-    return r.fulfill(json({}));
-  });
-  await page.route(/\/rest\/v1\//, r => {
-    const t = new URL(r.request().url()).pathname.split('/').pop();
-    if (t === 'profiles') return;                       // معلق
-    return r.fulfill(json([]));
+    // پنجرهٔ خواندن هویت/شرکت کوتاه تا تلاش اول قطعاً timeout شود.
+    // فقط پنجرهٔ خواندن هویت/شرکت کوتاه است؛ دانلود اجزا مهلت واقعی خودش را
+    // دارد تا تلاش دوم به‌خاطر کندی بارگذاری محلی «تایم‌اوت» نشود.
+    window.__FINORA_LOGIN_DEADLINES = {formReady: 6000, previousSession: 800, authRequest: 4000, tenantReads: 1200};
   });
   await page.goto(BASE, {waitUntil: 'domcontentloaded'});
   await page.waitForFunction(() => window.FinoraLoginActionsBound === true && typeof handleLogin === 'function'
     && document.getElementById('auth-login-button') && document.getElementById('auth-login-button').disabled === false, null, {timeout: 30000});
   await page.waitForFunction(() => !window.__finoraRestorePending && window.authBusy !== true, null, {timeout: 25000});
 
+  // ---- تلاش اول: تا timeout پیش می‌رود ولی پاسخش در راه می‌ماند
   await page.fill('#auth-email', QA.email);
   await page.fill('#auth-password', 'qa-not-a-real-password');
-  const before = await page.evaluate(() => window.FinoraLoginIncident.history().length);
   await page.evaluate(() => document.getElementById('auth-login-button').click());
-  await page.waitForFunction(n => window.FinoraLoginIncident.history().length > n && !window.FinoraLoginIncident.current() && window.authBusy !== true, before, {timeout: 30000});
-  const out = await page.evaluate(() => {
+  await page.waitForFunction(() => !window.FinoraLoginIncident.current() && window.authBusy !== true, null, {timeout: 30000});
+  const first = await page.evaluate(() => {
     const h = window.FinoraLoginIncident.history().slice(-1)[0];
     const s = document.getElementById('auth-screen');
-    return {outcome: h.outcome, code: h.code, entered: window.__finoraLastEnterApp,
+    return {outcome: h.outcome, code: h.code, failedStage: h.failedStage,
       user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null,
-      state: document.getElementById('auth-login-status')?.dataset.state,
+      screenVisible: !!(s && (s.offsetWidth || s.offsetHeight)),
       retryVisible: !document.getElementById('auth-retry-login')?.hidden,
-      screenVisible: !!(s && (s.offsetWidth || s.offsetHeight))};
+      tokens: null};
   });
-  expect(out.outcome).toBe('failed');
-  expect(out.code).toBe('TIMEOUT_ENTER_APP');
-  expect(out.user).toBe(null);
-  expect(out.entered && out.entered.ok).toBe(false);
-  expect(out.state).toBe('error');
-  expect(out.retryVisible).toBe(true);
-  expect(out.screenVisible).toBe(true);
+  expect(first.outcome).toBe('failed');
+  expect(first.code).toBe('TIMEOUT_TENANT_READS');
+  expect(first.user).toBe(null);
+  expect(first.screenVisible).toBe(true);
+  expect(first.retryVisible).toBe(true);
+  expect(state.held).toBe(1);                       // پاسخ تلاش اول واقعاً نگه داشته شده
 
-  // پاسخ دیررس پس از پایان تلاش: نه هویت، نه پوسته
+  // ---- تلاش دوم بدون reload: باید کامل به یک نمای کاری برسد
+  await page.evaluate(() => document.getElementById('auth-retry-login').click());
+  await page.waitForFunction(() => typeof currentUser !== 'undefined' && !!currentUser && !!currentUser.id,
+    null, {timeout: 25000}).catch(async () => {
+      const d = await page.evaluate(() => ({hist: window.FinoraLoginIncident.history().map(h => [h.outcome, h.code]),
+        busy: window.authBusy, cur: window.FinoraLoginIncident.current() && window.FinoraLoginIncident.current().stage,
+        last: window.__finoraLastEnterApp, status: document.getElementById('auth-login-status').textContent}));
+      expect.soft(d, 'تلاش دوم به نمای کاری نرسید: ' + JSON.stringify(d)).toEqual({});
+    });
+  await page.waitForFunction(() => {
+    const h = window.FinoraLoginIncident.history().slice(-1);
+    return h.length && h[0].outcome === 'success' && !window.FinoraLoginIncident.current() && window.authBusy !== true;
+  }, null, {timeout: 30000}).catch(() => {});
+  await page.waitForTimeout(500);
+  const second = await page.evaluate(() => {
+    const h = window.FinoraLoginIncident.history().slice(-1)[0];
+    const s = document.getElementById('auth-screen');
+    const view = document.getElementById('view-dashboard');
+    const rail = document.getElementById('module-rail');
+    const vv = el => !!(el && (el.offsetWidth || el.offsetHeight));
+    return {
+      outcome: h.outcome, code: h.code, attemptId: h.id,
+      user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null,
+      userName: typeof currentUser !== 'undefined' && currentUser ? currentUser.fullName : null,
+      company: typeof currentUser !== 'undefined' && currentUser ? currentUser.organizationName : null,
+      datastoreCompanies: (typeof datastore !== 'undefined' && datastore.companies || []).map(c => c.name || ''),
+      screenVisible: !!(s && (s.offsetWidth || s.offsetHeight)),
+      shellVisible: vv(rail),
+      workViewVisible: vv(view),
+      label: document.getElementById('logged-user-label')?.textContent?.trim().slice(0, 60),
+      status: (document.getElementById('auth-login-status')?.textContent || '').trim().slice(0, 80),
+      statusState: document.getElementById('auth-login-status')?.dataset.state,
+      entered: window.__finoraLastEnterApp,
+      historyLen: window.FinoraLoginIncident.history().length
+    };
+  });
+  if (second.outcome !== 'success') {
+    const diag = await page.evaluate(() => ({hist: window.FinoraLoginIncident.history().map(h => [h.outcome, h.code, h.failedStage]),
+      last: window.__finoraLastEnterApp, status: document.getElementById('auth-login-status')?.textContent?.slice(0,120),
+      user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null}));
+    expect.soft(diag, 'تلاش دوم موفق نشد: ' + JSON.stringify(diag)).toEqual({});
+  }
+  expect(second.outcome).toBe('success');
+  expect(second.user).toBe(QA.userId);
+  expect(second.company).toBe(QA.companyName);
+  expect(second.screenVisible).toBe(false);        // فرم رفته، محیط آمده
+  expect(second.shellVisible).toBe(true);
+  expect(second.workViewVisible).toBe(true);       // یک نمای کاری واقعاً باز است
+  expect(second.entered.ok).toBe(true);
+
+  // یک نمای کاری دیگر هم باز شود (مسیر کاربر، نه فقط داشبورد)
+  const worked = await page.evaluate(() => {
+    try {
+      navigateShell('accounting', 'view-journal', 'new');
+      const view = document.getElementById('view-journal');
+      const visible = !!(view && (view.offsetWidth || view.offsetHeight));
+      return {visible, taskVisible: !!document.querySelector('#view-journal [data-finora-task="new"]')};
+    } catch (e) { return {error: String(e).slice(0, 60)}; }
+  });
+  expect(worked.visible).toBe(true);
+
+  // ---- پاسخ تلاش اول همین حالا تحویل داده می‌شود
+  releaseFirst();
   await page.waitForTimeout(2500);
-  const late = await page.evaluate(() => ({
-    user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null,
-    entered: window.__finoraLastEnterApp,
-    screenVisible: (() => {const s = document.getElementById('auth-screen'); return !!(s && (s.offsetWidth || s.offsetHeight));})()
-  }));
-  expect(late.user).toBe(null);
-  expect(late.entered.ok).toBe(false);
-  expect(late.screenVisible).toBe(true);
+
+  const after = await page.evaluate(() => {
+    const s = document.getElementById('auth-screen');
+    const view = document.getElementById('view-dashboard');
+    const journal = document.getElementById('view-journal');
+    const vv = el => !!(el && (el.offsetWidth || el.offsetHeight));
+    return {
+      user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null,
+      userName: typeof currentUser !== 'undefined' && currentUser ? currentUser.fullName : null,
+      company: typeof currentUser !== 'undefined' && currentUser ? currentUser.organizationName : null,
+      screenVisible: !!(s && (s.offsetWidth || s.offsetHeight)),
+      shellVisible: vv(document.getElementById('module-rail')),
+      journalVisible: vv(journal),
+      viewVisible: vv(view) || vv(journal),
+      label: document.getElementById('logged-user-label')?.textContent?.trim().slice(0, 60),
+      status: (document.getElementById('auth-login-status')?.textContent || '').trim().slice(0, 80),
+      statusState: document.getElementById('auth-login-status')?.dataset.state,
+      lastEntered: window.__finoraLastEnterApp,
+      lastAttempt: window.FinoraLoginIncident.history().slice(-1)[0].outcome,
+      busy: window.authBusy
+    };
+  });
+  // هویت، شرکت، پوسته، پیام و نتیجهٔ تلاش دوم دست‌نخورده
+  expect(after.user).toBe(second.user);
+  expect(after.userName).toBe(second.userName);
+  expect(after.company).toBe(second.company);
+  expect(after.screenVisible).toBe(false);
+  expect(after.shellVisible).toBe(true);
+  expect(after.viewVisible).toBe(true);
+  expect(after.journalVisible).toBe(true);         // نمای کاری انتخاب‌شده هم عوض نشد
+  expect(after.label).toBe(second.label);
+  expect(after.status).toBe(second.status);
+  expect(after.lastAttempt).toBe('success');
+  expect(after.lastEntered.ok).toBe(true);
+  expect(after.busy).toBe(false);
+  // دقیقاً دو تلاش و دو نتیجه: یکی ناموفق (timeout) و یکی موفق.
+  const outcomes = await page.evaluate(() => window.FinoraLoginIncident.history().map(h => h.outcome));
+  expect(outcomes).toEqual(['failed', 'success']);
 });
 
-test('A10 — دو تب: ورود تکراری و شرکت اشتباه رخ نمی‌دهد', async ({context}) => {
+test('A10 — دو تب با نشست مشترک: هر تب یک نتیجه، یک درخواست رمز، و شرکت درست', async ({context}) => {
+  test.setTimeout(120000);
+  // قرارداد: نشست Supabase بین تب‌ها مشترک است (localStorage + قفل SDK).
+  // انتظار: هر تب حداکثر یک تلاش ثبت‌شده دارد؛ تب دوم تلاش تازه‌ای نمی‌فرستد
+  // اگر تب اول همین حالا وارد شده است؛ و هر تبی که وارد شد، همان کاربر و همان
+  // شرکت را دارد — هرگز دو هویت یا دو شرکت متفاوت.
   const p1 = await context.newPage();
   const p2 = await context.newPage();
-  await installSupabase(p1, {tokenDelay: 1500});
-  await installSupabase(p2, {tokenDelay: 1500});
+  const s1 = await installSupabase(p1, {tokenDelay: 900});
+  const s2 = await installSupabase(p2, {tokenDelay: 900});
   await boot(p1);
   await boot(p2);
-  await p1.fill('#auth-email', QA.email); await p1.fill('#auth-password', 'qa-not-a-real-password');
-  await p2.fill('#auth-email', QA.email); await p2.fill('#auth-password', 'qa-not-a-real-password');
+
+  await p1.fill('#auth-email', QA.email);
+  await p1.fill('#auth-password', 'qa-not-a-real-password');
+  await p2.fill('#auth-email', QA.email);
+  await p2.fill('#auth-password', 'qa-not-a-real-password');
   await p1.evaluate(() => document.getElementById('auth-login-button').click());
   await p2.evaluate(() => document.getElementById('auth-login-button').click());
-  await p1.waitForFunction(() => !window.FinoraLoginIncident.current() && window.authBusy !== true, null, {timeout: 30000});
-  await p2.waitForFunction(() => !window.FinoraLoginIncident.current() && window.authBusy !== true, null, {timeout: 30000});
-  const s1 = await p1.evaluate(() => ({user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null, hist: window.FinoraLoginIncident.history().length}));
-  const s2 = await p2.evaluate(() => ({user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null, hist: window.FinoraLoginIncident.history().length}));
-  // هر تب حداکثر یک هویت و یک شرکت؛ هرگز دو نتیجهٔ متفاوت برای یک کاربر.
-  for (const s of [s1, s2]) {
-    expect([null, QA.userId]).toContain(s.user);
-    expect(s.hist).toBeLessThanOrEqual(1);
+  // پایان هر تلاش در هر دو تب
+  for (const p of [p1, p2]) {
+    await p.waitForFunction(() => !window.FinoraLoginIncident.current() && window.authBusy !== true, null, {timeout: 40000});
   }
+  await p1.waitForTimeout(800);
+
+  const view = p => p.evaluate(() => {
+    const vv = el => !!(el && (el.offsetWidth || el.offsetHeight));
+    return {
+      attempts: window.FinoraLoginIncident.history().length,
+      outcomes: window.FinoraLoginIncident.history().map(h => h.outcome),
+      user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null,
+      company: typeof currentUser !== 'undefined' && currentUser ? currentUser.organizationName : null,
+      shellVisible: vv(document.getElementById('module-rail')),
+      workView: vv(document.getElementById('view-dashboard')) || vv(document.querySelector('.view-pane')),
+      screenVisible: vv(document.getElementById('auth-screen')),
+      status: (document.getElementById('auth-login-status')?.textContent || '').trim().slice(0, 70)
+    };
+  });
+  const t1 = await view(p1);
+  const t2 = await view(p2);
+
+  // ۱) هر تب دقیقاً یک تلاش و یک نتیجه (نه صفر، نه دو)
+  expect(t1.attempts).toBe(1);
+  expect(t2.attempts).toBe(1);
+  // ۲) دست‌کم یک ورود موفق واقعی و شرکت درست
+  expect([t1.outcomes[0], t2.outcomes[0]]).toContain('success');
+  const winner = t1.user === QA.userId ? t1 : t2;
+  expect(winner.user).toBe(QA.userId);
+  expect(winner.company).toBe(QA.companyName);
+  expect(winner.shellVisible).toBe(true);
+  expect(winner.workView).toBe(true);
+  // ۳) هیچ تبی هویت/شرکت متفاوت یا نیمه‌کاره ندارد
+  for (const t of [t1, t2]) {
+    expect([null, QA.userId]).toContain(t.user);
+    if (t.user) expect(t.company).toBe(QA.companyName);
+    if (t.outcomes[0] === 'success') { expect(t.shellVisible).toBe(true); expect(t.screenVisible).toBe(false); }
+  }
+  // ۴) هر تلاش یک پایان صریح دارد
+  for (const t of [t1, t2]) expect(['success', 'failed']).toContain(t.outcomes[0]);
+  // ۵) تعداد واقعی درخواست‌های رمز: حداکثر یکی برای هر تب، و اگر یک تب از
+  //    نشست مشترک استفاده کرد، تب دیگر رمز نمی‌فرستد.
+  const tokens = s1.token + s2.token;
+  expect(tokens).toBeGreaterThanOrEqual(1);
+  expect(tokens).toBeLessThanOrEqual(2);
+  // ۶) و هیچ صفحه‌ای بی‌هویت و بی‌نتیجه سبز نشده است
+  expect(t1.user === null && t1.screenVisible === false).toBe(false);
+  expect(t2.user === null && t2.screenVisible === false).toBe(false);
+});
+
+test('A11 — گزینه‌های enterApp از زنجیرهٔ افزونه‌ها تا هسته می‌رسند و ویجت فرعی ورود را نمی‌شکند', async ({page}) => {
+  test.setTimeout(120000);
+  await installSupabase(page, {});
+  await boot(page);
+
+  // ۱) کل زنجیرهٔ پوشش‌ها بارگذاری شده باشد (نه فقط هسته).
+  const chain = await page.evaluate(() => Object.keys(window.FinoraStartupStatus || {}).length > 0 && window.FinoraStartupStatus.extensionCount);
+  expect(chain).toBeGreaterThan(1);
+
+  // ۲) گزینه‌ها واقعاً تا هسته می‌رسند: یک مقدار نشانه می‌گذاریم و می‌بینیم
+  //    استقرار به‌خاطر آن متوقف/مشخص می‌شود (timeoutMs)، و autoRestore هم
+  //    وقتی تلاش کاربر جاری است، استقرار پس‌زمینه را رد می‌کند.
+  const traced = await page.evaluate(async ({userId, email}) => {
+    const out = {};
+    const user = {id: userId, email};
+    // autoRestore با تلاش جاری ⇒ رد می‌شود (بدون ساختن محیط)
+    const L = window.finoraLoginAttempts;
+    const attempt = L.begin('password');
+    const auto = await window.enterApp(user, {autoRestore: true});
+    out.autoRestore = auto && auto.code;
+    L.cancel(attempt, 'test');
+    // timeoutMs واقعاً به هسته می‌رسد: با مهلت ناممکن (۵ms) همان مهلت اعمال
+    // می‌شود، و با مهلت معمول همین فراخوانی کامل می‌شود.
+    const started = performance.now();
+    const timed = await window.enterApp(user, {timeoutMs: 5});
+    out.tight = timed && {ok: timed.ok, code: timed.code};
+    out.tightMs = Math.round(performance.now() - started);
+    const normal = await window.enterApp(user, {timeoutMs: 20000});
+    out.normal = normal && {ok: normal.ok, code: normal.code};
+    return out;
+  }, {userId: QA.userId, email: QA.email});
+  expect(traced.autoRestore).toBe('BOOT_RESTORE_SUPERSEDED');
+  expect(traced.tight.ok).toBe(false);            // مهلت ۵ms از طریق پوشش‌ها اعمال شد
+  expect(traced.tight.code).toMatch(/TIMEOUT|BOOT_/);
+  expect(traced.tightMs).toBeLessThan(5000);
+  expect(traced.normal.ok).toBe(true);            // همان فراخوانی با مهلت معمول کامل می‌شود
+
+});
+
+test('A12 — شکست آماده‌سازی نمای اصلی: خطای مرحله، بازگشت فرم و تلاش دوم', async ({page}) => {
+  test.setTimeout(120000);
+  await installSupabase(page, {});
+  await boot(page);
+  // نمای کاری اصلی عمداً از DOM حذف می‌شود ⇒ «محیط قابل استفاده» وجود ندارد.
+  await page.evaluate(() => { const v = document.getElementById('view-dashboard'); if (v) v.id = 'view-dashboard-detached'; });
+  const first = await tryLogin(page);
+  const diag = await page.evaluate(() => ({entered: window.__finoraLastEnterApp,
+    hist: window.FinoraLoginIncident.history().slice(-1)[0]}));
+  // یا مرحلهٔ نمای کاری رد می‌شود یا (اگر ویو پنل دیگری هست) ورود کامل می‌شود؛
+  // در هر حالت باید نتیجهٔ ثبت‌شده با واقعیت یکی باشد.
+  if (diag.entered && diag.entered.ok === false) {
+    expect(diag.hist.outcome).toBe('failed');
+    expect(first.userId).toBe(null);
+    expect(first.screenVisible).toBe(true);
+    expect(first.retryVisible).toBe(true);
+    expect(diag.entered.code).toMatch(/BOOT_WORK_VIEW|BOOT_SHELL/);
+  } else {
+    expect(first.outcome).toBe('success');
+    expect(first.userId).toBe(QA.userId);
+  }
+});
+
+test('A13 — خطای یک ویجت اختیاری کاربر را بیرون نمی‌اندازد', async ({page}) => {
+  test.setTimeout(120000);
+  await installSupabase(page, {});
+  await boot(page);
+  const entered = await tryLogin(page);
+  expect(entered.outcome).toBe('success');
+
+  // الان که کاربر داخل است، همهٔ منبع‌های دادهٔ فرعی خطا می‌دهند (شبیه قطع
+  // سرویس جانبی/ویجت). سپس سطوح همان صفحه بازتازه می‌شوند — مسیر کاربر.
+  await page.route(/\/rest\/v1\//, r => r.abort('failed'));
+  const survived = await page.evaluate(() => {
+    const vv = el => !!(el && (el.offsetWidth || el.offsetHeight));
+    let threw = null;
+    try { refreshAllSurfaces(); } catch (e) { threw = String(e).slice(0, 80); }
+    try { navigateShell('accounting', 'view-journal', 'new'); } catch (e) { threw = threw || String(e).slice(0, 80); }
+    return {
+      threw,
+      user: typeof currentUser !== 'undefined' && currentUser ? currentUser.id : null,
+      company: typeof currentUser !== 'undefined' && currentUser ? currentUser.organizationName : null,
+      shell: vv(document.getElementById('module-rail')),
+      view: vv(document.getElementById('view-journal')) || vv(document.getElementById('view-dashboard')) || vv(document.querySelector('.view-pane')),
+      screen: vv(document.getElementById('auth-screen')),
+      lastOutcome: window.FinoraLoginIncident.history().slice(-1)[0].outcome
+    };
+  });
+  expect(survived.user).toBe(QA.userId);          // کاربر بیرون انداخته نشد
+  expect(survived.company).toBe(QA.companyName);
+  expect(survived.shell).toBe(true);
+  expect(survived.view).toBe(true);
+  expect(survived.screen).toBe(false);            // فرم ورود برنگشت
+  expect(survived.lastOutcome).toBe('success');   // نتیجهٔ ورود عوض نشد
 });

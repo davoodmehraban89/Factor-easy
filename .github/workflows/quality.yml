@@ -237,6 +237,20 @@ jobs:
           python3 -m http.server 4173 >/tmp/finora-http.log 2>&1 &
           npx playwright test scripts/reporting-financial-position.spec.js scripts/about-support.spec.js scripts/login-account-errors.spec.js scripts/organization-manager-read-state.spec.js scripts/commerce-route-types.spec.js scripts/workspace-access.spec.js scripts/password-recovery.spec.js scripts/password-admin-ui.spec.js scripts/login-auth-transport.spec.js scripts/login-startup-readiness.spec.js scripts/phase0-startup-performance.spec.js scripts/dom-smoke.spec.js scripts/platform-office.spec.js scripts/enterprise-license.spec.js scripts/enterprise-role.spec.js scripts/enterprise-invitation.spec.js scripts/enterprise-org-ux.spec.js scripts/identity-wave5a.spec.js scripts/identity-wave5b.spec.js scripts/identity-wave5c.spec.js scripts/branding-login.spec.js scripts/login-connectivity.spec.js scripts/shell-scroll-ownership.spec.js scripts/office-slice-c1.spec.js scripts/office-slice-c2.spec.js scripts/office-slice-c3.spec.js scripts/office-slice-c4.spec.js scripts/office-slice-c5.spec.js scripts/office-slice-c6.spec.js scripts/office-slice-c7.spec.js scripts/office-slice-c8.spec.js scripts/office-slice-c8-runtime.spec.js scripts/request-workflow-d2.spec.js scripts/request-workflow-d3b.spec.js scripts/request-workflow-d3c.spec.js scripts/request-workflow-d4a.spec.js scripts/taxpayer-print.spec.js scripts/chart-completeness.spec.js scripts/accounting-p0-journal.spec.js scripts/ux-hardening-r2.spec.js scripts/ux-keyboard-f2.spec.js scripts/phase0-dark-theme-contrast.spec.js scripts/phase0-selector-stress.spec.js scripts/phase0-invoice-persistence.spec.js scripts/phase0-modal-dashboard.spec.js scripts/accounting-document-workflow.spec.js scripts/invoice-server-first.spec.js scripts/invoice-draft-edit.spec.js scripts/warehouse-sale-stock.spec.js scripts/legacy-migration-f04.spec.js scripts/access-control-f02.spec.js scripts/login-incident.spec.js scripts/ux-p95-budgets.spec.js scripts/admin-provisioning.spec.js scripts/pages-artifact.spec.js --reporter=line --workers=1
 
+      - name: Login acceptance on the real generated Pages output
+        # پذیرش ورود باید روی همان خروجی‌ای اجرا شود که منتشر می‌شود، نه سورس.
+        # نام هر سنجه در لاگ همین job دیده می‌شود (شاهد اجرای واقعی).
+        run: |
+          node scripts/build-pages.mjs
+          python3 -m http.server 4173 >/tmp/finora-http.log 2>&1 &
+          sleep 1
+          npx playwright test scripts/login-acceptance.spec.js --reporter=list --workers=1
+          echo "— شاهد: سناریوهای پذیرش ورود که همین حالا روی _site اجرا شدند —"
+          npx playwright test scripts/login-acceptance.spec.js --list 2>/dev/null | grep '›'
+          declared=$(npx playwright test scripts/login-acceptance.spec.js --list 2>/dev/null | grep -c '›')
+          if [ "$declared" -lt 10 ]; then echo "expected at least 10 login scenarios, found $declared"; exit 1; fi
+          echo "login-acceptance: $declared scenarios ran on the generated Pages output"
+
       - name: About support on generated Pages
         run: |
           node scripts/build-pages.mjs
