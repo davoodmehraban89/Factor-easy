@@ -28,6 +28,8 @@ const MIGS = [
   '20261211060000_finora_source_immutable_code.sql',
   '20261211070000_finora_update_event_direction_guard.sql',
   '20261211080000_finora_post_event_direction_lowest_layer.sql',
+  '20261211090000_finora_source_amount_explicit.sql',
+  '20261211100000_finora_update_source_amount_explicit.sql',
 ].map(M);
 
 const U = '11111111-1111-1111-1111-111111111111';
@@ -64,6 +66,11 @@ async function fresh() {
     ($1,'invoices','I1','{"companyId":"C1","grandTotal":100,"accountingStatus":"draft"}'::jsonb),
     -- منبع پیش‌نویسِ متصل به سند draft: نقطهٔ شروع مسیر ویرایش
     ($1,'invoices','I2','{"companyId":"C1","grandTotal":100,"accountingStatus":"draft","accountingVersion":1,"journalVoucherId":"JV-E"}'::jsonb),
+    -- منابع با مبلغ منبعِ نامعتبر/غیرمثبت (نه آرتیکل — خودِ منبع)
+    ($1,'invoices','S-TXT','{"companyId":"C1","grandTotal":"abc","accountingStatus":"draft"}'::jsonb),
+    ($1,'invoices','S-EMP','{"companyId":"C1","grandTotal":"","accountingStatus":"draft"}'::jsonb),
+    ($1,'invoices','S-NEG','{"companyId":"C1","grandTotal":-500,"accountingStatus":"draft"}'::jsonb),
+    ($1,'invoices','S-NOFIELD','{"companyId":"C1","grandTotal":null,"accountingStatus":"draft"}'::jsonb),
     ($1,'journalVouchers','JV-E','{"companyId":"C1","fiscalYearId":"${FY}","number":"77","status":"draft","sourceType":"sale","sourceId":"I2","sourceVersion":1,"totalDebit":100,"totalCredit":100}'::jsonb)`, [U, FY]);
   await db.exec('set session_replication_role = origin;');
   await setSession(db, {uid: U, license: 'on'});
@@ -158,6 +165,48 @@ const same = (x, y) => x.v === y.v && x.l === y.l && x.a === y.a && sameSrc(x.sr
   const ok = await attempt(() => db.query('select public.finora_update_source_event($1::jsonb) as r', [JSON.stringify(ev({sourceId: 'I2', voucherId: 'JV-E'}))]).then((x) => x.rows[0].r));
   record('F03-EDIT-3', 'ویرایش با جهت درست پذیرفته می‌شود (کنترل مثبت)',
     ok.ok && ok.value.edited === true, ok.ok ? 'edited' : ok.code);
+  await db.close();
+}
+
+// D3c — مبلغ **خود منبع** نامعتبر: نباید بررسی مرجع را دور بزند.
+{
+  const db = await fresh();
+  const cases = [['S-TXT', 'غیرعددی'], ['S-EMP', 'خالی'], ['S-NEG', 'منفی']];
+  for (const [src, label] of cases) {
+    const base = await snap(db);
+    const r = await attempt(() => post(db, ev({sourceId: src})));
+    const after = await snap(db);
+    record('F03-SRCAMT-' + label, 'مبلغ منبع ' + label + ' ⇒ رد صریح، بدون سند',
+      !r.ok && r.code === 'FINORA_SOURCE_AMOUNT_INVALID', r.code || 'ACCEPTED');
+    record('F03-SRCAMT-' + label + '-NOWRITE', 'مبلغ منبع ' + label + ' هیچ نوشتنی ندارد',
+      same(base, after));
+  }
+  // کنترل مثبت/منفی: منبعی که اصلاً فیلد مبلغ ندارد مثل قبل پذیرفته می‌شود.
+  // کنترل مثبت: منبعی که فیلد مبلغ ندارد (null صریح) رفتار قبلی را دارد.
+  const noField = await attempt(() => post(db, ev({sourceId: 'S-NOFIELD'})));
+  record('F03-SRCAMT-NOFIELD', 'منبع بدون فیلد مبلغ رفتار قبلی را حفظ می‌کند',
+    noField.ok && noField.value.ok === true, noField.ok ? 'posted' : noField.code);
+  await db.close();
+}
+
+// D3d — همان قاعده در مسیر **ویرایش**.
+{
+  const db = await fresh();
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,collection,id,data) values
+    ($1,'invoices','E-TXT',$2::jsonb), ($1,'journalVouchers','JV-E2',$3::jsonb)`,
+    [U,
+     JSON.stringify({companyId: 'C1', grandTotal: '12abc', accountingStatus: 'draft',
+       accountingVersion: 1, journalVoucherId: 'JV-E2'}),
+     JSON.stringify({companyId: 'C1', fiscalYearId: FY, number: '78', status: 'draft',
+       sourceType: 'sale', sourceId: 'E-TXT', sourceVersion: 1, totalDebit: 100, totalCredit: 100})]);
+  await db.exec('set session_replication_role = origin;');
+  const lineCount = async () => (await db.query("select count(*)::int c from public.records where collection='journalLines' and data->>'voucherId'='JV-E2'")).rows[0].c;
+  const base = await lineCount();
+  const r = await attempt(() => db.query('select public.finora_update_source_event($1::jsonb) as r', [JSON.stringify(ev({sourceId: 'E-TXT', voucherId: 'JV-E2'}))]).then((x) => x.rows[0].r));
+  record('F03-SRCAMT-EDIT', 'ویرایش با مبلغ منبع نامعتبر رد می‌شود',
+    !r.ok && r.code === 'FINORA_SOURCE_AMOUNT_INVALID', r.code || 'ACCEPTED');
+  record('F03-SRCAMT-EDIT-NOWRITE', 'رد شدن ویرایش، آرتیکل‌های سند را دست نمی‌زند', base === 0 && (await lineCount()) === 0);
   await db.close();
 }
 
