@@ -1,0 +1,109 @@
+// مرحلهٔ ۳ کتابچه — Issue #238: دریافت/پرداخت و هزینه/درآمد
+// قرارداد: ثبت = پیش‌نویس + سند **موقت** با تأیید سرور؛ هیچ سند مرورگری،
+// هیچ پیام موفقیت بی‌تأیید.
+const {test,expect}=require('@playwright/test');
+const BASE=process.env.FINORA_BASE||'http://127.0.0.1:4173/_site/index.html';
+const COPY=v=>JSON.parse(JSON.stringify(v));
+
+async function openApp(page){
+  const st={vouchers:[],alerts:[],calls:[],fail:false};
+  const post=async args=>{
+    st.calls.push('post_event');
+    if(st.fail)return {error:{message:'FINORA_POSTING_PROFILE_MISSING: receipt',code:'22023'}};
+    const ev=args.p_event||{};
+    const v={id:'JV-'+(st.vouchers.length+1),state:ev.mode==='draft'?'draft':'posted',
+      sourceType:ev.sourceType,sourceId:ev.sourceId,lines:COPY(ev.lines||[])};
+    st.vouchers.push(v);
+    return {data:{ok:true,idempotent:false,voucherId:v.id,status:v.state},error:null};
+  };
+  await page.exposeFunction('qaPost',post);
+  await page.exposeFunction('qaRead',async()=>[]);
+  await page.exposeFunction('qaWrite',async()=>({error:null}));
+  await page.route(/https:\/\/[^/]*supabase\.co\//,r=>r.abort());
+  await page.goto(BASE,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>typeof enterApp==='function'&&window.FinoraStartupStatus?.extensionsReady===true,{timeout:20000});
+  await page.evaluate(async()=>{
+    window.__f0Alerts=[];window.alert=m=>window.__f0Alerts.push(String(m));window.confirm=()=>true;
+    fetchCurrentUser=async()=>({id:'FINORA_RX_QA',username:'qa',email:'qa@example.invalid',fullName:'QA',role:'admin',maxCompanies:2,subscription:{type:'lifetime',status:'active',endDate:'2099-12-31'}});
+    maybeMigrateLegacyData=()=>{};
+    sb.from=c=>({select:()=>({order(){return this;},async range(){return {data:[],error:null};}})});
+    sb.rpc=async(n,a)=>{
+      if(n==='finora_post_event')return await window.qaPost(a);
+      if(n==='finora_sync_records'){const r=await window.qaWrite(a);return {data:null,error:r.error||null};}
+      throw Error('Unexpected RPC '+n);
+    };
+    await enterApp();
+    const u=currentUser.id;
+    datastore.companies=[{id:'CO-RX',ownerUserId:u,name:'شرکت آزمون',isActive:true}];
+    datastore.settings=[{id:'SET-RX',ownerUserId:u,default_company_id:'CO-RX',active_company_id:'CO-RX'}];
+    datastore.fiscalYears=[{id:'FY-RX',ownerUserId:u,companyId:'CO-RX',title:'۱۴۰۵',startDate:'1405/01/01',endDate:'1405/12/29',status:'open'}];
+    datastore.accounts=[
+      {id:'A-CASH',ownerUserId:u,companyId:'CO-RX',code:'1101',title:'صندوق',isActive:true,postingAllowed:true,systemRole:'cash_default'},
+      {id:'A-BANK',ownerUserId:u,companyId:'CO-RX',code:'1102',title:'بانک',isActive:true,postingAllowed:true,systemRole:'bank_default'},
+      {id:'A-EXP',ownerUserId:u,companyId:'CO-RX',code:'6101',title:'هزینه',isActive:true,postingAllowed:true,systemRole:'expense_default'},
+      {id:'A-INC',ownerUserId:u,companyId:'CO-RX',code:'7101',title:'درآمد',isActive:true,postingAllowed:true,systemRole:'income_default'}];
+    datastore.postingProfiles=[
+      {id:'PP-EXP',ownerUserId:u,companyId:'CO-RX',kind:'expense',debitAccountId:'A-EXP',creditAccountId:'A-CASH',active:true},
+      {id:'PP-INC',ownerUserId:u,companyId:'CO-RX',kind:'income',debitAccountId:'A-CASH',creditAccountId:'A-INC',active:true}];
+    datastore.contacts=[{id:'C-1',ownerUserId:u,companyId:'CO-RX',name:'طرف حساب آزمون',type:'customer',isActive:true}];
+    if(typeof afSetCompanyId==='function'){try{afSetCompanyId('CO-RX');}catch(_){}}
+    refreshAllSurfaces();
+  });
+  return st;
+}
+
+test('expense save creates a draft voucher through the server, never a browser posted entry',async({page})=>{
+  const st=await openApp(page);
+  const r=await page.evaluate(async()=>{
+    document.getElementById('trx-amount-input').value='250,000';
+    document.getElementById('trx-kind-input').value='expense';
+    document.getElementById('trx-category-input').value='اجاره';
+    document.getElementById('trx-desc-input').value='اجارهٔ دفتر';
+    commitSaveExpense();
+    await new Promise(r=>setTimeout(r,1200));
+    return {alerts:window.__f0Alerts.slice(),
+      rows:(datastore.expenses||[]).map(e=>({id:e.id,accountingStatus:e.accountingStatus||'',jv:e.journalVoucherId||''}))};
+  });
+  console.log('EXPENSE_SAVE '+JSON.stringify({r,vouchers:st.vouchers}));
+  expect(r.rows.length,'هزینه ذخیره شود').toBe(1);
+  expect(r.rows[0].accountingStatus,'هزینه باید پیش‌نویس باشد').toBe('draft');
+  expect(st.vouchers.length,'یک سند موقت').toBe(1);
+  expect(st.vouchers[0].state,'سند باید موقت باشد').toBe('draft');
+  expect(r.rows[0].jv,'پیوند به سند موقت').toBe(st.vouchers[0].id);
+  expect(r.alerts.join(' | '),'پیام باید پیش‌نویس بگوید').toMatch(/پیش‌نویس/);
+  expect(r.alerts.join(' | '),'نباید ثبت قطعی ادعا شود').not.toMatch(/با موفقیت ثبت شد/);
+});
+
+test('a server rejection on expense leaves nothing stored',async({page})=>{
+  const st=await openApp(page);
+  st.fail=true;
+  const r=await page.evaluate(async()=>{
+    document.getElementById('trx-amount-input').value='100,000';
+    document.getElementById('trx-kind-input').value='income';
+    document.getElementById('trx-category-input').value='فروش متفرقه';
+    document.getElementById('trx-desc-input').value='x';
+    commitSaveExpense();
+    await new Promise(r=>setTimeout(r,1000));
+    return {alerts:window.__f0Alerts.slice(),rows:(datastore.expenses||[]).length};
+  });
+  console.log('EXPENSE_REJECT '+JSON.stringify({r,vouchers:st.vouchers.length}));
+  expect(r.rows,'هیچ هزینه‌ای ذخیره نشود').toBe(0);
+  expect(st.vouchers.length,'هیچ سندی ساخته نشود').toBe(0);
+});
+
+test('receipt save goes through the server as a draft and is not claimed as posted',async({page})=>{
+  const st=await openApp(page);
+  const r=await page.evaluate(async()=>{
+    const payload={id:'PAY-QA-1',ownerUserId:currentUser.id,companyId:'CO-RX',contactId:'C-1',contactName:'طرف حساب آزمون',
+      direction:'inbound',amount:500000,method:'cash',reference:'R-1',note:'',invoiceType:'',invoiceId:'',date:'1405/09/01'};
+    try{
+      await window.paymentPersistDraft(payload);
+      return {ok:true,rows:(datastore.payments||[]).map(p=>({id:p.id,st:p.accountingStatus||'',jv:p.journalVoucherId||''}))};
+    }catch(e){return {ok:false,message:String(e&&e.message)};}
+  });
+  console.log('RECEIPT_SAVE '+JSON.stringify({r,vouchers:st.vouchers}));
+  expect(r.ok,'ثبت دریافت باید موفق شود').toBe(true);
+  expect(st.vouchers.length,'یک سند موقت').toBe(1);
+  expect(st.vouchers[0].state,'سند باید موقت باشد').toBe('draft');
+  expect(r.rows[0].st,'دریافت باید پیش‌نویس باشد').toBe('draft');
+});

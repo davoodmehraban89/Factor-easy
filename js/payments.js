@@ -231,9 +231,61 @@ function commitSavePayment(){
   const linkedPurchase=invoiceType==='purchase'?getMyPurchases().find(i=>i.id===invoiceId):null;
   const companies=getMyCompanies(),active=linkedSale?.companyId||linkedPurchase?.companyId||getMySettings().default_company_id||companies[0]?.id||'';
   const payload={id:old?.id||('PAY-'+Date.now()),ownerUserId:currentUser.id,companyId:active,contactId,contactName:contact?.name||'',direction,amount,method:document.getElementById('pay-method')?.value||'bank',reference:(document.getElementById('pay-reference')?.value||'').trim(),note:(document.getElementById('pay-note')?.value||'').trim(),invoiceType,invoiceId,projectId:linkedSale?.projectId||linkedPurchase?.costCenterId||'',date:old?.date||getJalaliNumeric()};
-  if(old)Object.assign(old,payload);else{datastore.payments.push(payload);if(typeof jePostSourceRecord==='function'){try{jePostSourceRecord(direction==='outbound'?'payment':'receipt',payload);}catch(e){datastore.payments=datastore.payments.filter(x=>x.id!==payload.id);alert('دریافت/پرداخت ثبت نشد: '+e.message);return;}}}
-  saveDatastore();resetPaymentForm();refreshAllSurfaces();renderPayments();
+  if(old){Object.assign(old,payload);saveDatastore();resetPaymentForm();refreshAllSurfaces();renderPayments();return;}
+  // قرارداد مرحلهٔ ۳: ثبت = پیش‌نویس + سند **موقت** با تأیید سرور.
+  // پیش از این سند در مرورگر ساخته می‌شد و موفقیت بی‌تأیید اعلام می‌شد.
+  const btn=document.getElementById('pay-save');if(btn)btn.disabled=true;
+  void paymentPersistDraft(payload).then(()=>{
+    alert('دریافت/پرداخت به‌صورت پیش‌نویس ذخیره شد (سند موقت '+payload.journalVoucherId+'). برای ثبت قطعی، از «مدیریت اسناد» قطعی‌سازی کنید.');
+    resetPaymentForm();refreshAllSurfaces();renderPayments();
+  }).catch(e=>{
+    alert('دریافت/پرداخت ثبت نشد: '+String((e&&e.message)||e));
+    refreshAllSurfaces();renderPayments();
+  }).finally(()=>{if(btn)btn.disabled=false;});
 }
+// ذخیرهٔ پیش‌نویس دریافت/پرداخت با تأیید سرور (قرارداد مشترک مرحلهٔ ۳).
+function paymentPostingLinesPreview(kind,source){
+  if(typeof datastore==='undefined'||!datastore)throw new Error('چیدمان داده آماده نیست.');
+  if(typeof jeAutoPost!=='function')throw new Error('موتور سند در دسترس نیست.');
+  const snap={v:(datastore.journalVouchers||[]).slice(),l:(datastore.journalLines||[]).slice(),
+    d:(datastore.journalLineDimensions||[]).slice()};
+  try{
+    datastore.journalVouchers=[];datastore.journalLines=[];datastore.journalLineDimensions=[];
+    const v=jeAutoPost(kind,source);
+    const lines=(datastore.journalLines||[]).filter(l=>l.voucherId===v.id).map(l=>({
+      accountId:l.accountId,debit:Number(l.debit||0),credit:Number(l.credit||0),description:l.description||''}));
+    if(!lines.length)throw new Error('آرتیکل‌های سند قابل ساخت نیستند.');
+    return lines;
+  }finally{
+    datastore.journalVouchers=snap.v;datastore.journalLines=snap.l;datastore.journalLineDimensions=snap.d;
+  }
+}
+async function paymentPersistDraft(payload){
+  if(typeof requireWrite==='function'&&!requireWrite())throw new Error('مجوز ثبت دریافت/پرداخت ندارید.');
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.postEvent!=='function')
+    throw new Error('لایهٔ ارتباط با موتور ثبت بارگذاری نشده است؛ بدون تأیید سرور ذخیره نمی‌شود.');
+  const kind=payload.direction==='outbound'?'payment':'receipt';
+  const lines=paymentPostingLinesPreview(kind,payload);
+  const fy=typeof jeFiscalForDate==='function'?jeFiscalForDate(payload.date):null;
+  if(!fy)throw new Error('برای این تاریخ سال مالی باز وجود ندارد.');
+  const created=await engine.postEvent({companyId:payload.companyId,fiscalYearId:fy.id,date:payload.date,
+    description:(kind==='payment'?'پرداخت':'دریافت')+' — '+(payload.contactName||payload.id),
+    reference:String(payload.reference||payload.id),voucherType:kind,postingKind:kind,sourceType:kind,
+    sourceId:payload.id,sourceVersion:1,sourceCollection:'payments',mode:'draft',
+    sourceData:{amount:payload.amount,contactId:payload.contactId,invoiceId:payload.invoiceId||'',date:payload.date},
+    lines});
+  if(!created||created.ok!==true||!created.voucherId)
+    throw new Error('سرور سند موقت دریافت/پرداخت را تأیید نکرد.');
+  if(created.status!=='draft')throw new Error('سند باید موقت باشد؛ سرور '+String(created.status)+' برگرداند.');
+  payload.journalVoucherId=created.voucherId;payload.accountingStatus='draft';payload.documentStatus='draft';
+  datastore.payments.push(payload);
+  if(typeof saveDatastore==='function')saveDatastore();
+  if(typeof runSync==='function')await runSync();
+  return payload;
+}
+window.paymentPersistDraft=paymentPersistDraft;
+
 function editPayment(id){
   const p=paymentCurrentVisible(id);if(!p)return;
   if(paymentPostingStatus(p)!=='posted'||!paymentCanAmend(p)){
