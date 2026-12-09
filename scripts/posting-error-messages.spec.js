@@ -16,7 +16,8 @@ test('server posting errors reach the user as actionable Persian, per path',asyn
       post:{code:'FINORA_POSTING_DIRECTION_MISMATCH',message:'FINORA_POSTING_DIRECTION_MISMATCH: sale:A1د/A2ب'},
       edit:{code:'FINORA_ACCOUNT_NOT_IN_PROFILE',message:'FINORA_ACCOUNT_NOT_IN_PROFILE: sale'},
       legacy:{code:'',message:'FINORA_SOURCE_IMMUTABLE: source record linked to posted/reversed accounting history is immutable'},
-      amount:{code:'',message:'FINORA_AMOUNT_NOT_AUTHORITATIVE: I9: source=100 event=30'}
+      amount:{code:'',message:'FINORA_AMOUNT_NOT_AUTHORITATIVE: I9: source=100 event=30'},
+      srcAmount:{code:'FINORA_SOURCE_AMOUNT_INVALID',message:'FINORA_SOURCE_AMOUNT_INVALID: S: abc'}
     };
     const res={};
     for(const [k,v] of Object.entries(cases)){
