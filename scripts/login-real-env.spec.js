@@ -14,7 +14,11 @@
 // بدون پیش‌نیاز استک، آزمون صریحاً skip می‌شود — نه «سبزِ بی‌آزمون».
 // ============================================================================
 const {test, expect} = require('@playwright/test');
-const {Client} = require('pg');
+// `pg` فقط در محیطی لازم است که استک محلی بالا باشد؛ بارگذاری تنبل تا نبودِ آن
+// در CI به «شکست» تبدیل نشود، بلکه آزمون صریحاً skip شود.
+function pgClient() {
+  try { return require('pg'); } catch (_) { return null; }
+}
 const AUTH = process.env.FINORA_ENV_AUTH || 'http://127.0.0.1:9999';
 const REST = process.env.FINORA_ENV_REST || 'http://127.0.0.1:3000';
 const EMAIL = process.env.FINORA_ENV_EMAIL || 'owner.test@finora.local';
@@ -23,12 +27,15 @@ const PGPORT = Number(process.env.FINORA_ENV_PG_PORT || 5433);
 const BASE = process.env.FINORA_TEST_BASE_URL || 'http://127.0.0.1:4173/_site/index.html';
 
 async function db() {
-  const c = new Client({host: '127.0.0.1', port: PGPORT, user: 'postgres', database: 'postgres'});
+  const pg = pgClient();
+  if (!pg) throw new Error('pg-not-installed');
+  const c = new pg.Client({host: '127.0.0.1', port: PGPORT, user: 'postgres', database: 'postgres'});
   await c.connect();
   return c;
 }
 
 async function stackUp() {
+  if (!pgClient()) return false;
   for (const u of [`${AUTH}/health`, `${REST}/`]) {
     try {
       const r = await fetch(u);
