@@ -394,7 +394,14 @@ window.handleLogin=async function handleLogin(){
     // پاسخ دیررس تلاش قبلی: نه هویت، نه شرکت، نه پیام خطا را عوض نمی‌کند.
     if(!L.isCurrent(tool))return;
     clearTimeout(slowNotice);
-    if(authResult?.error)throw authResult.error;
+    if(authResult?.error){
+      // خطای اعتبارنامه: هویت قبلیِ همین صفحه نباید به تلاش ناموفق نسبت داده شود.
+      if(String(authResult.error.status||'')==='400'||authResult.error.code==='invalid_credentials'){
+        currentUser=null;
+        try{if(typeof finoraRollbackPartialBoot==='function')finoraRollbackPartialBoot();}catch(_){}
+      }
+      throw authResult.error;
+    }
     if(!authResult?.data?.user)throw new Error('No authenticated user was returned');
     L.enterStage(tool,'AUTH_RESPONSE');
     setAuthLoginStatus('ورود تأیید شد؛ در حال آماده‌سازی محیط و اطلاعات شرکت...','loading');
@@ -419,9 +426,16 @@ window.handleLogin=async function handleLogin(){
   }catch(err){
     clearTimeout(slowNotice);
     if(!L.isCurrent(tool))return;              // پاسخ دیررس: هیچ اثری
+    // کد باید گویا باشد، نه شمارهٔ خام HTTP: شاهد کاربر «400» دیده بود.
+    const rawStatus=String((err&&err.status)||'');
+    const rawCode=String((err&&err.code||err&&err.error_code)||'');
     const code=err?.finoraStageTimeout?'TIMEOUT_'+err.finoraStageTimeout:
       (String((err&&err.name)||'')==='AuthRetryableFetchError'?'AUTH_NETWORK':
-      String((err&&err.status)||(err&&err.code)||'AUTH_FAILED'));
+      (/invalid_credentials|Invalid login credentials/i.test(rawCode+String((err&&err.message)||''))?'AUTH_INVALID_CREDENTIALS':
+      (rawCode&&!/^\d+$/.test(rawCode)?rawCode:
+      (rawStatus==='400'?'AUTH_INVALID_CREDENTIALS':
+      (rawStatus==='429'?'AUTH_RATE_LIMITED':
+      (rawStatus?'AUTH_HTTP_'+rawStatus:'AUTH_FAILED'))))));
     L.fail(tool,String(code),'');
     // اگر مهلت مرحلهٔ ورود پیش از پاسخ enterApp برسد، نتیجهٔ محیط هم باید صریح
     // «ناموفق» ثبت شود و پوستهٔ نیمه‌کاره (اگر ساخته شده) برگردد.
@@ -762,6 +776,9 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
   // پایان مسیر ورود: پوسته ساخته شد. ولی «موفق» فقط وقتی که یک نمای کاری
   // اصلی واقعاً قابل استفاده باشد؛ خطای یک ویجت فرعی نباید این را بشکند.
   if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage('SHELL_READY',Date.now()-shellStarted);
+  // پیام «در حال دریافت…» نباید بعد از ورود موفق باقی بماند (شاهد کاربر: پیام
+  // کهنه روی محیط باز). با ورود واقعی، وضعیت پاک می‌شود.
+  setAuthLoginStatus('','ready');
   const essential=finoraEssentialSurfaceState();
   if(!essential.ok){
     finoraRollbackPartialBoot();
