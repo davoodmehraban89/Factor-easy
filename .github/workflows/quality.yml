@@ -91,6 +91,8 @@ jobs:
 
       - name: Server-side posting lines (F03 - accounts decided by the server, not the client)
         run: node --test supabase/tests/posting/server-side-posting-lines.test.mjs
+      - name: V1 event posting contract (F03 - account, direction and amount source per event type)
+        run: node supabase/tests/posting/v1-event-posting-contract.test.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
       - name: Error-code reference contract and debt
