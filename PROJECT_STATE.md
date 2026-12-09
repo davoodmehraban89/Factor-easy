@@ -339,3 +339,24 @@ Owner requests layer-by-layer click/functional testing of all controls and compa
 - Audit baseline: `main@e01151f8`; draft [#291](https://github.com/davoodmehraban89/Factor-easy/pull/291) at `4ed5b36a`, Quality and Security successful. Atomic posting, attached-draft and flagged UI evidence exist on the candidate. F01–F03 acceptance and F04 remain open.
 - Login: source trace separates form startup, prior session/Auth, and assets/account/tenant reads. Anonymous public timing was sampled separately with the environment network enabled. Three Chromium form-ready observations were 1311/966/492 ms, with the audit browser certificate error ignored for public-page measurement only. Signed-in and owner-device timing remain unverified. Phase 1 owns measurement and Phase 4 owns repair and regression budgets (issue #106).
 - Resume from `docs/EXECUTION_STATUS.md`. This documentation delivery performs no product/runtime or production operation.
+
+### 2026-12-09 — Round 7: purchase, receipts/expenses and inventory move to draft-then-finalize
+
+- `main` advanced to `23aa194` (PR #333) from `f888610`. Quality and Security green
+  on that SHA; the Pages deploy run failed only in `Deploy to GitHub Pages`
+  (transient "Fetching artifact metadata failed"), recorded in `docs/EXECUTION_STATUS.md`.
+- Contract now enforced end to end: **normal save creates a draft voucher with a
+  server-confirmed id; finalize is a separate action that promotes the same
+  voucher** (no second voucher, no second number). Covered for purchases,
+  receipts/payments and expenses/income.
+- Server: `20261212110000_finora_finalize_linked_draft.sql` (additive, **not
+  applied**) adds the promote branch; `buildEvent` no longer drops `voucherId`;
+  posting-line previews keep their dimension assignments.
+- Inventory (#245/#246): `inventory:approve` did not exist anywhere. Saving now
+  only drafts; `20261212090000_finora_inventory_approval_boundary.sql` (additive,
+  **not applied**) adds approve RPCs and a trigger that rejects `posted` from the
+  plain sync path. Gates: 12/12 PGlite, 3/3 browser.
+- Evidence: 304 Playwright passed / 3 skipped / 0 failed locally; 30 PGlite
+  posting suites green; all `static-quality` steps replayed.
+- Not done: the 14 unapplied migrations need explicit permission; no owner-device
+  login evidence yet; #223, #262 and playbook phases 4–6 remain.
