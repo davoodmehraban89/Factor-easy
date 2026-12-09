@@ -97,7 +97,25 @@
   // نه اینکه یک نوشتن همگام‌سازی عمومی را «ثبت اتمیک» بنامد.
   // ------------------------------------------------------------------------
   const SOURCE_FN='finora_post_source_event';
+  // F02/F03: کنترل دسترسی پیش از هر درخواست. سرور هم مالک است؛ این لایه
+  // جلوی رفتن درخواستِ بی‌مجوز را می‌گیرد و پیام فارسی روشن می‌دهد.
+  function requireFinoraCapability(action){
+    if(typeof window==='undefined')return true;
+    const decide=window.finoraAccountingWriteAllowed;
+    // بدون تصمیم‌گیر در دامنهٔ برنامه (مثلاً آزمون واحد لایه): مالکیت و مجوز را
+    // سرور می‌سنجد. گارد محلی فقط با شاهد واقعی RBAC اعمال می‌شود.
+    if(typeof decide!=='function')return true;
+    let allowed=false;
+    try{allowed=decide(action)===true;}catch(_){allowed=false;}
+    if(!allowed){
+      const e=engineError('FINORA_CAPABILITY_REQUIRED',action);
+      e.persian='برای این کار در حسابداری دسترسی «'+(action==='edit'?'ویرایش':'ایجاد')+'» لازم است؛ از مدیر سازمان درخواست شود.';
+      throw e;
+    }
+    return true;
+  }
   async function postSourceEvent(input,opts){
+    requireFinoraCapability('create');
     const ev=input||{};
     const sourceType=String(ev.sourceType||'');
     const sourceId=String(ev.sourceId||'');
@@ -233,6 +251,9 @@
   // ------------------------------------------------------------------------
   const SALE_FN='finora_post_sale';
   async function postSale(input,opts){
+    // همان گارد مسیر ثبت: فروش هم نوشتن در حسابداری است. بدون آن، دکمهٔ
+    // قطعی‌سازی فروش با مجوز نداشته هم به سرور می‌رسید.
+    requireFinoraCapability('create');
     const ev=input||{};
     const sourceId=String(ev.sourceId||'');
     if(!sourceId)throw engineError('FINORA_SOURCE_ID_REQUIRED');
@@ -265,6 +286,7 @@
   // هنوز draft باشد. مجوز این کار سرور است؛ کلاینت بدون تأیید صریح
   // )ok && edited( هرگز وضعیت را تغییر نمی‌دهد.
   async function updateSourceEvent(input,opts){
+    requireFinoraCapability('edit');
     const event=buildEvent(input);
     const sourceCollection=String(input&&input.sourceCollection||'');
     if(!sourceCollection||!event.sourceId)throw engineError('FINORA_SOURCE_REQUIRED');
