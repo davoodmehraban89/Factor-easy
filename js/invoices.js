@@ -439,7 +439,7 @@ async function editAttachedDraftOnServer(inv){
   const result=await engine.updateSourceEvent({
     companyId:inv.companyId,fiscalYearId:fy.id,date:inv.date||getJalaliNumeric(),
     description:'فروش — '+(inv.number||inv.id),reference:String(inv.number||''),
-    voucherType:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.documentVersion||1),
+    voucherType:'sale',postingKind:'sale',sourceType:'sale',sourceId:inv.id,sourceVersion:Number(inv.documentVersion||1),
     voucherId:inv.journalVoucherId,sourceCollection:'invoices',
     sourceData:{grandTotal:inv.grandTotal,items:inv.items||[],itemsText:inv.itemsText||'',
       contactId:inv.contactId||'',contactName:inv.contactName||'',vat:Number(inv.vat||0),date:inv.date},
