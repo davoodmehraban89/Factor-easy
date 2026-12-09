@@ -93,6 +93,8 @@ jobs:
         run: node --test supabase/tests/posting/server-side-posting-lines.test.mjs
       - name: V1 event posting contract (F03 - account, direction and amount source per event type)
         run: node supabase/tests/posting/v1-event-posting-contract.test.mjs
+      - name: Post-event decision source at runtime (F03 - the guards actually stop a bad post)
+        run: node supabase/tests/posting/post-event-decision-source.test.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
       - name: Error-code reference contract and debt

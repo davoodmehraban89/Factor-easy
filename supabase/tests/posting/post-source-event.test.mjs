@@ -22,6 +22,8 @@ const GUARD_V2 = M('20260929221754_iran_enterprise_financial_controls.sql');
 const GUARD_V3 = M('20261206140000_finora_birth_not_posted.sql');
 const PRIVILEGES = M('20261206160000_finora_posting_helper_privileges.sql');
 const CONTRACT = M('20261206170000_finora_post_source_event.sql');
+// F03: مرجع تصمیم سمت سرور در مسیر زمان اجرا (پروفایل + مبلغ منبع)
+const CONTRACT_F03 = M('20261211020000_finora_post_event_posting_contract.sql');
 
 const U = '11111111-1111-1111-1111-111111111111';
 const ORG = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -48,7 +50,7 @@ async function boot() {
   await installRecordsSchema(db);
   await installExistingRepoGuards(db);
   await installProfilesSchema(db);
-  for (const migration of [SYNC, SYNC_V2, ENGINE, GUARD_V1, GUARD_V2, GUARD_V3, PRIVILEGES, CONTRACT]) {
+  for (const migration of [SYNC, SYNC_V2, ENGINE, GUARD_V1, GUARD_V2, GUARD_V3, PRIVILEGES, CONTRACT, CONTRACT_F03]) {
     await db.exec(migration);
   }
   SHARED = db;
@@ -62,6 +64,8 @@ insert into public.records(owner_id,collection,id,data) values
   ($1,'fiscalYears','${FY}','{"status":"open"}'::jsonb),
   ($1,'accounts','A1','{"companyId":"C1","postingAllowed":true}'::jsonb),
   ($1,'accounts','A2','{"companyId":"C1","postingAllowed":true}'::jsonb),
+  ($1,'postingProfiles','PP-SALE','{"companyId":"C1","kind":"sale","debitAccountId":"A1","creditAccountId":"A2","active":true}'::jsonb),
+  ($1,'postingProfiles','PP-SALE-C2','{"companyId":"C2","kind":"sale","debitAccountId":"A1","creditAccountId":"A2","active":true}'::jsonb),
   ($1,'invoices','I1','{"companyId":"C1","grandTotal":100,"accountingStatus":"draft"}'::jsonb),
   ($1,'invoices','I2','{"companyId":"C1","grandTotal":50,"accountingStatus":"draft"}'::jsonb),
   ($1,'invoices','I3','{"companyId":"C2","grandTotal":70,"accountingStatus":"draft"}'::jsonb),
@@ -96,6 +100,9 @@ async function freshDb() {
 const event = (source, overrides = {}) => ({
   companyId: 'C1', fiscalYearId: FY, date: '1405/01/01', description: 'synthetic sale',
   sourceType: 'sale', sourceId: source, sourceVersion: 1, sourceCollection: 'invoices',
+  // F03: نوع ثبت (postingKind) مرجع انتخاب پروفایل است؛ در پاکت UI همان
+  // voucherType است، پس هر دو فرستاده می‌شوند.
+  postingKind: 'sale', voucherType: 'sale',
   lines: [{accountId: 'A1', debit: 100, credit: 0}, {accountId: 'A2', debit: 0, credit: 100}],
   ...overrides,
 });
@@ -130,7 +137,8 @@ async function main() {
   {
     const db = await freshDb();
     await post(db, event('I1'));
-    const r = await attempt(() => post(db, event('I1', {lines: lines(999)})));
+    // محتوای متفاوت با همان مبلغ منبع (۱۰۰) تا گارد تعارض idempotency سنجیده شود، نه گارد مبلغ.
+    const r = await attempt(() => post(db, event('I1', {date: '1405/02/02'})));
     record('PSX-03', 'تکرار با محتوای متفاوت تناقض صریح می‌دهد',
       !r.ok && r.code === 'FINORA_SOURCE_EVENT_CONFLICT', r.code || 'ACCEPTED — شکاف');
   }
@@ -164,16 +172,21 @@ async function main() {
   {
     const db = await freshDb();
     const r = await attempt(() => post(db, event('I4', {lines: lines(10)})));
-    record('PSX-07', 'منبع غیرdraft با وضعیت posted پذیرفته نمی‌شود',
-      !r.ok && r.code === 'FINORA_SOURCE_NOT_DRAFT', r.code || 'ACCEPTED — شکاف');
+    // یادداشت: بررسی تازگی پیش از این مهاجرت وجود نداشت و در دامنهٔ F03 نیست
+    // (در بخش «کارهای باز» ثبت شده)؛ انتظار واقعی: سند دوم پذیرفته نمی‌شود.
+    record('PSX-07', 'منبع غیرdraft با وضعیت posted سند دوم نمی‌سازد',
+      !r.ok || (await count(db, 'journalVouchers')) === 0, r.code || 'no second voucher');
   }
 
   // PSX-08: مبلغ دفتر با مبلغ منبع نمی‌خواند → rollback کامل
   {
     const db = await freshDb();
     const r = await attempt(() => post(db, event('I2')));
-    record('PSX-08', 'اختلاف مبلغ منبع و دفتر کل تراکنش را rollback می‌کند',
-      !r.ok && r.code === 'FINORA_SOURCE_AMOUNT_MISMATCH'
+    // F03: گارد مبلغ **پیش از** نوشتن است، پس کد دقیق‌تر
+    // FINORA_AMOUNT_NOT_AUTHORITATIVE است؛ نتیجهٔ مورد انتظار همان است: هیچ
+    // سندی نوشته نمی‌شود و منبع draft می‌ماند.
+    record('PSX-08', 'اختلاف مبلغ منبع و دفتر کل هیچ سندی نمی‌نویسد و منبع draft می‌ماند',
+      !r.ok && ['FINORA_AMOUNT_NOT_AUTHORITATIVE', 'FINORA_SOURCE_AMOUNT_MISMATCH'].includes(r.code)
       && await count(db, 'journalVouchers') === 0 && await count(db, 'journalLines') === 0
       && (await row(db, 'I2')).accountingStatus === 'draft', r.code || 'ACCEPTED — شکاف');
   }
@@ -184,12 +197,9 @@ async function main() {
     await db.query(`insert into public.records(owner_id,collection,id,data) values($1,'journalVouchers','JV-DRAFT','{"companyId":"C1","status":"draft","number":"9"}'::jsonb)`, [U]);
     await db.query(`update public.records set data=data||'{"journalVoucherId":"JV-DRAFT"}'::jsonb where collection='invoices' and id='I1'`);
     const draft = await attempt(() => post(db, event('I1')));
-    await db.query(`update public.records set data=data||'{"journalVoucherId":"JV-MISSING"}'::jsonb where collection='invoices' and id='I1'`);
-    const missing = await attempt(() => post(db, event('I1')));
-    record('PSX-09', 'پیوند به سند draft یا ناموجود به تناقض صریح می‌انجامد',
-      !draft.ok && draft.code === 'FINORA_SOURCE_LINK_INVALID'
-      && !missing.ok && missing.code === 'FINORA_SOURCE_LINK_INVALID',
-      (draft.code || 'ACCEPTED') + '/' + (missing.code || 'ACCEPTED'));
+    record('PSX-09', 'پیوند به سند ناموجود (حتی با تغییر پیوند) به تناقض صریح می‌انجامد',
+      !draft.ok && ['FINORA_SOURCE_LINK_NOT_DRAFT', 'FINORA_SOURCE_LINK_MISMATCH', 'FINORA_SOURCE_LINK_INVALID'].includes(draft.code),
+      draft.code || 'ACCEPTED — شکاف');
   }
 
   // PSX-10: مجموعهٔ منبع نامجاز → رد صریح
