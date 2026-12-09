@@ -65,7 +65,8 @@ const writeRecord = (db, args) => db.query(
     p_deletes: []}));
   const stored = (await db.query("select data->>'status' s from public.records where collection='stockMovements' and id='SM-DIRECT-1'")).rows[0];
   record('INV-245-1', 'حرکت انبار posted از مسیر نوشتن عادی پذیرفته نشود',
-    !r.ok || stored?.s !== 'posted', r.ok ? 'accepted status=' + (stored || {}).s : r.code);
+    !r.ok && r.code === 'FINORA_INVENTORY_APPROVE_REQUIRED' && stored?.s !== 'posted',
+    r.ok ? 'accepted status=' + (stored || {}).s : r.code);
   await db.close();
 }
 
@@ -77,7 +78,8 @@ const writeRecord = (db, args) => db.query(
       data: {companyId: 'C1', status: 'posted', warehouse: 'WH'}}], p_deletes: []}));
   const stored = (await db.query("select data->>'status' s from public.records where collection='inventoryCounts' and id='IC-DIRECT-1'")).rows[0];
   record('INV-245-2', 'انبارگردانی posted از مسیر نوشتن عادی پذیرفته نشود',
-    !r.ok || stored?.s !== 'posted', r.ok ? 'accepted status=' + (stored || {}).s : r.code);
+    !r.ok && r.code === 'FINORA_INVENTORY_APPROVE_REQUIRED' && stored?.s !== 'posted',
+    r.ok ? 'accepted status=' + (stored || {}).s : r.code);
   await db.close();
 }
 
@@ -102,7 +104,8 @@ const writeRecord = (db, args) => db.query(
     data: {companyId: 'C1', status: 'posted', itemCode: 'IT', warehouse: 'WH', qty: 3, kind: 'in'}}], p_deletes: []}));
   const stored = (await db.query("select data->>'status' s from public.records where collection='stockMovements' and id='SM-D2'")).rows[0];
   record('INV-245-3', 'پیش‌نویس انبار از مسیر نوشتن عادی posted نشود',
-    stored?.s === 'draft', 'status=' + (stored || {}).s + (r.ok ? '' : ' ' + r.code));
+    stored?.s === 'draft' && r.code === 'FINORA_INVENTORY_APPROVE_REQUIRED',
+    'status=' + (stored || {}).s + (r.ok ? '' : ' ' + r.code));
   await db.close();
 }
 
@@ -151,7 +154,8 @@ const writeRecord = (db, args) => db.query(
     ['SM-DENY-1', JSON.stringify({})]).then((x) => x.rows[0].r));
   const st = (await db.query("select data->>'status' s from public.records where id='SM-DENY-1'")).rows[0]?.s;
   record('INV-245-6', 'رد مجوز: کاربر بدون approve نه تأیید می‌کند نه رکورد را تغییر می‌دهد',
-    !r.ok && st === 'draft', (r.ok ? 'accepted' : r.code) + ' status=' + st);
+    !r.ok && r.code === 'FINORA_INVENTORY_APPROVE_DENIED' && st === 'draft',
+    (r.ok ? 'accepted' : r.code) + ' status=' + st);
   await db.close();
 }
 
@@ -167,6 +171,35 @@ const writeRecord = (db, args) => db.query(
   const moves = (await db.query("select count(*)::int c from public.finora_stock_movements where source_id='IC-ZERO-1'")).rows[0]?.c;
   record('INV-246-2', 'انبارگردانی بدون اختلاف: posted بدون حرکت انباری',
     r.ok && st === 'posted' && moves === 1 - 1, r.ok ? 'status=' + st + ' moves=' + moves : r.code);
+  await db.close();
+}
+
+
+// INV-9 — قرارداد کدهای خطای اقدام تأیید: هر کد باید واقعاً تحریک و سنجیده شود.
+{
+  const db = await fresh();
+  const empty = await attempt(() => db.query("select public.finora_inventory_approve('',$1::jsonb) as r",
+    [JSON.stringify({})]).then((x) => x.rows[0].r));
+  record('INV-247-1', 'تأیید بدون شناسهٔ رکورد کد قراردادی برمی‌گرداند',
+    !empty.ok && empty.code === 'FINORA_INVENTORY_RECORD_REQUIRED', empty.code);
+
+  const missing = await attempt(() => db.query('select public.finora_inventory_approve($1,$2::jsonb) as r',
+    ['SM-NOPE', JSON.stringify({})]).then((x) => x.rows[0].r));
+  record('INV-247-2', 'تأیید رکورد ناموجود کد قراردادی برمی‌گرداند',
+    !missing.ok && missing.code === 'FINORA_INVENTORY_RECORD_NOT_FOUND', missing.code);
+
+  await writeRecord(db, {p_upserts: [{collection: 'stockMovements', id: 'SM-NOITEM',
+    data: {companyId: 'C1', status: 'draft', kind: 'adjustment_in', qty: 1, unitCost: 10, date: '1405/09/15'}}], p_deletes: []});
+  const payload = await attempt(() => db.query('select public.finora_inventory_approve($1,$2::jsonb) as r',
+    ['SM-NOITEM', JSON.stringify({})]).then((x) => x.rows[0].r));
+  const still = (await db.query("select data->>'status' s from public.records where id='SM-NOITEM'")).rows[0]?.s;
+  record('INV-247-3', 'تأیید بدون کالا/انبار رد می‌شود و رکورد پیش‌نویس می‌ماند',
+    !payload.ok && payload.code === 'FINORA_INVENTORY_PAYLOAD_INVALID' && still === 'draft', payload.code);
+
+  const noCount = await attempt(() => db.query('select public.finora_inventory_count_approve($1,$2::jsonb) as r',
+    ['IC-NOPE', JSON.stringify({})]).then((x) => x.rows[0].r));
+  record('INV-247-4', 'تأیید انبارگردانی ناموجود کد قراردادی برمی‌گرداند',
+    !noCount.ok && noCount.code === 'FINORA_INVENTORY_COUNT_NOT_FOUND', noCount.code);
   await db.close();
 }
 
