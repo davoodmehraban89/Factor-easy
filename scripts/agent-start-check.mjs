@@ -37,9 +37,16 @@ const current = exists(CURRENT) ? read(CURRENT) : '';
 // AS-02 — «اولین اقدام» نباید در چند سند زنده تکرار شود.
 const liveDocs = ['AGENTS.md', 'docs/AGENT_START_FA.md', 'docs/CURRENT_WORK.md',
   'docs/FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md'];
-const owners = liveDocs.filter((f) => exists(f) &&
-  /اولین اقدام (بعدی|کاری که)|## اولین اقدام/.test(read(f)));
-check('AS-02', '«اولین اقدام» تنها در یک سند زنده تعریف شده است',
+// مالک صف، هر قالبی که داشته باشد: «## اولین اقدام»، «اولین کار قابل‌اجرا»،
+// یا سرتیتر «کار جاری». سند دوم با هیچ‌یک از این قالب‌ها مجاز نیست.
+const OWNER_RE = /##\s*اولین اقدام|اولین کار قابل‌اجرا همین حالا|^#+\s*کار جاری/m;
+const owners = liveDocs.filter((f) => {
+  if (!exists(f)) return false;
+  const text = read(f);
+  // تاریخچهٔ تاریخ‌دار (مثل «گام بعدیِ ثبت‌شده در همان تاریخ») عمداً مستثناست.
+  return OWNER_RE.test(text);
+});
+check('AS-02', '«اولین اقدام / کار قابل‌اجرا» تنها در یک سند زنده تعریف شده است',
   owners.length === 1 && owners[0] === CURRENT, owners.join(',') || 'هیچ');
 
 const git = (cmd) => {
