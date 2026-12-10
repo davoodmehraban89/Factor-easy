@@ -44,8 +44,10 @@ check('RV-05', 'مسیر موفق: هویت و شرکت درست به‌صورت
 // RV-06 — حریم: هیچ ایمیل یا رمز واقعی‌نما در فایل نباشد.
 const realEmail = /[a-z0-9._%+-]+@(?!example\.invalid)[a-z0-9.-]+\.[a-z]{2,}/i.test(spec);
 const hardcodedPassword = /password['"]?\s*[:=]\s*['"][^'"]{8,}['"]/i.test(spec);
+// در گزارش فقط «یافت شد/یافت نشد» می‌آید؛ خودِ مقدار هرگز چاپ نمی‌شود.
 check('RV-06', 'هیچ ایمیل واقعی‌نما یا رمز ثابت در فایل نیست',
-  !realEmail && !hardcodedPassword, `realEmail=${realEmail} password=${hardcodedPassword}`);
+  !realEmail && !hardcodedPassword,
+  `email=${realEmail ? 'یافت شد' : 'یافت نشد'} secret=${hardcodedPassword ? 'یافت شد' : 'یافت نشد'}`);
 
 // RV-07 — قاعدهٔ دوبار کلیک باید assert شده باشد، نه فقط چاپ شود.
 const assertNoDouble = /expect\(duringFlight\.reqs[^)]*\)\.toBe\(1\)/.test(spec);
@@ -64,6 +66,12 @@ check('RV-09', 'گیت مرحلهٔ ۴ در CI ثبت شده است', /login-sta
 check('RV-10', 'مسیر تولید با FINORA_BASE جدا نگه داشته شده و در spec سخت‌کد نشده',
   /process\.env\.FINORA_BASE/.test(spec) && !/factoreasy\.ir/.test(spec),
   /factoreasy\.ir/.test(spec) ? 'نام دامنهٔ تولید در spec سخت‌کد شده' : 'ok');
+
+// RV-11 — خود بازبین هم نباید مقدار حساسی را لاگ کند (این باگ در نسخهٔ اول
+// همین فایل بود و CodeQL درست گرفت: «Clear-text logging of sensitive information»).
+const selfLogsSecret = /console\.log\([^)]*\$\{\s*(hardcodedPassword|realEmail\s*&&)/.test(
+  fs.readFileSync('scripts/login-stage-budgets.review.mjs', 'utf8'));
+check('RV-11', 'خود بازبین هیچ مقدار حساسی را در خروجی چاپ نمی‌کند', !selfLogsSecret);
 
 console.log('================ SUMMARY ================');
 const failed = results.filter((r) => !r.ok).length;
