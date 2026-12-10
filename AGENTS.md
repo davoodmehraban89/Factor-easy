@@ -1,6 +1,6 @@
 # Agent Instructions — Finora
 
-Before any analysis, planning, coding, database change, or release work in this repository, read the root file `PROJECT_STATE.md` in full.
+Before any analysis, planning, coding, database change, or release work in this repository, start at `docs/AGENT_START_FA.md` (short start path: rules, base SHA, first action). Then open `docs/CURRENT_WORK.md` — the single live reference for current work. Read `PROJECT_STATE.md` in full only when the task needs its section-level detail; its permanent rules are summarised (with IDs R01–R19) in the start path and remain authoritative there.
 
 `PROJECT_STATE.md` is the canonical continuity document for this project. Follow its continuity protocol, roadmap status, accounting invariants, and change-ledger rules.
 

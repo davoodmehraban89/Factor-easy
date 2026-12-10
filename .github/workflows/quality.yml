@@ -97,6 +97,8 @@ jobs:
         run: node supabase/tests/posting/post-event-decision-source.test.mjs
       - name: Update-event decision source (F03 - the edit path cannot bypass the profile)
         run: node supabase/tests/posting/update-event-decision-source.test.mjs
+      - name: Agent start path (single live state, no drift from the real SHA)
+        run: node scripts/agent-start-check.mjs
       - name: Pages build stamp (the login report must name the version it is running)
         run: node scripts/build-stamp-check.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
