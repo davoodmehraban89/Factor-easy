@@ -174,7 +174,15 @@ test(`L4-3 — بارگذاری کند، کلیک زودهنگام، timeout و 
     () => typeof handleLogin === 'function' && document.getElementById('auth-login-button'),
     {timeout: 25000});
 
-  // یک مسیر پایدار با سه حالت: hold (در flight) / abort / success
+  // شکاف واقعی که این نسخه می‌بندد: پیش از این فقط `/token` شبیه‌سازی می‌شد و
+  // مسیرهای REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفتند؛ بنابراین تلاش
+  // دوم همیشه به BOOT_ACCOUNT_ACCESS_DENIED می‌رسید و آزمون معیار **ضعیف**
+  // («فرم قابل‌تکرار») را می‌گذراند، نه معیار کتابچه («کاربر می‌تواند عمل کند»).
+  // اکنون کل بک‌اند ساختگی نصب می‌شود و تلاش دوم باید به نمای کاری برسد.
+  await installSyntheticSupabase(page);
+
+  // مسیر ورود با سه حالت، ثبت‌شده **بعد از** بک‌اند ساختگی تا اولویت بگیرد:
+  // hold (در flight) / abort (timeout شبکه) / pass (به بک‌اند ساختگی واگذار).
   await page.route(/supabase\.co\/auth\/v1\/token/, async (route) => {
     await page.evaluate(() => {
       if (!window.__t.reqAt) window.__t.reqAt = performance.now();
@@ -187,13 +195,8 @@ test(`L4-3 — بارگذاری کند، کلیک زودهنگام، timeout و 
       return route.abort('timedout').catch(() => {});
     }
     if (mode === 'abort') return route.abort('timedout');
-    return route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify({access_token: 'qa-access', refresh_token: 'qa-refresh', token_type: 'bearer',
-        expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
-        user: {id: '00000000-0000-4000-8000-00000000qa01', aud: 'authenticated',
-          email: 'qa.login@example.invalid', role: 'authenticated'}}),
-    });
+    // pass: درخواست را رها کن تا بک‌اند ساختگی پاسخ دهد (پاسخ کامل + REST واقعی)
+    return route.fallback();
   });
 
   // (۱) بارگذاری کند: درخواست اول در flight می‌ماند و پاسخ نمی‌رسد.
@@ -224,7 +227,7 @@ test(`L4-3 — بارگذاری کند، کلیک زودهنگام، timeout و 
 
   // (۴) تلاش دوباره بدون reload، با پاسخ معتبر
   await page.evaluate(() => {
-    window.__t.mode = 'success';
+    window.__t.mode = 'pass';
     window.__t.clickAt = 0; window.__t.reqAt = 0; window.__t.reqs = 0;
   });
   await fillAndClick(page);
@@ -244,8 +247,16 @@ test(`L4-3 — بارگذاری کند، کلیک زودهنگام، timeout و 
   // «موفق» فقط با سه شاهد هم‌زمان: نتیجهٔ ثبت‌شده، هویت، و محیط واقعاً قابل‌استفاده.
   const operable = second.outcome === 'success' && state.operable && !!state.user;
   const repeatable = formUsable && second.outcome !== 'success';
-  expect(operable || repeatable,
-    'نه نمای کاری و نه فرم قابل‌تکرار: ' + JSON.stringify({first: first.outcome, second: second.outcome, state})).toBeTruthy();
+
+  // معیار اصلی این سناریو معیار قوی است: پس از کندی، کلیک زودهنگام و timeout،
+  // همان نشست بدون reload باید به نمای کاری قابل‌استفاده برسد.
+  expect(operable,
+    'پس از timeout و تلاش دوباره، کاربر باید در نمای کاری عمل کند (نه فقط فرم باز): ' +
+    JSON.stringify({first: first.outcome, firstCode: first.code || '', second: second.outcome,
+      secondCode: second.code || '', formUsable, state})).toBeTruthy();
+  // معیار جایگزین کتابچه هم باید در همان اجرا صادق باشد: فرم پس از خطا فعال ماند.
+  expect(formUsable, 'فرم پس از خطا باید فعال و قابل‌تکرار بماند').toBeTruthy();
+  expect(repeatable || operable, 'یکی از دو معیار کتابچه باید برقرار باشد').toBeTruthy();
 
   // قاعدهٔ دوبار کلیک: در حین flight هیچ درخواست دومی ساخته نمی‌شود.
   expect(duringFlight.reqs, 'کلیک زودهنگام درخواست دوم ساخت').toBe(1);

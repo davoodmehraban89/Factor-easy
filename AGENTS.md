@@ -24,7 +24,7 @@ This is high-assurance accounting software. Financial invariants, immutability o
 
 After reading `PROJECT_STATE.md`, use the [five-phase V1 execution playbook](docs/FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md) for the owner-authorized completion program. It assigns five practitioner roles across five delivery phases. Continue routine implementation, internal review, retry and protected integration without asking the owner for repeated approval. Observe actual branch rules, service permissions and the production authorization boundaries in `PROJECT_STATE.md`.
 
-Keep the phase, SHA, PR, verified evidence, limiting dependency and next runnable task in `docs/EXECUTION_STATUS.md`. On «ادامه», revalidate refs and resume the first open runnable task. Apply bounded operation timeouts and keep the overall work moving across sessions.
+Keep the phase, SHA, PR and verified evidence in `docs/EXECUTION_STATUS.md` as history. **The queue and the choice of the next runnable task live only in `docs/CURRENT_WORK.md` §2** — no other file may name a next action. On «ادامه», revalidate refs from GitHub and then execute `docs/CURRENT_WORK.md` §2 in that order: §2.1 (owner priority, only if unblocked) then §2.2 (first runnable now). Apply bounded operation timeouts and keep the overall work moving across sessions.
 
 ## Canonical visual reference
 Before any shell/dashboard/navigation redesign, inspect:
