@@ -12,12 +12,12 @@
 
 | مورد | مقدار واقعی |
 |---|---|
-| `main` | `b41968c` — `fix(inventory): manual kardex obeys company, posted status and real signs (#340)` |
+| `main` | `20bfd07` — `docs(state): record #223 merge, open deploy incident and real PR count (#341)` |
 | PRهای باز | **۷۰** (اندازه‌گیری‌شده؛ ۵۶ پیش‌نویس / ۱۴ آماده؛ ۲۶ از سپتامبر–اکتبر، ۴۴ از نوامبر به بعد). همه کهنه‌اند؛ بستهٔ جاری نیستند |
 | Quality روی `main` | ✅ روی `b41968c` (شامل گام تازهٔ `manual-kardex-scope` ۶/۶) |
 | Security روی `main` | ✅ روی `b41968c` |
 | Release gate | ✅ روی `b41968c` |
-| Deploy gated Pages | ⚠️ روی `b41968c` **شکست** — خطای زیرساخت GitHub در «Deploy to GitHub Pages» (`Fetching artifact metadata failed`، `error_count: 10`)؛ Build/Configure/Upload موفق |
+| Deploy gated Pages | ✅ روی `20bfd07` — تلاش اول روی `b41968c` با خطای زیرساخت GitHub شکست خورد؛ تلاش دوم موفق شد |
 | شناسهٔ ساخت منتشرشده | `1c543a42645a` — هش فقط ۸ فایل تعیین‌کننده را می‌شمارد و `js/products.js` جزو آن‌ها نیست؛ سایت زنده بازخوانی شد و بدون تغییر است |
 | نشانی عمومی | `http://factoreasy.ir/` |
 
@@ -36,7 +36,7 @@
 
 | # | کار | مرجع | وضعیت |
 |---|---|---|---|
-| ۱ | کاردکس دستی (#223) | Issue #223 | **ادغام‌شده در `b41968c` (#340)** — گیت `manual-kardex-scope` ۶/۶؛ روی کد قبلی ۴ شکست |
+| ۱ | کاردکس دستی (#223) | Issue #223 | **کد ادغام‌شده و منتشرشده** (`b41968c`, #340) — گیت ۶/۶؛ بستن Issue نیاز به دسترسی `issues:write` دارد |
 | ۲ | تطبیق گزارش با دفتر (#262) | Issue #262 | **از قبل بسته شده** توسط #265 (`3332388`)؛ بخش G01 در `scripts/phase6-behavior-check.mjs` و سبز — فقط Issue باز مانده |
 | ۳ | مجوز صریح برای اعمال ۱۴ مهاجرت اعمال‌نشده | `docs/EXECUTION_STATUS.md §۵` | منتظر مجوز مالک (R06) |
 | ۴ | بند ۵ کتابچه: کارایی/چاپ/بازیابی پشتیبان | کتابچه، مرحلهٔ ۴ | باز |
@@ -63,19 +63,22 @@
   ۱۱/۱۱ بررسی GitHub روی `9543a19` سبز.
 - آزمون منفی (SHA جعلی / حذف مرز توقف / تکرار «اولین اقدام») هر سه گیت را قرمز کرد.
 
-## هشدار باز: انتشار `b41968c` ناتمام
+## رفع شد: انتشار `b41968c` که ناتمام مانده بود
 
-`Release gate` روی `b41968c` **موفق** شد، اما `Deploy gated Pages` در گام
-«Deploy to GitHub Pages» با خطای زیرساختی GitHub شکست خورد (آرتیفکت آپلود و
-بازبینی SHA موفق بود). دو نکته:
+تلاش اول `Deploy gated Pages` روی `b41968c` در گام «Deploy to GitHub Pages» با خطای
+زیرساخت GitHub شکست خورد (`Fetching artifact metadata failed`، `error_count: 10`) در
+حالی که Build/Configure/Upload و بازبینی SHA موفق بودند. هیچ گیتی سست نشد؛ با یک
+commit مستنداتی روی `main` زنجیره دوباره فعال شد و **انتشار روی `20bfd07` موفق شد**:
+Quality ✅ · Security ✅ · Release gate ✅ · Deploy gated Pages ✅.
+سایت زنده بازخوانی شد: `1c543a42645a`، بدون تغییر (چون `js/products.js` در هش نیست).
 
-1. این شکست از کد ما نیست و برای دور زدنش هیچ گیتی سست نمی‌شود.
-2. محتوای منتشرشده عملاً همان قبلی است، چون شناسهٔ ساخت با این تغییر عوض نمی‌شود.
+## محدودیت‌های شناخته‌شدهٔ ابزار
 
-اقدام: یک commit مستنداتی روی `main` تا زنجیرهٔ `workflow_run` دوباره فعال شود.
-اگر باز هم شکست خورد، علت زیرساختی ثبت و به وضعیت GitHub ارجاع داده می‌شود.
+- توکن محلی `actions:write` **ندارد** ⇒ retry مستقیم workflow ممکن نیست؛ فقط با commit روی `main`.
+- همان توکن روی **Issues** هم دسترسی نوشتن ندارد (`403 Resource not accessible by personal access token`)
+  ⇒ Issue #223 از نظر کد و شاهد بسته است، اما بستن آن دستی یا با توکنی با `issues:write` لازم است.
 
-## بستهٔ انجام‌شده (#223)
+## بستهٔ انجام‌شده (#223)## بستهٔ انجام‌شده (#223)
 
 **#223 — کاردکس دستی**: `js/products.js::productKardexRows` حالا مثل `p5ManualEvents`
 شرکت را محدود می‌کند، فقط `status==='posted'` می‌پذیرد، `adjustment_out` را منفی و
