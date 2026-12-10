@@ -84,6 +84,8 @@ jobs:
         run: node --test supabase/tests/posting/cheque-lifecycle.test.mjs
       - name: Posted-source immutability (a source record may not be born posted)
         run: node --test supabase/tests/posting/posted-source-immutability.test.mjs
+      - name: Manual kardex scope and signs (issue #223 - company, posted, transfer direction)
+        run: node supabase/tests/posting/manual-kardex-scope.test.mjs
       - name: Sync path guards (the client never writes records directly)
         run: node --test supabase/tests/posting/sync-path-guards.test.mjs
       - name: Source delete with dependents (F02 - server-side, audited, atomic)
