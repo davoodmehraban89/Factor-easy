@@ -109,6 +109,8 @@ jobs:
         run: node scripts/build-stamp-check.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
+      - name: PGlite memory budget (a killed runner silently skips posting scenarios)
+        run: node supabase/tests/posting/pglite-memory-budget.test.mjs
       - name: Error-code reference contract and debt
         run: node scripts/error-code-contract-check.mjs
       - name: Phase gate exit and negative-fixture regression
