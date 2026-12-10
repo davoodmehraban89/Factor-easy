@@ -1,4 +1,5 @@
 # PROJECT STATE — FINORA 1.0 / FACTOR-EASY (فشرده‌شده در فاز صفر)
+> **نقطهٔ شروع کوتاه:** [`docs/AGENT_START_FA.md`](docs/AGENT_START_FA.md) · **کار جاری و اولین اقدام:** [`docs/CURRENT_WORK.md`](docs/CURRENT_WORK.md) (تنها مرجع زنده) · این سند مرجع قواعد دائمی و تاریخچه است و دست‌نخورده می‌ماند.
 > **مرجع اجرایی جاری برای AI و توسعه‌دهندگان** · مخزن `davoodmehraban89/Factor-easy` · شاخه محافظت‌شده `main` · تاریخ ۱۴۰۵/۰۷/۲۴.
 > **تاریخچه کامل بدون حذف یک بایت:** [`docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md`](docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md). Blob SHA پیش/پس از آرشیو: `4e8adb5c82b4c7e5d16f26c94cc904ba5774bca6`، ۲۹۰٬۹۱۳ کاراکتر، ۸۰۹ خط؛ برای جزئیات هر فاز/شناسه PR و تصمیم‌های قدیمی به همین سند رجوع شود. آرشیو را بدون درخواست مالک تغییر ندهید.
 

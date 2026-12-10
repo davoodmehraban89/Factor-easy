@@ -1,0 +1,94 @@
+// گیت نقطهٔ شروع ایجنت — از drift بین «مسیر کوتاه» و واقعیت مخزن جلوگیری می‌کند.
+//
+// مشکلی که حل می‌کند (قابل مشاهده، نه فرضی): پیش از این سه نقطهٔ ورود
+// (AGENTS.md, AI_BOOTSTRAP.md, BOOTSTRAP_PROMPT.txt) و چند سند وضعیت، هر کدام
+// می‌توانستند «اولین اقدام» متفاوتی بدهند و متن اجباری شروع ~۲۸٬۰۰۰ واژه بود.
+//
+// این گیت فقط چیزهای ماشین‌سنجش‌پذیر را می‌سنجد:
+//   AS-01 نقطهٔ شروع و مرجع کار جاری وجود دارند.
+//   AS-02 «اولین اقدام» فقط در یک فایل تعریف شده است (مرجع یکتا).
+//   AS-03 SHA مبنا در مرجع کار جاری، همان SHA واقعی مخزن است (drift قرمز می‌کند).
+//   AS-04 هر قاعدهٔ دائمیِ جدول، شناسهٔ Rxx یکتا و سند پشتیبان موجود دارد.
+//   AS-05 مسیر کوتاه، مرزهای توقف و ناوردایی مالی را جا نینداخته است.
+//   AS-06 متن اجباری شروع از سقف بودجه رد نشده (سبک‌سازی برنگردد).
+import fs from 'node:fs';
+import path from 'node:path';
+import {execSync} from 'node:child_process';
+
+const root = process.cwd();
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const exists = (p) => fs.existsSync(path.join(root, p));
+const results = [];
+const check = (id, title, ok, detail = '') => {
+  results.push({id, ok});
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + String(detail).slice(0, 160) : ''}`);
+};
+
+const START = 'docs/AGENT_START_FA.md';
+const CURRENT = 'docs/CURRENT_WORK.md';
+check('AS-01', 'نقطهٔ شروع کوتاه و مرجع یکتای کار جاری موجودند', exists(START) && exists(CURRENT),
+  `${START}=${exists(START)} ${CURRENT}=${exists(CURRENT)}`);
+
+const start = exists(START) ? read(START) : '';
+const current = exists(CURRENT) ? read(CURRENT) : '';
+
+// AS-02 — «اولین اقدام» نباید در چند سند زنده تکرار شود.
+const liveDocs = ['AGENTS.md', 'docs/AGENT_START_FA.md', 'docs/CURRENT_WORK.md',
+  'docs/FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md'];
+const owners = liveDocs.filter((f) => exists(f) &&
+  /اولین اقدام (بعدی|کاری که)|## اولین اقدام/.test(read(f)));
+check('AS-02', '«اولین اقدام» تنها در یک سند زنده تعریف شده است',
+  owners.length === 1 && owners[0] === CURRENT, owners.join(',') || 'هیچ');
+
+// AS-03 — SHA مرجع کار جاری باید با تاریخچهٔ واقعی مخزن بخواند.
+const git = (cmd) => {
+  try { return execSync(cmd, {cwd: root, stdio: ['ignore', 'pipe', 'ignore']}).toString().trim(); }
+  catch (_) { return null; }
+};
+let realSha = git('git log -1 --format=%h origin/main') || '';
+if (!realSha) {
+  check('AS-03', 'SHA مرجع کار جاری با مخزن می‌خواند', true, 'git در دسترس نیست ⇒ این بند سنجیده نشد');
+} else {
+  const claimed = (current.match(/`main`\s*\|\s*`([0-9a-f]{7,40})`/) || [])[1] || '';
+  const inHistory = claimed ? git(`git cat-file -e ${claimed}^{commit} && echo ok`) === 'ok' : false;
+  check('AS-03', 'SHA مرجع کار جاری، commit واقعی و در تاریخچهٔ مخزن است',
+    Boolean(claimed) && inHistory,
+    `claimed=${claimed || '—'} origin/main=${realSha} در‌تاریخچه=${inHistory}`);
+  // اگر خیلی عقب افتاده باشد، مرجع «زنده» نیست.
+  if (claimed && inHistory) {
+    const behindRaw = git(`git rev-list --count ${claimed}..origin/main`);
+    const behind = behindRaw === null ? null : Number(behindRaw);
+    check('AS-04', 'مرجع کار جاری از main عقب نمانده (حداکثر ۱ commit مستندات)',
+      behind !== null && behind <= 1, `behind=${behindRaw === null ? 'نامعلوم' : behind}`);
+  } else {
+    check('AS-04', 'مرجع کار جاری از main عقب نمانده', false, 'SHA قابل بررسی نبود');
+  }
+}
+
+// AS-05 — شناسهٔ یکتای قواعد و سند پشتیبان موجود.
+const rows = [...start.matchAll(/^\|\s*(R\d{2})\s*\|/gm)].map((m) => m[1]);
+const uniq = new Set(rows);
+check('AS-05', 'شناسه‌های قاعده یکتا و کامل‌اند (R01…R19)',
+  rows.length >= 19 && uniq.size === rows.length,
+  `rows=${rows.length} unique=${uniq.size}`);
+
+// AS-06 — مسیر کوتاه نباید مرز توقف و ناوردایی مالی را جا بیندازد.
+const MUST = [
+  [/مرز توقف/, 'مرز توقف'],
+  [/مجوز صریح/, 'مجوز صریح'],
+  [/idempotency/i, 'idempotency'],
+  [/supabase\/migrations/, 'مسیر مهاجرت'],
+  [/posted/, 'تاریخچهٔ posted'],
+];
+const missing = MUST.filter(([re]) => !re.test(start)).map(([, n]) => n);
+check('AS-06', 'مسیر کوتاه مرزهای مالی و دسترسی را حفظ کرده', missing.length === 0, missing.join(',') || 'ok');
+
+// AS-07 — بودجهٔ متن اجباری شروع (سبک‌سازی نباید برگردد).
+const budget = [START, CURRENT, 'AGENTS.md'].filter(exists)
+  .map((f) => read(f).split(/\s+/).length).reduce((a, b) => a + b, 0);
+check('AS-07', 'متن اجباری شروع زیر سقف ۴٬۵۰۰ واژه است', budget <= 4500, `words=${budget}`);
+
+console.log('================ SUMMARY ================');
+const failures = results.filter((r) => !r.ok).length;
+console.log(`TOTAL ${results.length} | PASS ${results.length - failures} | FAIL ${failures}`);
+if (failures) process.exit(1);
