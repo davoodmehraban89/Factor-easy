@@ -12,11 +12,11 @@
 
 | مورد | مقدار واقعی |
 |---|---|
-| `main` | `975843e` — `docs(state): after #344, green gates and the GitHub Pages artifact fault (#345)` |
+| `main` | `6eee4a0` — `fix(tests): phase 10 failed on SIGKILL, not on an accounting defect (#349)` |
 | PRهای باز | **۷۰** (۵۶ پیش‌نویس / ۱۴ آماده؛ ۲۶ از سپتامبر–اکتبر، ۴۴ از نوامبر به بعد) — همه کهنه، هیچ‌کدام بستهٔ جاری نیستند |
-| Quality / Security | ✅ / ✅ روی `975843e` (`static-quality` + CodeQL + ۵ پایگاه) |
-| Release gate | ✅ روی `975843e` |
-| Deploy gated Pages | ✅ روی `975843e` (تلاش سوم؛ دو تلاش پیشین با خطای زیرساخت GitHub شکست خوردند). `Deploy exact gated SHA` هم success |
+| Quality / Security | ✅ / ✅ روی `6eee4a0` (`static-quality` + CodeQL + ۵ پایگاه) |
+| Release gate | ✅ روی `6eee4a0` |
+| Deploy gated Pages | ✅ روی `975843e` (تلاش سوم؛ دو تلاش پیشین خطای زیرساخت GitHub). برای `6eee4a0` در جریان است |
 | شناسهٔ ساخت منتشرشده | `1c543a42645a` (سایت زنده بازخوانی شد) |
 | نشانی عمومی | `http://factoreasy.ir/` |
 
@@ -90,7 +90,7 @@
 
 ---
 
-## ۴. مرحلهٔ ۴ کتابچه — ورود (اندازه‌گیری بازخوانی‌شده روی `975843e`)
+## ۴. مرحلهٔ ۴ کتابچه — ورود (اندازه‌گیری بازخوانی‌شده روی `975843e`، ادغام‌شده در `31e5146`)
 
 **شاهد شکاف که اصلاح شد:** معیار «نمای کاری» در آزمون‌های موجود از `offsetWidth`
 می‌آمد. سنجش نشان داد پس از یک ورود **ناموفق** (`BOOT_ACCOUNT_ACCESS_DENIED`, `currentUser=null`)
