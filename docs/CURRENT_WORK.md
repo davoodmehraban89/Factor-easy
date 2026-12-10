@@ -12,11 +12,11 @@
 
 | مورد | مقدار واقعی |
 |---|---|
-| `main` | `913e3b1` — `test(login): all three playbook budgets, 30 samples, real usability check (#343)` |
+| `main` | `575f5a0` — `test(print,recovery): real A4/A5 PDF sizes and a real restore round-trip (#344)` |
 | PRهای باز | **۷۰** (۵۶ پیش‌نویس / ۱۴ آماده؛ ۲۶ از سپتامبر–اکتبر، ۴۴ از نوامبر به بعد) — همه کهنه، هیچ‌کدام بستهٔ جاری نیستند |
-| Quality / Security | ✅ / ✅ روی `913e3b1` |
-| Release gate | ✅ روی `913e3b1` |
-| Deploy gated Pages | ✅ روی `913e3b1` |
+| Quality / Security | ✅ / ✅ روی `575f5a0` |
+| Release gate | ✅ روی `575f5a0` |
+| Deploy gated Pages | ⚠️ روی `575f5a0` شکست — **خطای زیرساخت GitHub** دوباره: «Found 0 artifact(s)» در حالی که گام Upload موفق بود (همان الگوی `b41968c`). هیچ گیتی سست نشد |
 | شناسهٔ ساخت منتشرشده | `1c543a42645a` (سایت زنده بازخوانی شد) |
 | نشانی عمومی | `http://factoreasy.ir/` |
 
