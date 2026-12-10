@@ -67,6 +67,25 @@ check('RV-10', 'مسیر تولید با FINORA_BASE جدا نگه داشته ش
   /process\.env\.FINORA_BASE/.test(spec) && !/factoreasy\.ir/.test(spec),
   /factoreasy\.ir/.test(spec) ? 'نام دامنهٔ تولید در spec سخت‌کد شده' : 'ok');
 
+// RV-12 — سناریوی «کندی/کلیک زودهنگام/timeout/تلاش دوباره» باید معیار **قوی**
+// کتابچه را assert کند: رسیدن به نمای کاری قابل‌استفاده بدون reload. پیش از این
+// معیار ضعیف (فرم قابل‌تکرار) هم قبول می‌شد و در عمل تلاش دوم هرگز موفق نمی‌شد.
+const l43 = spec.slice(spec.indexOf("L4-3"), spec.indexOf("L4-4"));
+const assertsOperable = /expect\(operable,\s*\n?\s*'پس از timeout/.test(l43) || /expect\(operable,/.test(l43);
+const weakOnly = !assertsOperable && /repeatable\s*&&/.test(l43);
+check('RV-12', 'سناریوی timeout معیار قوی (نمای کاری قابل‌استفاده) را assert می‌کند، نه فقط فرم قابل‌تکرار',
+  assertsOperable && !weakOnly, `assertOperable=${assertsOperable} weakOnly=${weakOnly}`);
+
+// RV-13 — تلاش دوباره باید واقعاً به بک‌اند برسد (مسیرهای REST هم پوشش داده شوند)،
+// وگرنه موفق‌شدن آن هرگز آزمون‌پذیر نیست.
+check('RV-13', 'مسیرهای REST در سناریوی تلاش دوباره شبیه‌سازی می‌شوند (نه فقط /token)',
+  /installSyntheticSupabase\(page\)/.test(l43) && /rest\\?\/v1/.test(spec),
+  `install=${/installSyntheticSupabase\(page\)/.test(l43)}`);
+
+// RV-14 — تعداد assertهای سناریوی موفقیت نباید کم شده باشد (رگرسیون بی‌صدا).
+const successAsserts = (spec.slice(spec.indexOf('L4-5')).match(/expect\(/g) || []).length;
+check('RV-14', 'مسیر موفق دست‌کم ۵ assert مستقل دارد', successAsserts >= 5, `asserts=${successAsserts}`);
+
 // RV-11 — خود بازبین هم نباید مقدار حساسی را لاگ کند (این باگ در نسخهٔ اول
 // همین فایل بود و CodeQL درست گرفت: «Clear-text logging of sensitive information»).
 const selfLogsSecret = /console\.log\([^)]*\$\{\s*(hardcodedPassword|realEmail\s*&&)/.test(
