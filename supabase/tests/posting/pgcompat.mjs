@@ -146,6 +146,30 @@ export async function installOrganizationSchema(db) {
       updated_at timestamptz not null default now(),
       unique (organization_id,user_id)
     );
+
+/* RBAC موجود: این چهار جدول در مهاجرت organization-rbac واقعی‌اند و فاز ۲
+   مجوز را از همین‌ها می‌خواند (مدل موازی ساخته نشود). */
+create table if not exists public.member_module_permissions (
+  id text primary key,
+  organization_id uuid not null,
+  member_id uuid not null,
+  module_key text not null,
+  capabilities text[] not null default array['read']::text[],
+  scope_type text, scope_id text, confidentiality_level integer default 0
+);
+create table if not exists public.organization_roles (
+  id text primary key, organization_id uuid not null, role_key text, title text,
+  active boolean default true, is_system boolean default false
+);
+create table if not exists public.organization_role_permissions (
+  id text primary key, organization_id uuid not null, role_id text not null,
+  module_key text not null, capabilities text[] not null default array['read']::text[],
+  scope_type text, scope_id text, confidentiality_level integer default 0
+);
+create table if not exists public.organization_member_roles (
+  id text primary key, organization_id uuid not null, member_id uuid not null,
+  role_id text not null, active boolean default true
+);
     create or replace function private.current_organization_ids() returns setof uuid
     language sql stable security definer set search_path = '' as $$
       select m.organization_id from public.organization_members m
