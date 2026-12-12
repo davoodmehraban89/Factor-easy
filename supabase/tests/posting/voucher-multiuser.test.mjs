@@ -223,7 +223,7 @@ check('MU-10', 'حذف سند پیش از قطعی‌سازی ممیزی می‌
 // ---- MU-11: سند قطعی‌شده حذف نمی‌شود ----
 r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V1', 'حذف سند قطعی']));
 check('MU-11', 'سند قطعی‌شده حذف نمی‌شود (فقط برگشت می‌خورد)',
-  !r.ok && /NOT_DELETABLE/.test(r.error), r.error);
+  !r.ok && /FINORA_VOUCHER_NOT_DELETABLE/.test(r.error), r.error);
 
 // ---- MU-12: برگشت دلیل می‌خواهد، با دلیل پذیرفته می‌شود ----
 // سند تازه می‌سازیم و تا posted می‌بریم، وگرنه V1 وضعیت مبهم دارد.

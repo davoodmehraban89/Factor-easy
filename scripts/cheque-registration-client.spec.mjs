@@ -216,8 +216,8 @@ const s5 = makeSandbox();
   .forEach(([id,status])=>s5.datastore.journalVouchers.push(
     {id, ownerUserId: U, companyId: CO, status, number: id, date: '1405/03/01',
      totalDebit: 1000, description: 'سند ' + id}));
-const reviewQueue = s5.jeQueueRows('submitted','تأیید بازبینی','jeReviewUi');
-const finalQueue = s5.jeQueueRows('reviewed','قطعی‌سازی','jeFinalizeUi');
+const reviewQueue = s5.jeQueueRows('submitted','review','تأیید بازبینی');
+const finalQueue = s5.jeQueueRows('reviewed','finalize','قطعی‌سازی');
 check('CL-QUEUE-03', 'صف بازبینی فقط سندهای ارسال‌شده را می‌شمارد',
   reviewQueue.count === 2 && /Q2/.test(reviewQueue.html) && !/Q1|Q5/.test(reviewQueue.html),
   `count=${reviewQueue.count}`);
