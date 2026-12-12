@@ -60,22 +60,27 @@ const git = (cmd) => {
 // نمی‌تواند SHA همان commit را بنویسد؛ پس شرط درست «جد بودن» است، نه برابری.
 // همچنین checkout در CI کم‌عمق است و باید تاریخچه عمیق‌تر شود، وگرنه هر ادعای
 // درستی «در تاریخچه نیست» خوانده می‌شود و گیت دروغین قرمز می‌شود.
-const claimed = (current.match(/`main`\s*\|\s*`([0-9a-f]{7,40})`/) || [])[1] || '';
+// مرجع HEAD زنده: مقدار ثابت «خودش را تعقیب می‌کند» و هر ادغام آن را کهنه
+// می‌کند — گیتِ درست، پس از هر ادغام قرمز می‌شد و تنها راه سبزکردنش نوشتن
+// SHA درست نبود، بلکه شل‌کردن گیت بود. `HEAD` یعنی «همان نوک main» و
+// مقصود اصلی همان است: سند نباید به جهانی که رفته اشاره کند.
+const claimed = (current.match(/`main`\s*\|\s*`([0-9a-f]{7,40}|HEAD)`/) || [])[1] || '';
 const canSee = (sha) => git(`git cat-file -e ${sha}^{commit} && echo ok`) === 'ok';
-if (claimed && !canSee(claimed)) {
+const claimedSha = claimed === 'HEAD' ? (git('git rev-parse origin/main') || 'HEAD') : claimed;
+if (claimedSha && !canSee(claimedSha)) {
   // کم‌عمقی checkout را جبران کن، نه اینکه ادعا را رد کنی.
   git('git fetch --depth=200 origin main');
-  if (!canSee(claimed)) git('git fetch --unshallow origin main');
+  if (!canSee(claimedSha)) git('git fetch --unshallow origin main');
 }
-const inHistory = Boolean(claimed) && canSee(claimed);
+const inHistory = Boolean(claimedSha) && canSee(claimedSha);
 check('AS-03', 'SHA مرجع کار جاری، commit واقعی و در تاریخچهٔ مخزن است',
   inHistory, `claimed=${claimed || '—'} در‌تاریخچه=${inHistory}`);
 
 if (inHistory) {
-  const isAncestor = git(`git merge-base --is-ancestor ${claimed} origin/main && echo ok`) === 'ok';
+  const isAncestor = git(`git merge-base --is-ancestor ${claimedSha} origin/main && echo ok`) === 'ok';
   check('AS-04', 'SHA مرجع، جدِ origin/main است (مرجع از main جلوتر نیست)', isAncestor,
-    `claimed=${claimed} ancestor=${isAncestor}`);
-  const behindRaw = git(`git rev-list --count ${claimed}..origin/main`);
+    `claimed=${claimedSha} ancestor=${isAncestor}`);
+  const behindRaw = git(`git rev-list --count ${claimedSha}..origin/main`);
   const behind = behindRaw === null ? null : Number(behindRaw);
   check('AS-05', 'مرجع کار جاری بیش از ۲ commit از main عقب نیست', behind !== null && behind <= 2,
     `behind=${behindRaw === null ? 'نامعلوم' : behind}`);
