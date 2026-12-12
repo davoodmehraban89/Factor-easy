@@ -79,20 +79,36 @@ function jeTypeLabel(v){return({manual:'عادی',adjustment:'اصلاحی',open
 // صف از وضعیت سند پاسخ می‌دهد: submitted ⇒ منتظر بازبینی، reviewed ⇒ منتظر
 // قطعی‌سازی. اقدام‌ها از همان دروازهٔ سرور (finora_voucher_transition) می‌گذرند؛
 // کلاینت هیچ وضعیتی را خودش عوض نمی‌کند.
-function jeQueueRows(status, actionLabel, actionFn){
+function jeQueueRows(status, action, actionLabel){
  const companyId=(typeof dashboardCompanyId==='function'?dashboardCompanyId():'')||getMySettings().default_company_id||'';
  const rows=getMyJournalVouchers().filter(v=>(!companyId||v.companyId===companyId)&&v.status===status);
  if(!rows.length)return {html:'<tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr>',count:0};
+ // بدون هندلر inline: شناسه و اقدام در data-* می‌نشینند و یک شنوندهٔ واگذارشده
+ // آن‌ها را می‌خواند. هندلر inline پویا با سیاست CSP سازگار نیست و گارد
+ // build-pages آن را رد می‌کند — و درست هم می‌کند.
  return {count:rows.length,html:rows.map(v=>'<tr data-voucher="'+esc(v.id)+'"><td>'+esc(v.number||v.draftNumber||'—')+
   '</td><td>'+esc(v.date||'—')+'</td><td>'+esc(v.description||'—')+
   '</td><td>'+Number(v.totalDebit||0).toLocaleString('fa-IR')+
-  '</td><td><button class="btn btn-success btn-inline" onclick="'+actionFn+'(&quot;'+v.id+'&quot;)">'+actionLabel+'</button> '+
-  '<button class="btn btn-danger btn-inline" onclick="jeRejectUi(&quot;'+v.id+'&quot;)">رد</button></td></tr>').join('')};
+  '</td><td><button class="btn btn-success btn-inline" data-je-queue-action="'+action+'" data-je-queue-id="'+esc(v.id)+'">'+actionLabel+'</button> '+
+  '<button class="btn btn-danger btn-inline" data-je-queue-action="reject" data-je-queue-id="'+esc(v.id)+'">رد</button></td></tr>').join('')};
+}
+// شنوندهٔ واگذارشده: یک‌بار نصب می‌شود، برای هر دو صف کار می‌کند.
+function jeInstallQueueDelegation(){
+ if(jeInstallQueueDelegation.done)return;jeInstallQueueDelegation.done=true;
+ document.addEventListener('click',function(ev){
+  const btn=ev.target instanceof Element?ev.target.closest('[data-je-queue-action]'):null;
+  if(!btn)return;
+  const id=btn.getAttribute('data-je-queue-id'),action=btn.getAttribute('data-je-queue-action');
+  if(action==='review')jeReviewUi(id);
+  else if(action==='finalize')jeFinalizeUi(id);
+  else if(action==='reject')jeRejectUi(id);
+ });
 }
 function renderJournalQueues(){
  if(!currentUser)return;
- const review=jeQueueRows('submitted','تأیید بازبینی','jeReviewUi');
- const finalize=jeQueueRows('reviewed','قطعی‌سازی','jeFinalizeUi');
+ jeInstallQueueDelegation();
+ const review=jeQueueRows('submitted','review','تأیید بازبینی');
+ const finalize=jeQueueRows('reviewed','finalize','قطعی‌سازی');
  const rb=document.getElementById('je-review-queue'),fb=document.getElementById('je-finalize-queue');
  if(rb)rb.innerHTML=review.html;if(fb)fb.innerHTML=finalize.html;
  const rc=document.getElementById('je-review-count'),fc=document.getElementById('je-finalize-count');
