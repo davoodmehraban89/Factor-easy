@@ -322,9 +322,45 @@ grant execute on function public.finora_voucher_delete_draft(text,text) to authe
 grant execute on function public.finora_voucher_counter_set(uuid,text,text,text,integer) to authenticated;
 
 -- ============================================================================
+-- ---------------------------------------------------------------------------
+-- ۵ج) نسخهٔ داخلی شمارنده — بدون بررسی auth.uid()
+-- چرا لازم است (در فاز ۲ کشف شد): توابع security definer با هویت مالک تابع
+-- اجرا می‌شوند، پس auth.uid() دیگر کاربر واقعی نیست و بررسی مالکیت در مسیر
+-- قطعی‌سازی به FINORA_OWNER_MISMATCH می‌خورد. این نسخه بررسی هویت ندارد و
+-- فقط از توابع definer صدا زده می‌شود؛ اجرای مستقیم برای کاربر بسته است.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_next_number_internal(
+  p_owner uuid, p_company text, p_fiscal text, p_kind text)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_year text := case p_kind when 'ref' then '' else coalesce(p_fiscal,'') end;
+  v_next integer;
+begin
+  insert into public.finora_voucher_counters(owner_id, company_id, fiscal_year, kind, last_value)
+  values (p_owner, p_company, v_year, p_kind, 0)
+  on conflict (owner_id, company_id, fiscal_year, kind) do nothing;
+
+  update public.finora_voucher_counters
+     set last_value = last_value + 1, updated_at = now()
+   where owner_id = p_owner and company_id = p_company
+     and fiscal_year = v_year and kind = p_kind
+  returning last_value into v_next;
+
+  return v_next;
+end $$;
+
+revoke all on function public.finora_voucher_next_number_internal(uuid,text,text,text)
+  from public, anon, authenticated;
+
 -- برگشت (rollback) — به ترتیب معکوس:
 --   drop function if exists public.finora_voucher_delete_draft(text,text);
 --   drop table    if exists public.finora_voucher_deletions;
+--   drop function if exists public.finora_voucher_assign_final_number_for(text);
+--   drop function if exists public.finora_voucher_next_number_internal(uuid,text,text,text);
 --   drop function if exists public.finora_voucher_assign_final_number(text);
 --   drop function if exists public.finora_voucher_assign_numbers(text);
 --   drop index    if exists public.finora_vouchers_final_unique;
