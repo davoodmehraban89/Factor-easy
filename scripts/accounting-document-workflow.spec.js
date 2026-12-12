@@ -379,7 +379,8 @@ test('posted sale can be returned to an editable corrective draft; original vouc
 test('pilot manual journal correction permits draft edits, balanced repost and auditable cancellation',async({page})=>{
  const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
  const first=await page.evaluate(()=>{
-  const v=jeCreateDraft({number:'8801',date:'1405/07/19',description:'ثبت آزمایشی',sourceType:'manual',
+  // فاز ۱: ساخت سند نیازمند عطف/موقت از سرور است؛ آزمون هر سه را صریح می‌دهد.
+  const v=jeCreateDraft({number:'8801',refNumber:'8801',draftNumber:'8801',date:'1405/07/19',description:'ثبت آزمایشی',sourceType:'manual',
    lines:[{accountId:'A_CASH',debit:1000,credit:0},{accountId:'A_REV',debit:0,credit:1000}]});
   jePost(v.id);return v.id;
  });
@@ -442,7 +443,11 @@ function remotePurchases(server){return [...server.records.values()].filter(x=>x
 async function createPostedPurchase(page,server,number='PILOT-PUR-001',qty=2){
  const id=await page.evaluate(({number,qty})=>{
   const p={id:'PUR-QA-'+number,ownerUserId:'FINORA_F0_FIXTURE_ONLY',companyId:'QA_CO',number,date:'1405/07/19',supplierId:'QA_CONTACT',supplierName:'خریدار آزمایشی',paymentMethod:'cash',warehouseId:'',projectId:'',items:[{prodId:'QA_PROD',prodName:'بلوک سیمانی',qty,unit:'عدد',price:100,lineTotal:qty*100}],grandTotal:qty*100,vat:0,accountingVersion:1};
-  datastore.purchases.push(p);jePostSourceRecord('purchase',p);return p.id;
+  datastore.purchases.push(p);
+ // فاز ۲: منبع خودکار موقت می‌سازد؛ برای این سناریو صریح قطعی می‌شود.
+ const pv=jePostSourceRecord('purchase',p);
+ if(pv && pv.status==='draft')jePost(pv.id);
+ return p.id;
  },{number,qty});
  await expect.poll(()=>remotePurchases(server).find(x=>x.id===id)?.journalVoucherId,{timeout:13000}).toBeTruthy();
  return id;
