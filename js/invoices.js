@@ -411,7 +411,15 @@ function invoicePostingLinesPreview(inv){
     journalLineDimensions:(original.journalLineDimensions||[]).slice(),invoices:(original.invoices||[]).slice()};
   try{
     original.journalVouchers=[];original.journalLines=[];original.journalLineDimensions=[];
-    const v=jeAutoPost('sale',inv);
+    // پیش‌نمایش آرتیکل‌ها هیچ نوشتنی انجام نمی‌دهد و به شمارهٔ سند هم کاری
+    // ندارد. پیش از فاز ۱، jeAutoPost شماره را خودش می‌ساخت؛ اکنون شماره از
+    // سرور می‌آید و در این مسیر (که درخواست اتمیک postSale آن را می‌سازد)
+    // موجود نیست. پس پیش‌نمایش با شمارهٔ موقت بی‌اثر اجرا می‌شود.
+    const priorPreview=datastore.voucherNumberPreview;
+    datastore.voucherNumberPreview=[{companyId:afCompanyId(),fiscalYearId:'',refNumber:'0',draftNumber:'0',next:0}];
+    let v;
+    try{v=jeAutoPost('sale',inv);}
+    finally{datastore.voucherNumberPreview=priorPreview;}
     const lines=getMyJournalLines().filter(l=>l.voucherId===v.id)
       .map(l=>({accountId:l.accountId,debit:Number(l.debit||0),credit:Number(l.credit||0),description:l.description||'',
         dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id)
@@ -575,7 +583,10 @@ async function finalizeInvoiceDocument(invoiceId){
   if(!activeCompany||inv.companyId!==activeCompany)throw new Error('ابتدا شرکت ثبت‌کننده فاکتور را در سربرگ انتخاب کنید.');
   if(!Array.isArray(inv.items)||!inv.items.length||!Number.isFinite(inv.grandTotal)||inv.grandTotal<=0)throw new Error('ردیف‌ها و مبلغ فاکتور معتبر نیست.');
   // مسیر آزمایشی قدیمی (فقط با FINORA_SERVER_POSTING=false) — اتمیک نیست.
-  const v=jePostSourceRecord('sale',inv);
+  // فاز ۲: jePostSourceRecord سند **موقت** می‌سازد؛ قطعی‌سازی باید از دروازهٔ
+  // مجاز (بازبینی ⇒ قطعی) بگذرد. در این مسیر آزمایشی jePost همان قطعی‌سازی است.
+  const vDraft=jePostSourceRecord('sale',inv);
+  const v=vDraft.status==='posted'?vDraft:jePost(vDraft.id);
   inv.documentStatus='posted';
   inv.documentPostedAt=v.postedAt||new Date().toISOString();
   inv.documentPostedBy=currentUser.id;
