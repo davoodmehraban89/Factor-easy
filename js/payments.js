@@ -104,7 +104,12 @@ async function paymentAmendPosted(id,patch){
    correctsPaymentId:p.id,correctionReversalId:reversal.id,accountingVersion:1};
   delete newer.journalVoucherId;delete newer.accountingPostedAt;
   datastore.payments.push(newer);
-  posted=jePostSourceRecord(p.direction==='outbound'?'payment':'receipt',newer);
+  // فاز ۲: منبع خودکار موقت می‌زاید. اصلاح پرداخت/دریافت یک رویداد کامل است،
+  // پس سند آن صریحاً از دروازهٔ مجاز قطعی می‌شود تا وضعیت «posted» که سرور
+  // برمی‌گرداند صادق بماند.
+  const corr=jePostSourceRecord(p.direction==='outbound'?'payment':'receipt',newer);
+  posted=(corr && corr.status==='draft')?jePost(corr.id):corr;
+  if(posted)newer.accountingStatus='posted';
   saveDatastore();
  }catch(e){
   // Before the first async boundary, the batch has not been dispatched.

@@ -174,7 +174,10 @@
     if(!fy||fy.status==='locked')throw new Error('تاریخ خرید در سال مالی باز نیست.');
     if(!p.supplierId||!p.items?.length||!Number.isFinite(p.grandTotal)||p.grandTotal<=0)
       throw new Error('اطلاعات تأمین‌کننده و مبلغ خرید نامعتبر است.');
-    const voucher=jePostSourceRecord('purchase',p);p.documentStatus='posted';p.documentPostedAt=voucher.postedAt;
+    // فاز ۲: منبع خودکار موقت می‌زاید؛ قطعی‌سازی از دروازهٔ مجاز.
+    const draftV=jePostSourceRecord('purchase',p);
+    const voucher=(draftV&&draftV.status==='draft')?jePost(draftV.id):draftV;
+    p.documentStatus='posted';p.documentPostedAt=voucher.postedAt;p.accountingStatus='posted';
     saveDatastore();await invoicePilotAwaitSync(['journalVouchers|'+voucher.id,'purchases|'+id]);
     refreshAllSurfaces();return voucher.id;
   };
