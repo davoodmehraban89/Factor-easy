@@ -19,6 +19,11 @@ async function seedMembership(db, userId, organizationId, isOwner = true) {
 const M1 = readFileSync(new URL('../../migrations/20261206000000_finora_atomic_posting_engine.sql', import.meta.url), 'utf8');
 const M4 = readFileSync(new URL('../../migrations/20261206030000_finora_cheque_lifecycle.sql', import.meta.url), 'utf8');
 const M_GUARD = readFileSync(new URL('../../migrations/20261206120000_finora_cheque_status_guard.sql', import.meta.url), 'utf8');
+// فاز ۳: گارد وضعیت چک با اثر دفتری واقعی سنجیده می‌شود؛ آن اثر حالا از
+// مهاجرت فاز ۳ می‌آید (سند موقت + بُعد طرف‌حساب).
+const M_CHEQUE_LEDGER = readFileSync(new URL('../../migrations/20261206040000_finora_cheque_ledger.sql', import.meta.url), 'utf8');
+const M_DRAFT_MODE = readFileSync(new URL('../../migrations/20261211110000_finora_post_event_draft_mode.sql', import.meta.url), 'utf8');
+const M_CHEQUE_P3 = readFileSync(new URL('../../migrations/20261213090000_finora_cheque_post_effect_phase3.sql', import.meta.url), 'utf8');
 
 const U_AUTHOR = '11111111-1111-1111-1111-111111111111';
 const U_MATE   = '33333333-3333-3333-3333-333333333333';
@@ -46,7 +51,8 @@ async function bootDb() {
   await installRecordsSchema(db);
   await installExistingRepoGuards(db);
   await installProfilesSchema(db); await installOrganizationSchema(db);
-  await db.exec(M1); await db.exec(M4); await db.exec(M_GUARD);
+  await db.exec(M1); await db.exec(M4); await db.exec(M_CHEQUE_LEDGER);
+  await db.exec(M_DRAFT_MODE); await db.exec(M_CHEQUE_P3); await db.exec(M_GUARD);
   SHARED = db;
   return db;
 }

@@ -34,7 +34,11 @@ async function fresh() {
     await installOrganizationSchema(db);
     for (const m of ['20261206000000_finora_atomic_posting_engine.sql',
       '20261206030000_finora_cheque_lifecycle.sql',
-      '20261206040000_finora_cheque_ledger.sql']) {
+      '20261206040000_finora_cheque_ledger.sql',
+      // فاز ۳: تولید موقت (mode='draft') و بُعد طرف‌حساب. بدون این دو مهاجرت،
+      // گیت‌های DIR-05/DIR-06 همان عیب فاز ۰ را نشان می‌دهند.
+      '20261211110000_finora_post_event_draft_mode.sql',
+      '20261213090000_finora_cheque_post_effect_phase3.sql']) {
       await db.exec(M(m));
     }
     await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [U]);
@@ -46,13 +50,18 @@ async function fresh() {
     await installOrganizationSchema(db);
     for (const m of ['20261206000000_finora_atomic_posting_engine.sql',
       '20261206030000_finora_cheque_lifecycle.sql',
-      '20261206040000_finora_cheque_ledger.sql']) {
+      '20261206040000_finora_cheque_ledger.sql',
+      // فاز ۳: تولید موقت (mode='draft') و بُعد طرف‌حساب. بدون این دو مهاجرت،
+      // گیت‌های DIR-05/DIR-06 همان عیب فاز ۰ را نشان می‌دهند.
+      '20261211110000_finora_post_event_draft_mode.sql',
+      '20261213090000_finora_cheque_post_effect_phase3.sql']) {
       await db.exec(M(m));
     }
     await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [U]);
   }
   await setSession(db, {uid: U, license: 'on'});
   await seedAccounts();
+  await seedCounterpartyDimension();
   await db.query(`insert into public.records(owner_id,collection,id,data) values($1,'companies',$2,$3::jsonb) on conflict do nothing`,
     [U, CO, JSON.stringify({id: CO, ownerUserId: U, name: 'شرکت آزمون جهت', entityType: 'legal'})]);
   await db.query(`insert into public.records(owner_id,collection,id,data) values($1,'fiscalYears',$2,$3::jsonb) on conflict do nothing`,
@@ -72,6 +81,19 @@ async function seedAccounts() {
     ['A-REC', '1114', 'اسناد دریافتنی'], ['A-IT', '1115', 'اسناد در جریان'],
     ['A-NOTE', '2111', 'اسناد پرداختنی'], ['A-BANK', '1102', 'بانک'],
     ['A-CASH', '1101', 'صندوق']]) await put(id, code, title);
+}
+
+// بُعد طرف‌حساب: نوع COUNTERPARTY شرکت + مقدار «CT1» که چک‌ها به آن اشاره
+// دارند. بدون این دو، اثر دفتری چک قانوناً حق نوشتن بُعد ندارد.
+async function seedCounterpartyDimension() {
+  const put = (collection, id, data) => db.query(
+    `insert into public.records(owner_id,collection,id,data) values($1,$2,$3,$4::jsonb)
+       on conflict do nothing`,
+    [U, collection, id, JSON.stringify({id, ownerUserId: U, companyId: CO, active: true, ...data})]);
+  await put('dimensionTypes', 'DIM-COUNTERPARTY',
+    {code: 'COUNTERPARTY', title: 'طرف حساب', sourceEntity: 'contact', maxDepth: 1});
+  await put('dimensionValues', 'CT1',
+    {dimensionTypeId: 'DIM-COUNTERPARTY', title: 'طرف حساب آزمون', depth: 1});
 }
 
 const putCheque = (id, direction) => db.query(
@@ -131,16 +153,14 @@ const posted = await db.query(
 check('DIR-06', 'سندِ حاصل از انتقال چهک موقت (draft) است، نه مستقیماً قطعی',
   posted.rows[0].n === 0, `posted=${posted.rows[0].n} از ${vouchers.rows[0].n}`);
 
-// این آزمون در فاز ۰ «شاهد» است: دو گیت DIR-05 و DIR-06 عمداً عیب موجود را
-// نشان می‌دهند. تا فاز ۳ این عیب رفع نشود، اجرای این فایل نباید CI را قرمز کند
-// (قرمزِ دائم، هشدار را بی‌اثر می‌کند)، ولی نتیجه هم پنهان نمی‌شود:
-//   * هر FAIL فقط اگر در فهرست EXPECTED_GAPS باشد تحمل می‌شود؛
-//   * هر FAIL تازه یا هر PASS غیرمنتظره در گیت‌های عیب‌دار، شکست است.
-// پس از فاز ۳، EXPECTED_GAPS خالی می‌شود و همین دو گیت باید سبز شوند.
-const EXPECTED_GAPS = new Set(['DIR-05', 'DIR-06']);
+// فاز ۳ این دو عیب را رفع کرد؛ فهرست خالی شد و هر FAIL تازه بی‌چون‌وچرا شکست
+// است. اگر روزی یکی از این دو دوباره قرمز شود، یعنی عیب برگشته، نه اینکه
+// انتظار آزمون عوض شده باشد.
+const EXPECTED_GAPS = new Set();
 const unexpected = results.filter((r) => !r.ok && !EXPECTED_GAPS.has(r.id));
 const fixed = results.filter((r) => r.ok && EXPECTED_GAPS.has(r.id));
 if (fixed.length) console.log(`توجه: ${fixed.map((r) => r.id).join(', ')} اکنون سبز است — از EXPECTED_GAPS بردارید`);
+// اگر گیت تازه‌ای اضافه شود، نامش هم باید در این فهرست بیاید وگرنه ناشناخته رد می‌شود.
 
 console.log('================ SUMMARY ================');
 const failed = results.filter((r) => !r.ok).length;
