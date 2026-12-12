@@ -211,17 +211,34 @@ begin
                 when 'return_to_draft' then 'create'   -- همان اختیار تهیه‌کننده
               end;
 
+  -- این سه مقدار باید **پیش از** هر بررسی SoD تعیین شوند. در نسخهٔ اول
+  -- v_preparer بعد از بررسیِ بازگشت مقدار می‌گرفت، پس شرطِ آن همیشه با NULL
+  -- مقایسه می‌شد و بررسی هیچ‌وقت اجرا نمی‌شد؛ آزمون قرارداد کد خطا همین را
+  -- لو داد. (نقص واقعی، نه نقص آزمون.)
+  v_req_rev := public.finora_voucher_workflow_setting(v_rec.org, v_rec.company, 'requireReview');
+  v_req_sep := public.finora_voucher_workflow_setting(v_rec.org, v_rec.company, 'requireSeparateFinalizer');
+  v_preparer := v_rec.created_by;
+
   if not public.finora_voucher_transition_allowed(v_from, v_to) then
     raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: % → %', v_from, v_to;
+  end if;
+
+  -- بازگشت برای اصلاح: فقط تهیه‌کنندهٔ همان سند یا دارندهٔ configure
+  -- نکتهٔ کشف‌شده: این بررسی در نسخهٔ اول **بعد از** بررسی مجوز بود، پس کسی
+  -- که مجوز create داشت (هر حسابداری) می‌توانست سند رد‌شدهٔ دیگری را برگرداند
+  -- و کد هرگز تولید نمی‌شد. اکنون بررسی SoD پیش از بررسی مجوز است تا
+  -- محدودکنندهٔ واقعی، نقش باشد نه سطح دسترسی.
+  if p_action = 'return_to_draft' then
+    if v_preparer is not null and v_uid <> v_preparer
+       and not public.finora_has_capability(v_rec.org, v_uid, 'accounting', 'configure') then
+      raise exception 'FINORA_SOD_RETURN_FORBIDDEN: فقط تهیه‌کننده یا مدیر مالی';
+    end if;
   end if;
 
   if not public.finora_has_capability(v_rec.org, v_uid, 'accounting', v_needed) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:%', v_needed;
   end if;
 
-  v_req_rev := public.finora_voucher_workflow_setting(v_rec.org, v_rec.company, 'requireReview');
-  v_req_sep := public.finora_voucher_workflow_setting(v_rec.org, v_rec.company, 'requireSeparateFinalizer');
-  v_preparer := v_rec.created_by;
 
   -- تفکیک وظایف: بازبین ≠ تهیه‌کننده
   if p_action = 'review' and v_req_rev and v_preparer is not null and v_uid = v_preparer then
@@ -246,13 +263,6 @@ begin
     v_final := public.finora_voucher_assign_final_number_for(p_voucher_id);
   end if;
 
-  -- بازگشت برای اصلاح: فقط تهیه‌کنندهٔ همان سند یا دارندهٔ configure
-  if p_action = 'return_to_draft' then
-    if v_preparer is not null and v_uid <> v_preparer
-       and not public.finora_has_capability(v_rec.org, v_uid, 'accounting', 'configure') then
-      raise exception 'FINORA_SOD_RETURN_FORBIDDEN: فقط تهیه‌کننده یا مدیر مالی';
-    end if;
-  end if;
 
   if p_action = 'reverse' and coalesce(trim(p_reason), '') = '' then
     raise exception 'FINORA_REVERSAL_REASON_REQUIRED';
