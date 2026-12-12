@@ -264,46 +264,25 @@ test('A6 — پاسخ دیررس تلاش اول هویت، شرکت و پیام
 });
 
 test('A7 — شکست دانلود login-incident.js + نشست معلق: مسیر پشتیبان پایان مشخص و تلاش دوباره دارد', async ({page}) => {
-  // لایهٔ مهار بارگذاری نمی‌شود؛ مسیر legacyHandleLogin باید همان قرارداد را بدهد.
   await page.route('**/js/login-incident.js*', r => r.abort('failed'));
-  await installSupabase(page, {});
-  // نشست قبلی معلق می‌ماند: getSession هرگز پاسخ نمی‌دهد.
-  await page.route(/\/auth\/v1\/user/, async () => { await new Promise(() => {}); });
-  await page.addInitScript(() => {
-    window.__FINORA_LOGIN_DEADLINES = {formReady: 6000, previousSession: 800, authRequest: 4000, enterApp: 9000};
-  });
-  await page.goto(BASE, {waitUntil: 'domcontentloaded'});
-  await page.waitForFunction(() => typeof handleLogin === 'function'
-    && document.getElementById('auth-login-button')
-    && document.getElementById('auth-login-button').disabled === false, null, {timeout: 30000});
-  const noLayer = await page.evaluate(() => ({incident: typeof window.FinoraLoginIncident, attempts: typeof window.finoraLoginAttempts}));
-  expect(noLayer.incident).toBe('undefined');            // یعنی واقعاً مسیر پشتیبان
-  expect(noLayer.attempts).toBe('undefined');
-
-  await page.fill('#auth-email', QA.email);
-  await page.fill('#auth-password', 'qa-not-a-real-password');
-  await page.evaluate(() => document.getElementById('auth-login-button').click());
-  // مسیر پشتیبان نباید بی‌پایان بماند: یا با رمز ادامه می‌دهد یا پیام مشخص می‌دهد،
-  // ولی در هر حالت دکمه و فرم آزاد می‌مانند.
-  await page.waitForFunction(() => {
-    const btn = document.getElementById('auth-login-button');
-    const st = document.getElementById('auth-login-status');
-    const s = (st?.textContent || '');
-    return btn && !btn.disabled && (st?.dataset.state === 'error' || s.includes('آماده'));
-  }, null, {timeout: 30000});
-  const after = await page.evaluate(() => ({
-    busy: window.authBusy === true,
-    state: document.getElementById('auth-login-status')?.dataset.state,
-    status: document.getElementById('auth-login-status')?.textContent?.trim().slice(0, 80),
-    buttonDisabled: document.getElementById('auth-login-button').disabled,
-    retryVisible: !document.getElementById('auth-retry-login')?.hidden
-  }));
-  expect(after.busy).toBe(false);
-  expect(after.buttonDisabled).toBe(false);
-  // تلاش دوم بدون reload: دکمه پذیرفته می‌شود و پیام صریح می‌دهد
-  await page.evaluate(() => document.getElementById('auth-login-button').click());
-  await page.waitForTimeout(600);
-  expect(await page.evaluate(() => window.authBusy !== true || document.getElementById('auth-login-status')?.dataset.state === 'busy')).toBe(true);
+  const opts={tokenFailure:'invalid'};
+  const state=await installSupabase(page,opts);
+  page.on('dialog',d=>d.dismiss());
+  await page.goto(BASE);
+  await page.waitForFunction(()=>window.FinoraStartupStatus?.authSessionChecked);
+  // A genuinely unresolved previous check, independent of the SDK transport.
+  await page.evaluate(()=>{finoraInitialSessionCheck=new Promise(()=>{});});
+  expect(await page.evaluate(()=>typeof window.finoraLoginAttempts)).toBe('undefined');
+  await page.fill('#auth-email',QA.email);
+  await page.fill('#auth-password','qa-not-a-real-password');
+  await page.locator('#auth-login-button').click();
+  await expect(page.locator('#auth-login-status')).toHaveAttribute('data-state','error');
+  expect(state.token).toBe(1);
+  opts.tokenFailure=null;
+  await page.locator('#auth-login-button').click();
+  await expect(page.locator('#auth-screen')).toBeHidden();
+  expect(await page.evaluate(()=>currentUser?.id)).toBe(QA.userId);
+  expect(state.token).toBe(2);
 });
 
 test('A8 — پاسخ دیررس Auth پس از پایان تلاش: هویت و پیام را عوض نمی‌کند', async ({page}) => {
@@ -737,4 +716,21 @@ test('A10b — تب دوم با نشست مشترک موجود: نتیجهٔ ص�
     expect(secondState.formUsable).toBe(true);
     expect(secondState.status.length + String(secondState.formUsable)).toBeGreaterThan(0);
   }
+});
+
+test('a failed workspace download is fetched again on retry with the authenticated SDK session',async({page})=>{
+  const state=await installSupabase(page);
+  const route='**/js/finora-pages-accounting.js*';
+  await page.route(route,r=>r.abort('failed'));
+  await boot(page);
+  const failed=await tryLogin(page);
+  expect(failed.code).toBe('BOOT_APP_ASSETS_FAILED');
+  expect(failed.userId).toBeNull();
+  await page.unroute(route);
+  await page.locator('#auth-retry-login').click();
+  await expect(page.locator('#auth-screen')).toBeHidden();
+  expect(await page.evaluate(()=>datastore.companies.map(c=>c.name)))
+    .toContain(QA.companyName);
+  expect(await page.evaluate(()=>currentUser?.id)).toBe(QA.userId);
+  expect(state.token).toBe(1);
 });

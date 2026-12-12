@@ -361,3 +361,6 @@ Owner requests layer-by-layer click/functional testing of all controls and compa
   posting suites green; all `static-quality` steps replayed.
 - Not done: the 14 unapplied migrations need explicit permission; no owner-device
   login evidence yet; #223, #262 and playbook phases 4–6 remain.
+
+### ۲۰۲۶-۱۲-۱۲ — حادثهٔ ورود
+مالک بارگذاری چنددقیقه‌ای و کلیک بی‌اثر «تلاش دوباره» را روی نسخهٔ عمومی گزارش کرد. اولویت این بسته رفع و آزمون مسیر ورود روی خروجی Pages است.

@@ -375,3 +375,48 @@ test('diagnostics use the versioned core preload while button handlers are pendi
   expect(preload.searchParams.get('v')).toMatch(/^[a-f0-9]{16}$/);
  }finally{release();}
 });
+
+test('retry stays off the login form until a failure, and works while the parser still waits',async({page})=>{
+  await syntheticLogin(page);
+  const asset=await holdBundle(page,'business');
+  try{
+    await page.goto(BASE,{waitUntil:'commit'});
+    await asset.requested;
+    const retry=page.locator('#auth-retry-login');
+    await expect(retry).toBeHidden({timeout:1500});
+    await page.waitForFunction(()=>window.FinoraStartupStatus?.authSessionChecked);
+    await page.evaluate(()=>{
+      const signIn=sb.auth.signInWithPassword.bind(sb.auth);
+      sb.auth.signInWithPassword=(...args)=>{
+        sb.auth.signInWithPassword=signIn;
+        return Promise.resolve({error:{status:400,code:'invalid_credentials'}});
+      };
+    });
+    await submitPassword(page);
+    await expect(retry).toBeVisible();
+    await retry.click();
+    await expect.poll(()=>page.evaluate(()=>window.finoraLoginFixture.passwordCalls)).toBe(1);
+    asset.release();
+    await expect(page.locator('#auth-screen')).toBeHidden();
+  }finally{asset.release();}
+});
+
+test('a stalled optional CDN cannot hold the public page load event',async({page})=>{
+  await syntheticLogin(page);
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const requests=[];
+  await page.route(/https:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)\//,async route=>{
+    requests.push(route.request().url());
+    await held;
+    await route.abort().catch(()=>{});
+  });
+  try{
+    await page.goto(BASE,{waitUntil:'load',timeout:5000});
+    expect(requests).toEqual([]);
+    await submitPassword(page);
+    await expect(page.locator('#auth-screen')).toBeHidden();
+    await expect.poll(()=>requests.some(url=>url.includes('xlsx.full.min.js'))).toBe(true);
+    await expect.poll(()=>requests.some(url=>url.includes('Vazirmatn-FD-font-face.css'))).toBe(true);
+  }finally{release();}
+});

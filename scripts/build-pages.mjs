@@ -119,6 +119,9 @@ if(!originalBootstrap.includes(marker))throw new Error('Missing bundle loader fe
 fs.writeFileSync(bootstrapPath,originalBootstrap.replace(marker,
   'const FINORA_EXTENSION_BUNDLE_URL="js/finora-extension-bundle.js?v='+bundleHash+'";'));
 
+const bootstrapHash=createHash('sha256').update(fs.readFileSync(bootstrapPath)).digest('hex').slice(0,16);
+html=html.replace(/src="js\/bootstrap\.js\?v=[^"]+"/,'src="js/bootstrap.js?v='+bootstrapHash+'"');
+
 html=bundleFinoraPagesBlockingScripts(html,out);
 // این دو فایل باید **پیش از** محاسبهٔ شناسه نوشته شوند؛ وگرنه شناسه از محتوایی
 // ساخته می‌شود که هنوز کامل نیست و بازتولیدپذیر نخواهد بود.

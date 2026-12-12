@@ -48,14 +48,15 @@ async function finoraLoadScript(src){
     }
   }
 }
-// Optional remote font must never block authentication or application scripts.
-// This handler is installed from a local JS file because Pages strips inline
-// HTML event handlers under its strict CSP. Tahoma remains a usable fallback.
-const finoraFontLink=document.getElementById('finora-optional-font');
-if(finoraFontLink){
-  const applyFont=()=>{finoraFontLink.media='all'};
-  finoraFontLink.addEventListener('load',applyFont,{once:true});
-  if(finoraFontLink.sheet)applyFont();
+// Keep third-party downloads outside the public login document's load event.
+function finoraLoadWorkspaceExtras(){
+  const template=document.getElementById('workspace-optional-assets');
+  if(!template)return;
+  const assets=document.importNode(template.content,true);
+  template.remove();
+  const font=assets.querySelector('#finora-optional-font');
+  if(font)font.media='all';
+  document.head.appendChild(assets);
 }
 // سنجش تفکیکی مسیر ورود: مستقل از بستهٔ افزونه‌ها بارگذاری می‌شود تا خرابی یک
 // افزونه، سنجش را از کار نیندازد و قرارداد «۱۴ ماژول» بسته دست‌نخورده بماند.
