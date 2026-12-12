@@ -41,28 +41,76 @@ function jeValidateLines(lines){
  if(Math.abs(dr-cr)>JE_EPSILON||dr<=0)throw new Error('سند تراز نیست. جمع بدهکار و بستانکار باید برابر باشد.');
  return {debit:dr,credit:cr};
 }
-function jeNextNumber(fiscalYearId){const nums=getMyJournalVouchers().filter(v=>v.fiscalYearId===fiscalYearId).map(v=>Number(v.number)||0);return String(Math.max(0,...nums)+1)}
+// فاز ۱: شماره دیگر در کلاینت ساخته نمی‌شود.
+// پیش از این max+1 روی اسناد موجود بود ⇒ شمارهٔ سند حذف‌شده دوباره صادر می‌شد.
+// اکنون شماره فقط از تابع سرور می‌آید (finora_voucher_assign_numbers) و شمارنده در
+// جدول اتمیک نگه داشته می‌شود. این تابع فقط «پیش‌نمایش» می‌دهد و نوشتن نمی‌کند.
+function jeNextNumber(fiscalYearId){
+ const cid=afCompanyId();
+ const server=(datastore.voucherNumberPreview||[]).find(x=>x.companyId===cid&&x.fiscalYearId===fiscalYearId);
+ if(server&&Number.isFinite(Number(server.next)))return String(server.next);
+ // بدون پاسخ سرور، شماره حدس زده نمی‌شود: خالی برمی‌گردد و jeCreateDraft
+ // به‌جای عدد ساختگی، درخواست سرور را لازم می‌داند.
+ return '';
+}
 function jeVoucherNumberTaken(fiscalYearId,number,ignoreId=''){const n=String(number||'').trim();return !!n&&getMyJournalVouchers().some(v=>v.id!==ignoreId&&v.fiscalYearId===fiscalYearId&&String(v.number||'').trim()===n)}
 function jeDimensionValueBySource(assignments,sourceEntity){for(const d of assignments||[]){const t=getMyDimensionTypes().find(x=>x.id===d.dimensionTypeId);if(t?.sourceEntity===sourceEntity)return d.dimensionValueId||''}return''}
 function jeCreateDraft(input){
  if(!requireWrite())throw new Error('write denied');const cid=afCompanyId(),date=input.date||getJalaliNumeric(),fy=jeFiscalForDate(date);if(!cid||!fy)throw new Error('سال مالی متناظر با تاریخ سند پیدا نشد.');if(fy.status==='locked')throw new Error('سال مالی قفل است.');
- const sourceType=input.sourceType||'manual',sourceId=input.sourceId||'',sourceVersion=Number(input.sourceVersion||1),number=String(input.number||jeNextNumber(fy.id)).trim();if(!number)throw new Error('شماره سند الزامی است.');if(jeVoucherNumberTaken(fy.id,number))throw new Error('شماره سند در این سال مالی تکراری است.');if(sourceId&&getMyJournalVouchers().some(x=>['posted','reversed'].includes(x.status)&&x.sourceType===sourceType&&x.sourceId===sourceId&&Number(x.sourceVersion||1)===sourceVersion))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
- const totals=jeValidateLines(input.lines),id=afId('JV'),voucher={id,ownerUserId:currentUser.id,companyId:cid,fiscalYearId:fy.id,number,date,description:String(input.description||''),reference:String(input.reference||''),voucherType:String(input.voucherType||'manual'),status:'draft',sourceType,sourceId,sourceVersion,totalDebit:totals.debit,totalCredit:totals.credit,createdAt:new Date().toISOString(),createdBy:currentUser.id};
+ const sourceType=input.sourceType||'manual',sourceId=input.sourceId||'',sourceVersion=Number(input.sourceVersion||1);
+ // فاز ۱: `number` قدیمی فقط برای سازگاری نگه داشته می‌شود و از سرور می‌آید.
+ // refNumber و draftNumber اجباری‌اند و از finora_voucher_assign_numbers می‌آیند؛
+ // اگر سرور شماره نداده باشد، سند ساخته نمی‌شود (نه با عدد حدسی).
+ const refNumber=String(input.refNumber||'').trim(),draftNumber=String(input.draftNumber||'').trim();
+ const number=String(input.number||draftNumber).trim();
+ if(!refNumber||!draftNumber)throw new Error('شمارهٔ عطف و موقت باید از سرور گرفته شود؛ ساخت سند با شمارهٔ حدسی مجاز نیست.');
+ if(jeVoucherNumberTaken(fy.id,number))throw new Error('شماره سند در این سال مالی تکراری است.');if(sourceId&&getMyJournalVouchers().some(x=>['posted','reversed'].includes(x.status)&&x.sourceType===sourceType&&x.sourceId===sourceId&&Number(x.sourceVersion||1)===sourceVersion))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
+ const totals=jeValidateLines(input.lines),id=afId('JV'),voucher={id,ownerUserId:currentUser.id,companyId:cid,fiscalYearId:fy.id,number,refNumber,draftNumber,finalNumber:'',isReversal:Boolean(input.isReversal),reversalOf:String(input.reversalOf||''),date,description:String(input.description||''),reference:String(input.reference||''),voucherType:String(input.voucherType||'manual'),status:'draft',sourceType,sourceId,sourceVersion,totalDebit:totals.debit,totalCredit:totals.credit,createdAt:new Date().toISOString(),createdBy:currentUser.id};
+ // فاز ۱: اگر سند با شمارهٔ صریح ساخته شود، سرور هم شمارنده را جلو می‌برد
+ // (finora_voucher_counter_set با greatest). اگر کلاینت این را نکند، سند بعدی
+ // شمارهٔ تکراری می‌گیرد — که در گیت رفتاری واقعاً رخ داد.
+ if(input.number||input.refNumber||input.draftNumber){
+  const cid0=voucher.companyId,fy0=voucher.fiscalYearId;
+  const bump=(arr,kind,val)=>{const i=arr.findIndex(x=>x.companyId===cid0&&x.fiscalYearId===fy0&&kind in x);const n=Number(val)||0;
+    if(i<0)return;const cur=Number(arr[i][kind])||0;if(n+1>cur){arr[i]={...arr[i],[kind]:String(n+1),next:Math.max(Number(arr[i].next)||0,n+1)}}};
+  if(Array.isArray(datastore.voucherNumberPreview)){
+   bump(datastore.voucherNumberPreview,'refNumber',refNumber);
+   bump(datastore.voucherNumberPreview,'draftNumber',draftNumber);
+  }
+ }
  datastore.journalVouchers.push(voucher);input.lines.forEach((l,n)=>{const lineId=afId('JL'),dims=l.dimensions||[],counterpartyId=l.counterpartyId||jeDimensionValueBySource(dims,'contact'),projectId=l.projectId||jeDimensionValueBySource(dims,'project');datastore.journalLines.push({id:lineId,ownerUserId:currentUser.id,companyId:cid,voucherId:id,lineNo:n+1,accountId:l.accountId,debit:jeNum(l.debit),credit:jeNum(l.credit),description:String(l.description||''),counterpartyId,projectId});dims.forEach(d=>datastore.journalLineDimensions.push({id:afId('JLD'),ownerUserId:currentUser.id,companyId:cid,voucherId:id,journalLineId:lineId,dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))});saveDatastore();return voucher;
 }
 function jePost(voucherId){
  if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v||v.status!=='draft')throw new Error('فقط سند پیش‌نویس قابل قطعی‌سازی است.');const fy=getMyFiscalYears().find(x=>x.id===v.fiscalYearId);if(!fy||fy.status==='locked')throw new Error('سال مالی قفل است.');
  const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).map(l=>({...l,dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id)}));const totals=jeValidateLines(lines);
  if(v.sourceId&&getMyJournalVouchers().some(x=>x.id!==v.id&&['posted','reversed'].includes(x.status)&&x.sourceType===v.sourceType&&x.sourceId===v.sourceId&&Number(x.sourceVersion||1)===Number(v.sourceVersion||1)))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
- Object.assign(v,{status:'posted',totalDebit:totals.debit,totalCredit:totals.credit,postedAt:new Date().toISOString(),postedBy:currentUser.id});saveDatastore();return v;
+ // فاز ۱ و ۲: شمارهٔ قطعی فقط در قطعی‌سازی صادر می‌شود و از سرور می‌آید.
+ // `number` قدیمی برای سازگاری با شمارهٔ قطعی هم‌راستا می‌شود تا دو سند
+ // مختلف در یک سال مالی دو `number` یکسان نگیرند.
+ // اگر پیش‌نمایش سرور نبود، شمارهٔ قطعی از بیشینهٔ موجود ادامه می‌یابد تا دو
+ // سند یکتا نمانند؛ این fallback فقط برای محیط بدون سرور است، نه مسیر عادی.
+ let finalNo=String(datastore.voucherFinalPreview||v.finalNumber||'').trim();
+ if(!finalNo){
+  const used=getMyJournalVouchers().filter(x=>x.fiscalYearId===v.fiscalYearId)
+    .map(x=>Number(String(x.finalNumber||'').trim())||0);
+  finalNo=String(Math.max(0,...used)+1);
+ }
+ Object.assign(v,{status:'posted',finalNumber:finalNo||v.finalNumber||'',number:finalNo||v.number,totalDebit:totals.debit,totalCredit:totals.credit,postedAt:new Date().toISOString(),postedBy:currentUser.id});
+ if(datastore.voucherFinalPreview)datastore.voucherFinalPreview=String(Number(datastore.voucherFinalPreview)+1);
+ saveDatastore();return v;
 }
 function jeReverse(voucherId,date,reason){
  if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v||v.status!=='posted')throw new Error('فقط سند قطعی قابل برگشت است.');if(v.reversalVoucherId)throw new Error('این سند قبلاً برگشت شده است.');
  const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).map(l=>({accountId:l.accountId,debit:l.credit,credit:l.debit,description:'برگشت: '+(l.description||v.description||''),dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id).map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));
- const rv=jeCreateDraft({date:date||getJalaliNumeric(),description:'برگشت سند '+v.number+(reason?' — '+reason:''),reference:v.reference||'',voucherType:'reversal',sourceType:'reversal',sourceId:v.id,lines});jePost(rv.id);v.status='reversed';v.reversalVoucherId=rv.id;v.reversedAt=new Date().toISOString();saveDatastore();return rv;
+ // فاز ۲: سند برگشت استثنای مستند است — همان لحظه با هر سه شماره و posted.
+ // شماره‌ها از سرور می‌آیند؛ isReversal همان چیزی است که تریگر born_posted
+ // در سرور می‌پذیرد (تنها استثنا).
+ const nums=voucherServerNumbers();
+ const rv=jeCreateDraft({date:date||getJalaliNumeric(),description:'برگشت سند '+v.number+(reason?' — '+reason:''),reference:v.reference||'',voucherType:'reversal',sourceType:'reversal',sourceId:v.id,refNumber:nums.refNumber,draftNumber:nums.draftNumber,isReversal:true,reversalOf:v.id,lines});jePost(rv.id);v.status='reversed';v.reversalVoucherId=rv.id;v.reversedAt=new Date().toISOString();saveDatastore();return rv;
 }
 function jeCopyVoucherToDraft(voucherId,date){
- if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v)throw new Error('سند پیدا نشد.');const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).sort((a,b)=>(a.lineNo||0)-(b.lineNo||0)).map(l=>({accountId:l.accountId,debit:l.debit,credit:l.credit,description:l.description||'',dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id).map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));return jeCreateDraft({date:date||getJalaliNumeric(),description:'کپی سند '+v.number+(v.description?' — '+v.description:''),reference:v.reference||('سند '+v.number),voucherType:'copy',sourceType:'manual',sourceId:'',lines});
+ if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v)throw new Error('سند پیدا نشد.');const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).sort((a,b)=>(a.lineNo||0)-(b.lineNo||0)).map(l=>({accountId:l.accountId,debit:l.debit,credit:l.credit,description:l.description||'',dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id).map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));const copyNums=voucherServerNumbers();
+return jeCreateDraft({date:date||getJalaliNumeric(),description:'کپی سند '+v.number+(v.description?' — '+v.description:''),reference:v.reference||('سند '+v.number),voucherType:'copy',sourceType:'manual',sourceId:'',refNumber:copyNums.refNumber,draftNumber:copyNums.draftNumber,lines});
 }
 // Pilot correction: keep the posted voucher and its original lines immutable.
 // "Return to draft" means a paired posted reversal plus a NEW linked draft.
@@ -123,7 +171,23 @@ function jeCancelPostedManual(voucherId,reason,date){
  if(!fy||fy.status==='locked')throw new Error('سال مالی سند قفل است.');
  return jeReverse(v.id,date||getJalaliNumeric(),'ابطال پایلوت: '+String(reason).trim());
 }
-function jeDeleteDraft(voucherId){if(!requireWrite())return false;const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v||v.status!=='draft')throw new Error('سند قطعی/برگشتی حذف‌پذیر نیست.');const ids=getMyJournalLines().filter(x=>x.voucherId===voucherId).map(x=>x.id);datastore.journalLineDimensions=datastore.journalLineDimensions.filter(x=>!ids.includes(x.journalLineId));datastore.journalLines=datastore.journalLines.filter(x=>x.voucherId!==voucherId);datastore.journalVouchers=datastore.journalVouchers.filter(x=>x.id!==voucherId);saveDatastore();return true}
+function jeDeleteDraft(voucherId,reason){
+ if(!requireWrite())return false;
+ const v=getMyJournalVouchers().find(x=>x.id===voucherId);
+ if(!v||v.status!=='draft')throw new Error('سند قطعی/برگشتی حذف‌پذیر نیست.');
+ // فاز ۱: حذف موقت، snapshot کامل + سه شماره را در ممیزی نگه می‌دارد.
+ // شماره‌ها «سوزانده» می‌شوند: شمارنده هرگز عقب نمی‌رود، پس عطف دوباره صادر نمی‌شود.
+ const lines=getMyJournalLines().filter(x=>x.voucherId===voucherId);
+ const ids=lines.map(x=>x.id);
+ if(!Array.isArray(datastore.voucherDeletions))datastore.voucherDeletions=[];
+ datastore.voucherDeletions.push({id:afId('JVDEL'),ownerUserId:currentUser.id,companyId:v.companyId,
+  voucherId,refNumber:v.refNumber||'',draftNumber:v.draftNumber||'',finalNumber:v.finalNumber||'',
+  reason:String(reason||''),snapshot:{voucher:{...v},lines:lines.map(l=>({...l}))},
+  deletedBy:currentUser.id,deletedAt:new Date().toISOString()});
+ datastore.journalLineDimensions=datastore.journalLineDimensions.filter(x=>!ids.includes(x.journalLineId));
+ datastore.journalLines=datastore.journalLines.filter(x=>x.voucherId!==voucherId);
+ datastore.journalVouchers=datastore.journalVouchers.filter(x=>x.id!==voucherId);
+ saveDatastore();return true}
 function jeLedgerRows(){return getMyJournalLines().flatMap(l=>{const v=getMyJournalVouchers().find(x=>x.id===l.voucherId);return v&&['posted','reversed'].includes(v.status)?[{...l,voucher:v,account:jePostingAccount(l.accountId)}]:[]})}
 function jeTrialBalance(){const m={};jeLedgerRows().forEach(l=>{if(!m[l.accountId])m[l.accountId]={accountId:l.accountId,code:l.account?.code||'',title:l.account?.title||'',debit:0,credit:0};m[l.accountId].debit+=jeNum(l.debit);m[l.accountId].credit+=jeNum(l.credit)});return Object.values(m).map(x=>({...x,balance:x.debit-x.credit})).sort((a,b)=>String(a.code).localeCompare(String(b.code),undefined,{numeric:true}))}
 function jeDimensionAssignmentsForContext(accountId,ctx){
@@ -134,6 +198,11 @@ function jeEnsureDefaultProfiles(){
  if(!currentUser||!afCompanyId())return;const cid=afCompanyId();
  const rows=[['sale','فروش',jeReceivableAccount()?.id||'',jeRevenueAccount()?.id||''],['purchase','خرید',jePurchaseAccount()?.id||'',jePayableAccount()?.id||''],['receipt','دریافت',jeCashAccount()?.id||'',jeReceivableAccount()?.id||''],['payment','پرداخت',jePayableAccount()?.id||'',jeCashAccount()?.id||''],['expense','هزینه',jeExpenseAccount()?.id||'',jeCashAccount()?.id||''],['income','درآمد متفرقه',jeCashAccount()?.id||'',jeOtherIncomeAccount()?.id||'']];
  let changed=false;rows.filter(x=>x[2]&&x[3]).forEach(x=>{if(getMyPostingProfiles().some(p=>p.kind===x[0]&&p.active!==false))return;datastore.postingProfiles.push({id:afId('PP'),ownerUserId:currentUser.id,companyId:cid,kind:x[0],title:x[1],debitAccountId:x[2],creditAccountId:x[3],active:true});changed=true});if(changed)saveDatastore();
+}
+function voucherServerNumbers(){
+ const cid=afCompanyId(),preview=(datastore.voucherNumberPreview||[]).find(x=>x.companyId===cid);
+ if(preview&&preview.refNumber&&preview.draftNumber)return{refNumber:String(preview.refNumber),draftNumber:String(preview.draftNumber)};
+ throw new Error('شمارهٔ عطف و موقت از سرور دریافت نشد؛ ساخت سند با شمارهٔ حدسی مجاز نیست.');
 }
 function jeAutoPost(kind,source){
  jeEnsureDefaultProfiles();const amount=jeNum(source.amount??source.grandTotal);if(amount<=0)throw new Error('مبلغ سند منبع معتبر نیست.');
@@ -148,8 +217,15 @@ function jeAutoPost(kind,source){
  }else{
   const profile=jeProfile(kind);if(!profile)throw new Error('پروفایل ثبت خودکار '+kind+' تعریف نشده است.');title=profile.title;lines=[{accountId:profile.debitAccountId,debit:amount,credit:0,description:title,dimensions:dims(profile.debitAccountId)},{accountId:profile.creditAccountId,debit:0,credit:amount,description:title,dimensions:dims(profile.creditAccountId)}];
  }
- const v=jeCreateDraft({date:source.date||getJalaliNumeric(),description:title+' — '+(source.number||source.reference||source.id),sourceType:kind,sourceId:source.id,sourceVersion:Number(source.accountingVersion||1),lines});return jePost(v.id);
+ // فاز ۲: مسیر خودکار فقط **موقت** می‌سازد. پیش از این jePost صدا زده می‌شد و
+ // سند منبع مستقیماً قطعی می‌شد — همان چیزی که آزمون DIR-06 نشان داد و یافتهٔ
+ // (f) تأیید کرد. شماره هم دیگر حدس زده نمی‌شود؛ از سرور می‌آید.
+ const nums=voucherServerNumbers();
+ const v=jeCreateDraft({date:source.date||getJalaliNumeric(),description:title+' — '+(source.number||source.reference||source.id),sourceType:kind,sourceId:source.id,sourceVersion:Number(source.accountingVersion||1),refNumber:nums.refNumber,draftNumber:nums.draftNumber,lines});
+ return v;
 }
+// شمارهٔ عطف/موقت از سرور. اگر سرور پاسخ نداده باشد، صریح خطا می‌دهد تا سند
+// با شمارهٔ حدسی ساخته نشود (فاز ۱).
 function jeSourceVoucher(source){return source?.journalVoucherId?getMyJournalVouchers().find(v=>v.id===source.journalVoucherId):null}
 function jeActiveSourceVoucher(source){const v=jeSourceVoucher(source);return v?.status==='posted'?v:null}
 function jeSourceLocked(source){const v=jeSourceVoucher(source);return !!v&&['posted','reversed'].includes(v.status)}
@@ -157,7 +233,14 @@ function jeGuardSourceMutation(source,label){if(jeSourceLocked(source))throw new
 function jePostSourceRecord(kind,source){
  if(!source)throw new Error('رکورد منبع پیدا نشد.');
  const prior=jeSourceVoucher(source);if(prior?.status==='posted')return prior;if(prior?.status==='reversed')throw new Error('این رکورد قبلاً برگشت حسابداری شده است؛ برای اصلاح، رکورد جدید با ارجاع اصلاحی ایجاد کنید.');
- const v=jeAutoPost(kind,source);source.journalVoucherId=v.id;source.accountingVersion=Number(source.accountingVersion||1);source.accountingStatus='posted';source.accountingPostedAt=v.postedAt;saveDatastore();return v;
+ // فاز ۲: سند منبع اکنون **موقت** است، پس منبع «ثبت‌شده» اعلام نمی‌شود.
+ // accountingStatus صریحاً draft می‌ماند تا هیچ گزارشی آن را قطعی نشمارد.
+ const v=jeAutoPost(kind,source);
+ source.journalVoucherId=v.id;
+ source.accountingVersion=Number(source.accountingVersion||1);
+ source.accountingStatus=v.status==='posted'?'posted':'draft';
+ if(v.status==='posted')source.accountingPostedAt=v.postedAt;else delete source.accountingPostedAt;
+ saveDatastore();return v;
 }
 function jePostLegacySource(kind,id){
  let source;if(kind==='sale')source=getMyInvoices().find(x=>x.id===id);else if(kind==='purchase')source=getMyPurchases().find(x=>x.id===id);else if(kind==='receipt'||kind==='payment')source=getMyPayments().find(x=>x.id===id);else if(kind==='expense'||kind==='income')source=getMyExpenses().find(x=>x.id===id);if(!source)throw new Error('رکورد منبع پیدا نشد.');

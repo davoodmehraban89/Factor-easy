@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 let seq=0;
-const datastore={postingProfiles:[],journalVouchers:[],journalLines:[],journalLineDimensions:[]};
+// فاز ۱: شمارهٔ سند از سرور می‌آید؛ سرور با پیش‌نمایش ساده شبیه‌سازی می‌شود.
+const datastore={postingProfiles:[],journalVouchers:[],journalLines:[],journalLineDimensions:[],
+  voucherNumberPreview:[{companyId:'C1',fiscalYearId:'FY1',refNumber:'1',draftNumber:'1',next:1}],voucherFinalPreview:null};
 const accounts=[
  {id:'cash',code:'X-CASH',systemRole:'cash_default',title:'منبع مالی الف',accountType:'asset',active:true,postingAllowed:true},
  {id:'ar',code:'X-AR',systemRole:'receivable_control',title:'کنترل دارایی ب',accountType:'asset',active:true,postingAllowed:true},
@@ -23,15 +25,26 @@ vm.runInContext(fs.readFileSync('js/journal-engine.js','utf8'),ctx);
 ctx.jeEnsureDefaultProfiles();
 
 const assert=(ok,msg)=>{if(!ok)throw new Error(msg)};
+// پس از هر سند، سرور شمارهٔ بعدی را اعلام می‌کند (همان قرارداد فاز ۱).
+const bumpServer=()=>{const p=datastore.voucherNumberPreview[0];
+  datastore.voucherNumberPreview=[{companyId:'C1',fiscalYearId:'FY1',
+    refNumber:String(Number(p.refNumber)+1),draftNumber:String(Number(p.draftNumber)+1),next:Number(p.refNumber)+1}]};
+const src=(kind,rec)=>{const v=ctx.jePostSourceRecord(kind,rec);bumpServer();return v};
 const sale={id:'S1',date:'1405/07/01',grandTotal:110,vat:10,paymentMethod:'credit',accountingVersion:1};
-const saleV=ctx.jePostSourceRecord('sale',sale);
-const receiptV=ctx.jePostSourceRecord('receipt',{id:'R1',date:'1405/07/02',amount:110,accountingVersion:1});
+const saleV=src('sale',sale);
+const receiptV=src('receipt',{id:'R1',date:'1405/07/02',amount:110,accountingVersion:1});
 const purchase={id:'P1',date:'1405/07/03',grandTotal:55,vat:5,paymentMethod:'credit',accountingVersion:1};
-const purchaseV=ctx.jePostSourceRecord('purchase',purchase);
-const paymentV=ctx.jePostSourceRecord('payment',{id:'PAY1',date:'1405/07/04',amount:55,accountingVersion:1});
+const purchaseV=src('purchase',purchase);
+const paymentV=src('payment',{id:'PAY1',date:'1405/07/04',amount:55,accountingVersion:1});
 const expense={id:'E1',date:'1405/07/05',amount:20,accountingVersion:1};
-const expenseV=ctx.jePostSourceRecord('expense',expense);
-const incomeV=ctx.jePostSourceRecord('income',{id:'I1',date:'1405/07/06',amount:7,accountingVersion:1});
+const expenseV=src('expense',expense);
+const incomeV=src('income',{id:'I1',date:'1405/07/06',amount:7,accountingVersion:1});
+// فاز ۲: منابع خودکار موقت می‌سازند، پس برای برگشت ابتدا از دروازهٔ مجاز
+// قطعی می‌شوند. (پیش از فاز ۲ خودِ ساخت منبع، سند را posted می‌کرد.)
+for(const v of [saleV,receiptV,purchaseV,paymentV,expenseV,incomeV]){
+  assert(v.status==='draft','source '+v.id+' must give birth to a draft, not a posted voucher');
+  ctx.jePost(v.id);
+}
 ctx.jeReverse(expenseV.id,'1405/07/07','golden journey reversal');
 
 for(const v of [saleV,receiptV,purchaseV,paymentV,expenseV,incomeV]){
