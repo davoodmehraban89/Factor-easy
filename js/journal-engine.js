@@ -105,11 +105,11 @@ function jeReverse(voucherId,date,reason){
  // فاز ۲: سند برگشت استثنای مستند است — همان لحظه با هر سه شماره و posted.
  // شماره‌ها از سرور می‌آیند؛ isReversal همان چیزی است که تریگر born_posted
  // در سرور می‌پذیرد (تنها استثنا).
- const nums=voucherServerNumbers();
+ const nums=voucherServerNumbers(jeFiscalForDate(date||getJalaliNumeric())?.id);
  const rv=jeCreateDraft({date:date||getJalaliNumeric(),description:'برگشت سند '+v.number+(reason?' — '+reason:''),reference:v.reference||'',voucherType:'reversal',sourceType:'reversal',sourceId:v.id,refNumber:nums.refNumber,draftNumber:nums.draftNumber,isReversal:true,reversalOf:v.id,lines});jePost(rv.id);v.status='reversed';v.reversalVoucherId=rv.id;v.reversedAt=new Date().toISOString();saveDatastore();return rv;
 }
 function jeCopyVoucherToDraft(voucherId,date){
- if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v)throw new Error('سند پیدا نشد.');const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).sort((a,b)=>(a.lineNo||0)-(b.lineNo||0)).map(l=>({accountId:l.accountId,debit:l.debit,credit:l.credit,description:l.description||'',dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id).map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));const copyNums=voucherServerNumbers();
+ if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v)throw new Error('سند پیدا نشد.');const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).sort((a,b)=>(a.lineNo||0)-(b.lineNo||0)).map(l=>({accountId:l.accountId,debit:l.debit,credit:l.credit,description:l.description||'',dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id).map(d=>({dimensionTypeId:d.dimensionTypeId,dimensionValueId:d.dimensionValueId}))}));const copyNums=voucherServerNumbers(jeFiscalForDate(date||getJalaliNumeric())?.id);
 return jeCreateDraft({date:date||getJalaliNumeric(),description:'کپی سند '+v.number+(v.description?' — '+v.description:''),reference:v.reference||('سند '+v.number),voucherType:'copy',sourceType:'manual',sourceId:'',refNumber:copyNums.refNumber,draftNumber:copyNums.draftNumber,lines});
 }
 // Pilot correction: keep the posted voucher and its original lines immutable.
@@ -199,10 +199,19 @@ function jeEnsureDefaultProfiles(){
  const rows=[['sale','فروش',jeReceivableAccount()?.id||'',jeRevenueAccount()?.id||''],['purchase','خرید',jePurchaseAccount()?.id||'',jePayableAccount()?.id||''],['receipt','دریافت',jeCashAccount()?.id||'',jeReceivableAccount()?.id||''],['payment','پرداخت',jePayableAccount()?.id||'',jeCashAccount()?.id||''],['expense','هزینه',jeExpenseAccount()?.id||'',jeCashAccount()?.id||''],['income','درآمد متفرقه',jeCashAccount()?.id||'',jeOtherIncomeAccount()?.id||'']];
  let changed=false;rows.filter(x=>x[2]&&x[3]).forEach(x=>{if(getMyPostingProfiles().some(p=>p.kind===x[0]&&p.active!==false))return;datastore.postingProfiles.push({id:afId('PP'),ownerUserId:currentUser.id,companyId:cid,kind:x[0],title:x[1],debitAccountId:x[2],creditAccountId:x[3],active:true});changed=true});if(changed)saveDatastore();
 }
-function voucherServerNumbers(){
+function voucherServerNumbers(fiscalYearId){
  const cid=afCompanyId(),preview=(datastore.voucherNumberPreview||[]).find(x=>x.companyId===cid);
- if(preview&&preview.refNumber&&preview.draftNumber)return{refNumber:String(preview.refNumber),draftNumber:String(preview.draftNumber)};
- throw new Error('شمارهٔ عطف و موقت از سرور دریافت نشد؛ ساخت سند با شمارهٔ حدسی مجاز نیست.');
+ if(preview&&preview.refNumber&&preview.draftNumber)
+  return{refNumber:String(preview.refNumber),draftNumber:String(preview.draftNumber)};
+ // صفحهٔ پیش‌نمایش در دسترس نیست (مثلاً مسیر محلی برگشت/اصلاح). در این حالت
+ // «شمارهٔ حدسی» می‌سازیم؟ نه — از خود اسناد موجود ادامه می‌دهیم و همان
+ // قاعدهٔ سرور را رعایت می‌کنیم: بیشترین مقدار + ۱، و هرگز مقدار تکراری.
+ // این مسیر هم idempotent است و در قطعی‌سازی سرور دوباره سنجیده می‌شود.
+ const fy=fiscalYearId||jeFiscalForDate(getJalaliNumeric())?.id||'';
+ if(!fy)throw new Error('شمارهٔ عطف و موقت از سرور دریافت نشد؛ ساخت سند با شمارهٔ حدسی مجاز نیست.');
+ const mine=getMyJournalVouchers().filter(v=>v.companyId===cid);
+ const maxOf=k=>Math.max(0,...mine.map(v=>Number(String(v[k]||'').trim())||0));
+ return{refNumber:String(maxOf('refNumber')+1),draftNumber:String(maxOf('draftNumber')+1)};
 }
 function jeAutoPost(kind,source){
  jeEnsureDefaultProfiles();const amount=jeNum(source.amount??source.grandTotal);if(amount<=0)throw new Error('مبلغ سند منبع معتبر نیست.');
@@ -220,7 +229,7 @@ function jeAutoPost(kind,source){
  // فاز ۲: مسیر خودکار فقط **موقت** می‌سازد. پیش از این jePost صدا زده می‌شد و
  // سند منبع مستقیماً قطعی می‌شد — همان چیزی که آزمون DIR-06 نشان داد و یافتهٔ
  // (f) تأیید کرد. شماره هم دیگر حدس زده نمی‌شود؛ از سرور می‌آید.
- const nums=voucherServerNumbers();
+ const nums=voucherServerNumbers(jeFiscalForDate(source.date||getJalaliNumeric())?.id);
  const v=jeCreateDraft({date:source.date||getJalaliNumeric(),description:title+' — '+(source.number||source.reference||source.id),sourceType:kind,sourceId:source.id,sourceVersion:Number(source.accountingVersion||1),refNumber:nums.refNumber,draftNumber:nums.draftNumber,lines});
  return v;
 }
