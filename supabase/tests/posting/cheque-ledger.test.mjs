@@ -49,14 +49,65 @@ async function bootDb() {
   await db.exec(M1);
   await db.exec(M4);
   await db.exec(M5);
+  // فاز ۳: قرارداد تولید موقت از این مهاجرت می‌آید (بدون آن mode نادیده گرفته
+  // می‌شود) و بُعد طرف‌حساب از مهاجرت بعدی (رفع یافته‌های b و c).
+  await db.exec(readFileSync(new URL('../../migrations/20261211110000_finora_post_event_draft_mode.sql', import.meta.url), 'utf8'));
+  // فاز ۱ و ۲: شمارهٔ قطعی و دروازهٔ تنها مسیر مجاز قطعی‌سازی (سند چهک هم از
+  // همین دروازه می‌گذرد، فقط با اقدام انسان).
+  await db.exec(readFileSync(new URL('../../migrations/20261212120000_finora_voucher_numbering.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../../migrations/20261212130000_finora_voucher_number_backfill.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../../migrations/20261212140000_finora_voucher_lifecycle.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../../migrations/20261213090000_finora_cheque_post_effect_phase3.sql', import.meta.url), 'utf8'));
   SHARED = db;
   return db;
+}
+
+// مسیر انسانی قطعی‌سازی سند چهک — همان سه اقدامی که فهرست سندهای موقت ارائه
+// می‌دهد. سند چهک سازمانی است، پس ردیف باید organization_id داشته باشد.
+// تفکیک وظایف فاز ۲ عمداً روشن است، پس کسی که سند را زایانده نمی‌تواند خودش
+// بازبینی/قطعی کند؛ همان چیزی که برای سند چهک هم باید برقرار باشد. اینجا نقش
+// بازبین/قطعی‌کننده عضوی جداگانه است.
+const REVIEWER = '33333333-3333-4333-8333-333333333333';
+const FINALIZER = '44444444-4444-4444-8444-444444444444';
+async function seedApprover(db, uid, memberId, caps) {
+  await db.query("insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing", [uid]);
+  await db.query(`insert into public.organization_members(id,organization_id,user_id,is_owner,status)
+                  values($1,$2,$3,false,'active') on conflict do nothing`, [memberId, ORG, uid]);
+  await db.query(`insert into public.member_module_permissions(id,organization_id,member_id,module_key,capabilities)
+                  values($1,$2,$3,'accounting',$4::text[]) on conflict do nothing`,
+    [memberId + '-acc', ORG, memberId, caps]);
+}
+// سه نقش: تهیه‌کننده (خودِ چهک را زایانده)، بازبین، قطعی‌کننده.
+async function seedFinalizer(db) {
+  await seedApprover(db, REVIEWER, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', ['approve', 'read']);
+  await seedApprover(db, FINALIZER, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', ['configure', 'read']);
+}
+
+async function finalizeVoucher(db, voucherId) {
+  await db.query(`update public.records set organization_id = $1
+                   where collection='journalVouchers' and id=$2 and organization_id is null`,
+    [ORG, voucherId]);
+  const run = async (action) => {
+    const r = await db.query('select public.finora_voucher_transition($1,$2,$3) j',
+      [voucherId, action, 'قطعی‌سازی چک']);
+    return r.rows[0].j;
+  };
+  await run('submit');                       // تهیه‌کننده ارجاع می‌دهد
+  await setSession(db, {uid: REVIEWER, license: 'on'});
+  await run('review');                       // بازبین ≠ تهیه‌کننده
+  await setSession(db, {uid: FINALIZER, license: 'on'});
+  try {
+    return await run('finalize');            // قطعی‌کننده ≠ بازبین ≠ تهیه‌کننده
+  } finally {
+    await setSession(db, {uid: U, license: 'on'});
+  }
 }
 
 async function freshDb() {
   const db = await bootDb();
   await db.exec('truncate table public.records; truncate table public.finora_cheque_events;');
   await seedMembership(db, U, ORG, true);
+  await seedFinalizer(db);
   await db.query("insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing", [U]);
   await setSession(db, {uid: U, license: 'on'});
   const put = (col, id, data) => db.query(
@@ -118,8 +169,20 @@ async function main() {
     record('P02-b', 'سند از اسناد دریافتنی به در جریان وصول است',
       (await balanceOf(db, '1114')) === -5000000 && (await balanceOf(db, '1115')) === 5000000,
       '1114=' + (await balanceOf(db, '1114')) + ' 1115=' + (await balanceOf(db, '1115')));
-    record('P02-c', 'سند متوازن است و وضعیت posted دارد',
-      Number(v[0].d) === 5000000 && v[0].s === 'posted', 'debit=' + v[0].d + ' status=' + v[0].s);
+    // فاز ۳: سند چهک موقت می‌زاید (یافتهٔ b رفع شد) ولی باید **قابل** قطعی‌سازی
+    // باشد؛ سندی که هرگز قطعی نشود هم به همان اندازه غلط است. پس قرارداد این
+    // گیت دو شرط دارد: در بدو تولد draft، و پس از اقدام انسانی posted و
+    // شمارهٔ قطعی گرفته باشد.
+    record('P02-c', 'سند متوازن است، موقت می‌زاید و با اقدام انسانی قطعی می‌شود',
+      Number(v[0].d) === 5000000 && v[0].s === 'draft',
+      'debit=' + v[0].d + ' status=' + v[0].s);
+    const fin = await finalizeVoucher(db, v[0].id);
+    const after = (await db.query(
+      `select data->>'status' s, data->>'finalNumber' f from public.records
+        where collection='journalVouchers' and id=$1`, [v[0].id])).rows[0];
+    record('P02-c2', 'همان سند از دروازهٔ فاز ۲ قطعی می‌شود و شمارهٔ قطعی می‌گیرد',
+      !!fin && after.s === 'posted' && String(after.f || '') !== '',
+      'status=' + after?.s + ' finalNumber=' + after?.f);
   }
 
   // P02-d: وصول → بانک
@@ -230,11 +293,24 @@ async function main() {
   }
 
   // P02-y: گزارش مانده از دفترکل کار می‌کند
+  //
+  // یافتهٔ فاز ۳: سندهای چک از این پس موقت می‌زایند و `finora_cheque_ledger_balance`
+  // فقط سندهای posted/reversed را می‌شمارد. پس مانده تا قطعی‌سازی صفر است و
+  // پس از آن عدد درست. این گیت هر دو حالت را می‌سنجد تا «موقت» به «نامرئی»
+  // تبدیل نشود.
   {
     const db = await freshDb();
     await makeCheque(db, 'C11');
     await move(db, 'C11', 'deposited');
     await move(db, 'C11', 'cleared');
+    const beforeRows = await db.query('select * from public.finora_cheque_ledger_balance($1,$2)', [U, CO]);
+    const before = beforeRows.rows.find((r) => r.account_code === '1102');
+    record('P02-y1', 'ماندهٔ دفترکل پیش از قطعی‌سازی، سند موقت را نمی‌شمارد',
+      !before || Number(before.ledger_balance) === 0, before ? before.ledger_balance : '0 (بدون سطر)');
+    const pending = (await db.query(
+      `select id from public.records where collection='journalVouchers'
+         and data->>'status'='draft' order by id`)).rows;
+    for (const p of pending) await finalizeVoucher(db, p.id);
     const bal = await db.query('select * from public.finora_cheque_ledger_balance($1,$2)', [U, CO]);
     const bank = bal.rows.find((r) => r.account_code === '1102');
     record('P02-z', 'گزارش ماندهٔ دفترکل برای حساب‌های چک کار می‌کند',

@@ -24,6 +24,9 @@ const R = (f) => readFileSync(new URL('../../migrations/' + f, import.meta.url),
 const M1 = R('20261206000000_finora_atomic_posting_engine.sql');
 const M4 = R('20261206030000_finora_cheque_lifecycle.sql');
 const M5 = R('20261206040000_finora_cheque_ledger.sql');
+// فاز ۳: اثر دفتری چهک سند موقت می‌زاید (mode='draft') و بُعد طرف‌حساب می‌نویسد.
+const M_DRAFT_MODE = R('20261211110000_finora_post_event_draft_mode.sql');
+const M_CHEQUE_P3 = R('20261213090000_finora_cheque_post_effect_phase3.sql');
 const M6 = R('20261206050000_finora_bank_reconciliation.sql');
 const M7 = R('20261206060000_finora_stock_kardex.sql');
 const M8 = R('20261206070000_finora_cogs.sql');
@@ -98,7 +101,7 @@ async function main() {
 
 // ============================ چک: وضعیت لازم است ============================
 {
-  const db = await baseDb([M1, M4, M5, M_GUARD]);
+  const db = await baseDb([M1, M4, M5, M_DRAFT_MODE, M_CHEQUE_P3, M_GUARD]);
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'cheques','CHQ-S1',$3::jsonb)`,
     [U, ORG, JSON.stringify({id: 'CHQ-S1', companyId: CO, direction: 'outgoing', amount: 5000, status: 'registered'})]);
   const r = await expectErr(() => db.query(`select public.finora_cheque_transition($1,$2,$3)`, ['CHQ-S1', '', null]),
@@ -108,7 +111,7 @@ async function main() {
 
 // ============================ چک: مبلغ نامعتبر ============================
 {
-  const db = await baseDb([M1, M4, M5, M_GUARD]);
+  const db = await baseDb([M1, M4, M5, M_DRAFT_MODE, M_CHEQUE_P3, M_GUARD]);
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values($1,$2,'cheques','CHQ-S2',$3::jsonb)`,
     [U, ORG, JSON.stringify({id: 'CHQ-S2', companyId: CO, direction: 'outgoing', amount: 0, status: 'registered'})]);
   const r = await expectErr(() => db.query(`select public.finora_cheque_post_effect($1,$2,$3,$4)`, ['CHQ-S2', 'registered', 'deposited', '1405/05/12']),
