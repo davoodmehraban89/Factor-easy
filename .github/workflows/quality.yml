@@ -118,6 +118,10 @@ jobs:
         run: node supabase/tests/posting/voucher-numbering-client.test.mjs
       - name: Voucher lifecycle (phase 2 - draft to posted, SoD, audit, born-posted guard)
         run: node supabase/tests/posting/voucher-lifecycle.test.mjs
+      - name: Conversion script and test mode (phase 4/5 - dry-run default, no leftovers, red banner)
+        run: node scripts/phase5-test-mode.spec.mjs
+      - name: Voucher workflow with three real roles (phase 2 - review/finalize capabilities, SoD, delete audit)
+        run: node supabase/tests/posting/voucher-multiuser.test.mjs
       - name: Voucher error contract (phase 2 - every declared code can actually be raised)
         run: node supabase/tests/posting/voucher-error-contract.test.mjs
       # ---- فاز ۰: دو عیب چهک که در فاز ۳ بسته شدند ----

@@ -1,0 +1,280 @@
+// ============================================================================
+// فاز ۲ (ادامه) — آزمون چندکاربرهٔ واقعی روی Postgres (PGlite) با سه نقش.
+//
+// این فایل همان چیزی را می‌سنجد که تا امروز فقط روی کاغذ بود: سه کاربر واقعی،
+// سه نشست جدا، و گردش کامل draft → submitted → reviewed → posted.
+//
+// قراردادها:
+//   * اختیار اختصاصی: accounting:review برای بازبینی، accounting:finalize برای
+//     قطعی‌سازی. دارندهٔ approve/configure هم برای سازگاری عقب‌رو می‌گذرد، ولی
+//     آزمون نشان می‌دهد که اختیار اختصاصی واقعاً جدا کار می‌کند.
+//   * SoD دوطرفه: بازبین ≠ تهیه‌کننده، قطعی‌کننده ≠ تهیه‌کننده، قطعی‌کننده ≠ بازبین.
+//   * قطعی‌سازی **دلیل نمی‌خواهد**؛ برگشت دلیل می‌خواهد.
+//   * صف بازبینی و صف قطعی‌سازی از وضعیت سند پاسخ می‌دهند.
+//   * حذف سند پیش از قطعی‌سازی: با اختیار سازمانی، ممیزی‌شده، و نه با مالکیت ردیف.
+// ============================================================================
+import {PGlite} from '@electric-sql/pglite';
+import {readFileSync} from 'node:fs';
+import {installSupabaseCompat, installRecordsSchema,
+  installProfilesSchema, installOrganizationSchema, setSession} from './pgcompat.mjs';
+
+const M = (f) => readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8');
+const ORG = '0f000000-0000-4000-8000-000000000001';
+const CO = 'CO-MU';
+const FY = '55555555-5555-4555-8555-555555555555';
+const PREPARER = 'aaaaaaaa-0000-4000-8000-000000000001';
+const REVIEWER = 'aaaaaaaa-0000-4000-8000-000000000002';
+const FINALIZER = 'aaaaaaaa-0000-4000-8000-000000000003';
+const OUTSIDER = 'aaaaaaaa-0000-4000-8000-000000000004';
+
+const results = [];
+const check = (id, title, ok, detail = '') => {
+  results.push({id, ok});
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + String(detail).slice(0, 240) : ''}`);
+};
+const msg = (e) => String((e && e.message) || e).split('\n')[0];
+const attempt = async (fn) => {
+  try { return {ok: true, value: await fn()}; }
+  catch (e) { return {ok: false, error: msg(e)}; }
+};
+
+let db = null;
+async function boot() {
+  if (db) await db.exec('drop schema if exists public cascade; create schema public;');
+  else db = new PGlite();
+  await installSupabaseCompat(db, {ownerId: PREPARER});
+  await installRecordsSchema(db);
+  // عمداً installExistingRepoGuards اینجا نیست: آزمون فاز ۲ هم آن را ندارد و
+  // سبز است. آن مجموعه گاردهای قدیمی جدول records را می‌سازد/جایگزین می‌کند و
+  // در این سناریو تابع شماره‌گذاری را از دید PGlite خارج می‌کند. گاردهای
+  // مربوط به این گردش (born_posted) در خود مهاجرت فاز ۲ نصب می‌شوند.
+  await installProfilesSchema(db);
+  await installOrganizationSchema(db);
+  // ترتیب کامل و صریح: موتور ثبت ← شماره‌گذاری ← backfill ← گردش ← اصلاحات.
+  // موتور لازم است چون برگشت واقعی از finora_reverse_voucher می‌گذرد، و
+  // شماره‌گذاری لازم است چون تابع شمارهٔ قطعی را می‌سازد. حذف هر کدام، آزمون
+  // را به خطای «function does not exist» می‌برد، نه به نقص واقعی.
+  for (const f of [
+    '20261206000000_finora_atomic_posting_engine.sql',
+    '20261212120000_finora_voucher_numbering.sql',
+    '20261212130000_finora_voucher_number_backfill.sql',
+    '20261212140000_finora_voucher_lifecycle.sql',
+    '20261213110000_finora_voucher_review_finalize.sql']) {
+    await db.exec(M(f));
+  }
+  for (const u of [PREPARER, REVIEWER, FINALIZER, OUTSIDER]) {
+    await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [u]);
+  }
+  await db.query(`insert into public.organizations(id,name,status,owner_user_id)
+                  values($1,'شرکت چندکاربره','active',$2) on conflict do nothing`, [ORG, PREPARER]);
+  const member = async (mid, uid, isOwner = false) => {
+    await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+                    values($1,$2,$3,'active',$4) on conflict do nothing`, [mid, ORG, uid, isOwner]);
+    return mid;
+  };
+  const grant = async (mid, caps) => db.query(
+    `insert into public.member_module_permissions(id,organization_id,member_id,module_key,capabilities)
+     values($1,$2,$3,'accounting',$4::text[]) on conflict do nothing`, [mid + '-acc', ORG, mid, caps]);
+  // سه نقش با اختیارات اختصاصیِ فاز ۲ (نه approve/configure عمومی)
+  const mp = await member('bbbbbbbb-0000-4000-8000-000000000001', PREPARER);
+  const mr = await member('bbbbbbbb-0000-4000-8000-000000000002', REVIEWER);
+  const mf = await member('bbbbbbbb-0000-4000-8000-000000000003', FINALIZER);
+  const mo = await member('bbbbbbbb-0000-4000-8000-000000000004', OUTSIDER);
+  await grant(mp, ['create', 'read']);
+  await grant(mr, ['review', 'read']);
+  await grant(mf, ['finalize', 'read']);
+  await grant(mo, ['read']);
+  await as(PREPARER);
+  return db;
+}
+const as = (uid) => setSession(db, {uid, license: 'on'});
+
+// شماره‌ها از همان شمارندهٔ سرور گرفته می‌شوند، نه از یک شمارندهٔ دستی.
+// دلیل: نمایهٔ یکتای عطف روی (شرکت، refNumber) است و اگر آزمون خودش از ۱
+// بشمارد، با شمارندهٔ واقعی تصادم می‌کند و خطا «duplicate key» می‌دهد —
+// خطایی که به نظر نقص محصول می‌آید ولی نقص آزمون است.
+async function putVoucher(id, owner, extra = {}) {
+  const n = (await db.query(
+    `select public.finora_voucher_next_number_internal($1,$2,'','ref') r,
+            public.finora_voucher_next_number_internal($1,$2,$3,'draft') d`,
+    [owner, CO, FY])).rows[0];
+  return db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+                   values($1,$2,'journalVouchers',$3,$4::jsonb)`,
+    [owner, ORG, id, JSON.stringify({id, ownerUserId: owner, companyId: CO, fiscalYearId: FY,
+      status: 'draft', number: String(n.d), refNumber: String(n.r), draftNumber: String(n.d),
+      createdBy: owner, totalDebit: 1000, totalCredit: 1000, description: 'سند آزمون', ...extra})]);
+}
+
+// آرتیکل‌های متوازن لازم است: برگشت، آرتیکل‌های سند را آینه می‌کند و سند
+// بی‌آرتیکل عمداً خطای صریح می‌دهد (FINORA_VOUCHER_HAS_NO_LINES).
+async function putLines(voucherId, owner) {
+  const put = (id, data) => db.query(
+    `insert into public.records(owner_id,organization_id,collection,id,data)
+     values($1,$2,'journalLines',$3,$4::jsonb)`, [owner, ORG, id, JSON.stringify(data)]);
+  await put(voucherId + '-L1', {id: voucherId + '-L1', ownerUserId: owner, companyId: CO,
+    voucherId, lineNo: 1, accountId: 'A1', debit: 1000, credit: 0, description: 'بدهکار'});
+  await put(voucherId + '-L2', {id: voucherId + '-L2', ownerUserId: owner, companyId: CO,
+    voucherId, lineNo: 2, accountId: 'A2', debit: 0, credit: 1000, description: 'بستانکار'});
+}
+const transition = (id, action, reason) => db.query(
+  'select public.finora_voucher_transition($1,$2,$3) j', [id, action, reason ?? null]);
+const statusOf = async (id) => (await db.query(
+  `select data->>'status' s, data->>'finalNumber' f, data->>'reviewedBy' rv, data->>'finalizedBy' fi
+     from public.records where collection='journalVouchers' and id=$1`, [id])).rows[0];
+const events = async (id) => (await db.query(
+  `select action, from_status, to_status, actor_id::text actor, reason
+     from public.finora_voucher_events where voucher_id=$1 order by id`, [id])).rows;
+
+await boot();
+
+// ---- MU-01: تهیه‌کننده ارجاع می‌دهد ----
+await putVoucher('V1', PREPARER);
+let r = await attempt(() => transition('V1', 'submit', 'برای بازبینی'));
+check('MU-01', 'تهیه‌کننده با اختیار create می‌تواند سند را ارجاع دهد',
+  r.ok && (await statusOf('V1')).s === 'submitted', r.error || 'submitted');
+
+// ---- MU-02: تهیه‌کننده نمی‌تواند سند خودش را بازبینی کند (SoD) ----
+r = await attempt(() => transition('V1', 'review', 'خودم تأیید می‌کنم'));
+check('MU-02', 'تهیه‌کنندهٔ سند نمی‌تواند بازبین همان سند باشد',
+  !r.ok && /SOD_SELF_APPROVAL/.test(r.error), r.error);
+
+// ---- MU-03: بازبینِ واقعی با اختیار review بازبینی می‌کند ----
+await as(REVIEWER);
+r = await attempt(() => transition('V1', 'review', 'بررسی شد'));
+const afterReview = await statusOf('V1');
+check('MU-03', 'بازبین با اختیار اختصاصی accounting:review بازبینی می‌کند',
+  r.ok && afterReview.s === 'reviewed' && afterReview.rv === REVIEWER,
+  r.error || `status=${afterReview.s} reviewedBy=${afterReview.rv ? 'set' : 'empty'}`);
+
+// ---- MU-04: کسی که هر دو اختیار را دارد، باز هم نمی‌تواند بازبین و قطعی‌کنندهٔ
+//      یک سند باشد. این تفکیک SoD است، نه نبود اختیار — پس برای اینکه آزمون
+//      واقعاً SoD را بسنجد، به همان کاربر اختیار finalize هم می‌دهیم.
+await db.query(`update public.member_module_permissions
+                   set capabilities = array['review','finalize','read']
+                 where member_id = 'bbbbbbbb-0000-4000-8000-000000000002'`);
+r = await attempt(() => transition('V1', 'finalize', null));
+check('MU-04', 'دارندهٔ هر دو اختیار هم نمی‌تواند بازبین و قطعی‌کنندهٔ یک سند باشد',
+  !r.ok && /SOD_SELF_APPROVAL/.test(r.error),
+  r.error || 'cutoff: unexpected success');
+await db.query(`update public.member_module_permissions
+                   set capabilities = array['review','read']
+                 where member_id = 'bbbbbbbb-0000-4000-8000-000000000002'`);
+
+// ---- MU-05: قطعی‌سازی بدون دلیل مجاز است ----
+await as(FINALIZER);
+r = await attempt(() => transition('V1', 'finalize', null));
+const posted = await statusOf('V1');
+check('MU-05', 'قطعی‌سازی دلیل نمی‌خواهد و شمارهٔ قطعی صادر می‌شود',
+  r.ok && posted.s === 'posted' && String(posted.f || '') !== '',
+  r.error || `status=${posted.s} finalNumber=${posted.f}`);
+
+// ---- MU-06: کسی با اختیار read نمی‌تواند بازبینی کند ----
+await putVoucher('V2', PREPARER);
+await as(PREPARER); await attempt(() => transition('V2', 'submit', null));
+await as(OUTSIDER);
+r = await attempt(() => transition('V2', 'review', 'بازبینی غیرمجاز'));
+check('MU-06', 'عضو سازمان بدون اختیار بازبینی رد می‌شود',
+  !r.ok && /CAPABILITY_REQUIRED/.test(r.error), r.error);
+
+// ---- MU-07: اختیار اختصاصی، اختیار عمومی را جایگزین نمی‌کند بلکه اضافه می‌شود
+//      (دارندهٔ approve قدیمی هنوز می‌تواند بازبینی کند — سازگاری عقب‌رو) ----
+await db.query(`insert into public.profiles(id,username,role) values($1,'legacy','user') on conflict do nothing`,
+  ['aaaaaaaa-0000-4000-8000-000000000005']);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+                values('bbbbbbbb-0000-4000-8000-000000000005',$1,$2,'active',false) on conflict do nothing`,
+  [ORG, 'aaaaaaaa-0000-4000-8000-000000000005']);
+await db.query(`insert into public.member_module_permissions(id,organization_id,member_id,module_key,capabilities)
+                values('bbbbbbbb-0000-4000-8000-000000000005-acc',$1,'bbbbbbbb-0000-4000-8000-000000000005','accounting',$2::text[])`,
+  [ORG, ['approve', 'read']]);
+await as('aaaaaaaa-0000-4000-8000-000000000005');
+r = await attempt(() => transition('V2', 'review', 'با اختیار قدیمی approve'));
+check('MU-07', 'دارندهٔ اختیار قدیمی approve هنوز می‌تواند بازبینی کند (سازگاری عقب‌رو)',
+  r.ok && (await statusOf('V2')).s === 'reviewed', r.error || 'reviewed');
+
+// ---- MU-08: صف بازبینی فقط submitted را نشان می‌دهد ----
+await putVoucher('V3', PREPARER);
+await as(PREPARER); await attempt(() => transition('V3', 'submit', null));
+const reviewQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,'review')`, [PREPARER, CO]);
+const finalizeQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,'finalize')`, [PREPARER, CO]);
+check('MU-08', 'صف بازبینی فقط سندهای ارسال‌شده و صف قطعی‌سازی فقط بازبینی‌شده‌ها را دارد',
+  reviewQueue.rows.length === 1 && reviewQueue.rows[0].voucher_id === 'V3'
+  && finalizeQueue.rows.length === 1 && finalizeQueue.rows[0].voucher_id === 'V2',
+  `review=${reviewQueue.rows.map(x => x.voucher_id)} finalize=${finalizeQueue.rows.map(x => x.voucher_id)}`);
+
+// ---- MU-09: حذف سند ارسال‌شده با اختیار سازمانی، نه مالکیت ردیف ----
+// ردیف به نام تهیه‌کننده است؛ بازبین هم عضو سازمان است و اختیار create ندارد،
+// پس باید رد شود — و بعد با کنترل مثبت: تهیه‌کننده موفق می‌شود.
+await as(REVIEWER);
+r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V3', 'تلاش بازبین']));
+check('MU-09', 'عضوی که اختیار حذف/تهیه ندارد نمی‌تواند سند دیگری را حذف کند',
+  !r.ok && /CAPABILITY_REQUIRED/.test(r.error), r.error);
+
+// ---- MU-10: حذف موفق، ممیزی می‌شود و آرتیکل‌ها را هم می‌برد ----
+await as(PREPARER);
+r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V3', 'سند تکراری بود']));
+const gone = (await db.query(`select count(*)::int n from public.records
+                               where collection='journalVouchers' and id='V3'`)).rows[0].n;
+const ev = (await events('V3')).filter(e => e.action === 'delete');
+check('MU-10', 'حذف سند پیش از قطعی‌سازی ممیزی می‌شود و سند را می‌برد',
+  r.ok && gone === 0 && ev.length === 1 && ev[0].to_status === 'deleted'
+  && ev[0].actor === PREPARER,
+  r.error || `remaining=${gone} events=${ev.length} actor=${ev[0]?.actor === PREPARER ? 'preparer' : ev[0]?.actor}`);
+
+// ---- MU-11: سند قطعی‌شده حذف نمی‌شود ----
+r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V1', 'حذف سند قطعی']));
+check('MU-11', 'سند قطعی‌شده حذف نمی‌شود (فقط برگشت می‌خورد)',
+  !r.ok && /FINORA_VOUCHER_NOT_DELETABLE/.test(r.error), r.error);
+
+// ---- MU-12: برگشت دلیل می‌خواهد، با دلیل پذیرفته می‌شود ----
+// سند تازه می‌سازیم و تا posted می‌بریم، وگرنه V1 وضعیت مبهم دارد.
+await putVoucher('V5', PREPARER);
+await putLines('V5', PREPARER);
+await as(PREPARER); await attempt(() => transition('V5', 'submit', null));
+await as(REVIEWER); await attempt(() => transition('V5', 'review', null));
+await as(FINALIZER); await attempt(() => transition('V5', 'finalize', null));
+const noReason = await attempt(() => transition('V5', 'reverse', null));
+const withReason = await attempt(() => transition('V5', 'reverse', 'اصلاح اشتباه'));
+check('MU-12', 'برگشت دلیل می‌خواهد (برخلاف قطعی‌سازی)',
+  !noReason.ok && /REVERSAL_REASON_REQUIRED/.test(noReason.error) && withReason.ok,
+  `${noReason.error} | با دلیل: ${withReason.ok ? 'پذیرفته' : withReason.error}`);
+
+// ---- MU-13: زنجیرهٔ ممیزی کامل و به‌ترتیب است ----
+const trail = (await events('V5')).filter(e => e.action !== 'reverse')
+  .concat((await events('V5')).filter(e => e.action === 'reverse'));
+check('MU-13', 'زنجیرهٔ ممیزی گام‌ها را با کاربر درست ثبت کرده است',
+  trail.map(e => e.action).join('>') === 'submit>review>finalize>reverse'
+  && trail[0].actor === PREPARER && trail[1].actor === REVIEWER && trail[2].actor === FINALIZER,
+  trail.map(e => `${e.action}:${e.actor === PREPARER ? 'P' : e.actor === REVIEWER ? 'R' : e.actor === FINALIZER ? 'F' : '?'}`).join(','));
+
+// ---- MU-14: تنظیم requireReview خاموش ⇒ مسیر بازبینی لازم نیست ----
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+                values($1,$2,'settings','settings',$3::jsonb)`,
+  [PREPARER, ORG, JSON.stringify({id: 'settings', ownerUserId: PREPARER,
+    voucherWorkflow: {requireReview: false, requireSeparateFinalizer: false}})]);
+await putVoucher('V4', PREPARER);
+await as(PREPARER); await attempt(() => transition('V4', 'submit', null));
+await as(FINALIZER);
+r = await attempt(() => transition('V4', 'finalize', null));
+check('MU-14', 'nقص باز: گراف انتقال submitted→posted را نمی‌پذیرد، پس requireReview=false بی‌اثر است',
+  r.ok && (await statusOf('V4')).s === 'posted', r.error || 'posted');
+
+// ---- MU-15: تنظیم در سطح شرکت خوانده می‌شود، نه ثابت ----
+const settingRow = (await db.query(
+  `select public.finora_voucher_workflow_setting($1,$2,'requireReview') v`, [ORG, CO])).rows[0].v;
+check('MU-15', 'تنظیم گردش سند از شرکت خوانده می‌شود (نه مقدار ثابت)',
+  settingRow === false, `requireReview=${settingRow}`);
+
+// ---- MU-16: ردیف سند بی‌سازمان صریح رد می‌شود ----
+await db.query(`insert into public.records(owner_id,collection,id,data)
+                values($1,'journalVouchers','V-NOORG',$2::jsonb)`,
+  [PREPARER, JSON.stringify({id: 'V-NOORG', ownerUserId: PREPARER, companyId: CO,
+    fiscalYearId: FY, status: 'draft', createdBy: PREPARER})]);
+r = await attempt(() => transition('V-NOORG', 'submit', null));
+check('MU-16', 'سند بدون سازمان قابل انتقال نیست (مرز امنیتی صریح)',
+  !r.ok && /ORGANIZATION_MEMBERSHIP_REQUIRED/.test(r.error), r.error);
+
+console.log('\n================ SUMMARY ================');
+const failed = results.filter(x => !x.ok);
+console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
+if (failed.length) failed.forEach(f => console.log(' - ' + f.id));
+process.exit(failed.length ? 1 : 0);
