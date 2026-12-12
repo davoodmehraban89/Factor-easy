@@ -218,6 +218,8 @@ test(`L4-3 — بارگذاری کند، کلیک زودهنگام، timeout و 
     .then((h) => h.jsonValue());
   const clickToRequestMs = await page.evaluate(() => Math.round(window.__t.reqAt - window.__t.clickAt));
 
+  await expect(page.locator('#auth-login-status')).toHaveAttribute('data-state','error');
+  await expect(page.locator('#auth-login-status')).toContainText(first.code);
   const formUsable = await page.evaluate(() => {
     const b = document.getElementById('auth-login-button');
     return !b.disabled && b.offsetParent !== null &&
@@ -230,7 +232,7 @@ test(`L4-3 — بارگذاری کند، کلیک زودهنگام، timeout و 
     window.__t.mode = 'pass';
     window.__t.clickAt = 0; window.__t.reqAt = 0; window.__t.reqs = 0;
   });
-  await fillAndClick(page);
+  await page.locator('#auth-retry-login').click();
   const second = await page.waitForFunction(() => {
     const h = window.finoraLoginAttempts.history();
     return h.length >= 2 ? h[h.length - 1] : null;
