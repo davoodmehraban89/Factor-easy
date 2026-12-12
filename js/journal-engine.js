@@ -266,6 +266,74 @@ function jePostSourceRecord(kind,source){
  if(v.status==='posted')source.accountingPostedAt=v.postedAt;else delete source.accountingPostedAt;
  saveDatastore();return v;
 }
+// ── ثبت چک: سند موقت پیوندی (فاز ۳) ─────────────────────────────────────────
+// ثبت چک باید چک را در دفتر نشان دهد؛ پیش از این تا لحظهٔ «خواباندن» هیچ
+// سندی وجود نداشت و دفتر طرف‌حساب چک را نمی‌دید.
+//   دریافتنی: بدهکار اسناد دریافتنی (1114) / بستانکار طرف‌حساب (کنترل دریافتنی)
+//   پرداختنی: بدهکار طرف‌حساب (کنترل پرداختنی) / بستانکار اسناد پرداختنی (2111)
+// سند **موقت** است و موقت می‌ماند؛ idempotent است (یک چک = یک سند ثبت).
+function jeChequeNotesReceivableAccount(){return jeAccountByCode('1114')||jeAccountByRole('receivable_control')||jeReceivableAccount()}
+function jeChequeNotesPayableAccount(){return jeAccountByCode('2111')||jeAccountByRole('payable_control')||jePayableAccount()}
+function jeChequeRegistrationVoucher(chequeId){
+ return getMyJournalVouchers().find(v=>v.sourceType==='cheque_event'&&String(v.sourceId||'')===chequeId+':registration')||null;
+}
+function jeRegisterChequeDraft(cheque){
+ if(!cheque)throw new Error('چک پیدا نشد.');
+ const existing=jeChequeRegistrationVoucher(cheque.id);
+ if(existing)return existing;                                  // idempotent
+ const amount=jeNum(cheque.amount);
+ if(!(amount>0))throw new Error('مبلغ چک معتبر نیست.');
+ const inbound=cheque.direction!=='outbound';
+ const notes=inbound?jeChequeNotesReceivableAccount():jeChequeNotesPayableAccount();
+ const control=inbound?jeReceivableAccount():jePayableAccount();
+ if(!notes||!control)throw new Error('حساب اسناد دریافتنی/پرداختنی یا حساب کنترل طرف‌حساب در کدینگ تعریف نشده است.');
+ jeEnsureChequeCounterpartyRule([notes.id,control.id]);
+ const dims=()=>[...jeCounterpartyDimension(cheque.contactId||'')];
+ // جهت سطرها: در چک دریافتنی، اسناد دریافتنی بدهکار می‌شود و طرف‌حساب بستانکار.
+ const lines=inbound
+  ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک دریافتی',dimensions:dims()},
+    {accountId:control.id,debit:0,credit:amount,description:'ثبت چک دریافتی — طرف‌حساب',dimensions:dims()}]
+  :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک پرداختی — طرف‌حساب',dimensions:dims()},
+    {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک پرداختی',dimensions:dims()}];
+ return jeCreateDraft({date:cheque.date||cheque.due_date||getJalaliNumeric(),
+  description:'ثبت چک '+(cheque.sayad_id||cheque.id),
+  reference:String(cheque.sayad_id||''),
+  voucherType:'cheque',sourceType:'cheque_event',sourceId:cheque.id+':registration',
+  sourceVersion:1,lines});
+}
+// بُعد طرف‌حساب برای ثبت چک (فاز ۳): بُعد COUNTERPARTY با مقدارِ خودِ طرف‌حساب.
+// عمداً به «قاعدهٔ بُعد حساب» وابسته نیست، چون آن قاعده برای حساب‌های کنترل
+// تعریف می‌شود و حساب اسناد دریافتنی/پرداختنی معمولاً قاعده ندارد؛ ولی دفتر
+// طرف‌حساب باید هر دو سطر چک را ببیند.
+// اطمینان از اینکه بُعد COUNTERPARTY برای دو حساب چک «مجاز» است. بدون این
+// قاعده، jeValidateDimensions بُعد را «تعریف‌نشده» می‌داند و سند ساخته نمی‌شود.
+// قاعده optional است نه required: چک بدون طرف‌حساب هم نباید سندش بیفتد، ولی
+// وقتی طرف‌حساب هست باید نوشته شود.
+function jeEnsureChequeCounterpartyRule(accountIds){
+ if(!currentUser||!afCompanyId())return false;
+ const type=getMyDimensionTypes().find(t=>t.code==='COUNTERPARTY'&&t.active!==false);
+ if(!type)return false;
+ let changed=false;
+ (accountIds||[]).filter(Boolean).forEach(id=>{
+  const has=getMyAccountDimensionRules().some(r=>r.accountId===id&&r.dimensionTypeId===type.id);
+  if(has)return;
+  datastore.accountDimensionRules.push({id:afId('ADR'),ownerUserId:currentUser.id,companyId:afCompanyId(),
+   accountId:id,dimensionTypeId:type.id,applicability:'optional',allowedValuesMode:'all',active:true});
+  changed=true;
+ });
+ if(changed)saveDatastore();
+ return changed;
+}
+function jeCounterpartyDimension(contactId){
+ if(!contactId)return [];
+ const type=getMyDimensionTypes().find(t=>t.code==='COUNTERPARTY'&&t.active!==false);
+ if(!type)return [];
+ const value=getMyDimensionValues().find(v=>v.id===contactId&&v.dimensionTypeId===type.id)
+  ||getMyDimensionValues().find(v=>v.dimensionTypeId===type.id&&v.active!==false
+      &&(v.title||'')===(getMyContacts().find(c=>c.id===contactId)?.name||''));
+ if(!value)return [];
+ return [{dimensionTypeId:type.id,dimensionValueId:value.id}];
+}
 function jePostLegacySource(kind,id){
  let source;if(kind==='sale')source=getMyInvoices().find(x=>x.id===id);else if(kind==='purchase')source=getMyPurchases().find(x=>x.id===id);else if(kind==='receipt'||kind==='payment')source=getMyPayments().find(x=>x.id===id);else if(kind==='expense'||kind==='income')source=getMyExpenses().find(x=>x.id===id);if(!source)throw new Error('رکورد منبع پیدا نشد.');
  if(kind==='receipt'||kind==='payment')kind=source.direction==='outbound'?'payment':'receipt';if(kind==='expense'||kind==='income')kind=source.kind==='income'?'income':'expense';

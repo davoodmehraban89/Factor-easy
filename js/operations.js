@@ -63,7 +63,21 @@ window.commitSaveCheque=function(){
     if(!adp.isChequeEditable(q.status))return alert('چک تعیین‌تکلیف‌شده قابل بازنویسی نیست؛ تغییر وضعیت فقط از مسیر رویداد مجاز است.');
     Object.assign(q,adp.applyEditableFields(q,p));
     alert('چک اصلاح شد.');
-  }else datastore.cheques.push({id:'CHQ_'+Date.now(),ownerUserId:currentUser.id,...p});
+  }else{
+    const created={id:'CHQ_'+Date.now(),ownerUserId:currentUser.id,...p};
+    datastore.cheques.push(created);
+    // فاز ۳: ثبت چک سند موقت پیوندی می‌سازد تا چک از همان لحظه در دفتر
+    // طرف‌حساب دیده شود. اگر کدینگ/بُعد آماده نباشد، چک ثبت می‌شود ولی صریح
+    // هشدار می‌دهیم — نه سقوط خاموش و نه سند نیمه‌کاره.
+    try{
+      const v=jeRegisterChequeDraft(created);
+      created.journalVoucherId=v.id;
+      created.accountingStatus=v.status;
+    }catch(e){
+      window.__finoraChequeDraftError=String(e.message||e);
+      alert('چک ثبت شد ولی سند حسابداریِ موقت ساخته نشد: '+String(e.message||e));
+    }
+  }
   saveDatastore();resetCheque();refreshAllSurfaces();
 };
 // تغییر وضعیت چک — فقط از سرور. تابع همگام نیست و نتیجهٔ سرور منبع حقیقت است.
@@ -134,7 +148,16 @@ window.requestChequeEvent = async function(id, to){
   }catch(e){ /* changeChequeStatus خودش پیام می‌دهد */ }
 };
 
-window.renderCheques=function(){const tb=$('cheques-ledger-table-body'),list=getMyCheques();if(!tb)return;tb.innerHTML=list.length?list.map(q=>`<tr><td>${q.direction==='inbound'?'دریافتی':'پرداختی'}</td><td>${esc(q.contactName||'—')}</td><td>${esc(q.bank)} - ${esc(q.sayad_id)}</td><td>${fmt(q.amount)}</td><td>${esc(q.due_date)}</td><td>${esc(chequeStatusLabel(q.status))}</td><td><button class="btn btn-secondary btn-inline" onclick="openChequeHistory('${q.id}')">🕘 تاریخچه</button> ${q.status==='registered'?`<button class="btn btn-secondary btn-inline" onclick="editCheque('${q.id}')">✏️ اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deleteCheque('${q.id}')">حذف</button>`:''} ${chequeEventButtons(q)}</td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px">چکی ثبت نشده است.</td></tr>';};
+// نشانگر «سند موقت» روی چک (فاز ۳): چک تازه سند موقت دارد و تا قطعی‌سازی
+// اثر رسمی ندارد. برچسب باید چشمی باشد، نه فقط در جزئیات.
+function chequeDraftBadge(q){
+ const v=q.journalVoucherId?getMyJournalVouchers().find(x=>x.id===q.journalVoucherId):null;
+ if(!v)return q.status==='registered'?' <span class="badge badge-warning" title="این چک هنوز سند حسابداری ندارد">بدون سند</span>':'';
+ if(['draft','submitted','reviewed'].includes(v.status))
+  return ' <span class="badge badge-warning" title="سند موقت است و در ماندهٔ رسمی شمرده نمی‌شود">سند موقت</span>';
+ return '';
+}
+window.renderCheques=function(){const tb=$('cheques-ledger-table-body'),list=getMyCheques();if(!tb)return;tb.innerHTML=list.length?list.map(q=>`<tr><td>${q.direction==='inbound'?'دریافتی':'پرداختی'}</td><td>${esc(q.contactName||'—')}</td><td>${esc(q.bank)} - ${esc(q.sayad_id)}</td><td>${fmt(q.amount)}</td><td>${esc(q.due_date)}</td><td>${esc(chequeStatusLabel(q.status))}${chequeDraftBadge(q)}</td><td><button class="btn btn-secondary btn-inline" onclick="openChequeHistory('${q.id}')">🕘 تاریخچه</button> ${q.status==='registered'?`<button class="btn btn-secondary btn-inline" onclick="editCheque('${q.id}')">✏️ اصلاح</button> <button class="btn btn-danger btn-inline" onclick="deleteCheque('${q.id}')">حذف</button>`:''} ${chequeEventButtons(q)}</td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px">چکی ثبت نشده است.</td></tr>';};
 // تاریخچه: منبع حقیقت جدول سرور است، نه آینهٔ محلی.
 // آینهٔ محلی (datastore.chequeEvents) فقط بازتاب لحظه‌ای است و با رویدادهای
 // ثبت‌شده در دستگاه دیگر هم‌گام نمی‌شود؛ پس اگر اتصال باشد از سرور می‌خوانیم.
