@@ -233,6 +233,47 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
+-- ۶ب) تخصیص شمارهٔ قطعی برای دروازهٔ گردش (فاز ۲)
+-- کاربرِ قطعی‌کننده مالک ردیف سند نیست، پس مالک از خود سند خوانده می‌شود.
+-- اجرای مستقیم برای کاربر عادی بسته است؛ فقط finora_voucher_transition
+-- (security definer) آن را صدا می‌زند.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_assign_final_number_for(p_voucher_id text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_owner uuid;
+  v_company text;
+  v_fiscal text;
+  v_existing text;
+  v_next integer;
+begin
+  select r.owner_id,
+         coalesce(r.data->>'companyId',''),
+         coalesce(r.data->>'fiscalYearId',''),
+         coalesce(r.data->>'finalNumber','')
+    into v_owner, v_company, v_fiscal, v_existing
+  from public.records r
+  where r.collection = 'journalVouchers' and r.id = p_voucher_id;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if v_existing <> '' then return v_existing; end if;
+
+  v_next := public.finora_voucher_next_number_internal(v_owner, v_company, v_fiscal, 'final');
+
+  update public.records
+     set data = data || jsonb_build_object('finalNumber', v_next::text)
+   where collection = 'journalVouchers' and id = p_voucher_id and owner_id = v_owner;
+
+  return v_next::text;
+end $$;
+
+revoke all on function public.finora_voucher_assign_final_number_for(text)
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
 -- ۷) حذف سند موقت با snapshot ممیزی — شماره‌ها می‌سوزند و برنمی‌گردند
 -- ---------------------------------------------------------------------------
 create table if not exists public.finora_voucher_deletions (
