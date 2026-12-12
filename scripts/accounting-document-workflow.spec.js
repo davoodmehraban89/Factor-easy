@@ -444,9 +444,14 @@ async function createPostedPurchase(page,server,number='PILOT-PUR-001',qty=2){
  const id=await page.evaluate(({number,qty})=>{
   const p={id:'PUR-QA-'+number,ownerUserId:'FINORA_F0_FIXTURE_ONLY',companyId:'QA_CO',number,date:'1405/07/19',supplierId:'QA_CONTACT',supplierName:'خریدار آزمایشی',paymentMethod:'cash',warehouseId:'',projectId:'',items:[{prodId:'QA_PROD',prodName:'بلوک سیمانی',qty,unit:'عدد',price:100,lineTotal:qty*100}],grandTotal:qty*100,vat:0,accountingVersion:1};
   datastore.purchases.push(p);
- // فاز ۲: منبع خودکار موقت می‌سازد؛ برای این سناریو صریح قطعی می‌شود.
+ // فاز ۲: منبع خودکار موقت می‌سازد؛ برای این سناریو صریح قطعی می‌شود و
+ // وضعیت منبع هم پس از قطعی‌سازی هم‌راستا می‌شود (سرور همین را برمی‌گرداند).
  const pv=jePostSourceRecord('purchase',p);
- if(pv && pv.status==='draft')jePost(pv.id);
+ if(pv && pv.status==='draft'){
+  jePost(pv.id);
+  p.accountingStatus='posted';
+  p.journalVoucherId=pv.id;
+ }
  return p.id;
  },{number,qty});
  await expect.poll(()=>remotePurchases(server).find(x=>x.id===id)?.journalVoucherId,{timeout:13000}).toBeTruthy();
