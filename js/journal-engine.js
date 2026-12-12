@@ -210,8 +210,11 @@ function voucherServerNumbers(fiscalYearId){
  const fy=fiscalYearId||jeFiscalForDate(getJalaliNumeric())?.id||'';
  if(!fy)throw new Error('شمارهٔ عطف و موقت از سرور دریافت نشد؛ ساخت سند با شمارهٔ حدسی مجاز نیست.');
  const mine=getMyJournalVouchers().filter(v=>v.companyId===cid);
- const maxOf=k=>Math.max(0,...mine.map(v=>Number(String(v[k]||'').trim())||0));
- return{refNumber:String(maxOf('refNumber')+1),draftNumber:String(maxOf('draftNumber')+1)};
+ // `number` قدیمی هم شمرده می‌شود: اسنادی که سرور ساخته‌اند ممکن است عطف/موقت
+ // نداشته باشند ولی `number` یکتا داشته باشند، و بررسی یکتایی همین `number`
+ // است. نادیده گرفتنش، شمارهٔ تکراری می‌ساخت (در CI واقعاً رخ داد).
+ const maxOf=(...keys)=>Math.max(0,...mine.map(v=>Math.max(0,...keys.map(k=>Number(String(v[k]||'').trim())||0))));
+ return{refNumber:String(maxOf('refNumber','number')+1),draftNumber:String(maxOf('draftNumber','number')+1)};
 }
 function jeAutoPost(kind,source){
  jeEnsureDefaultProfiles();const amount=jeNum(source.amount??source.grandTotal);if(amount<=0)throw new Error('مبلغ سند منبع معتبر نیست.');
