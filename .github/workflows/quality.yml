@@ -115,6 +115,8 @@ jobs:
         run: node supabase/tests/posting/voucher-numbering-client.test.mjs
       - name: Cheque direction vocabulary (UI inbound/outbound vs server received/paid)
         run: node supabase/tests/posting/cheque-direction-vocabulary.test.mjs
+      - name: Voucher lifecycle (no born-posted, SoD, audit, review gate)
+        run: node supabase/tests/posting/voucher-lifecycle.test.mjs
       - name: PGlite memory budget (a killed runner silently skips posting scenarios)
         run: node supabase/tests/posting/pglite-memory-budget.test.mjs
       - name: Error-code reference contract and debt

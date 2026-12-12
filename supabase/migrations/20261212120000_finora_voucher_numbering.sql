@@ -322,9 +322,86 @@ grant execute on function public.finora_voucher_delete_draft(text,text) to authe
 grant execute on function public.finora_voucher_counter_set(uuid,text,text,text,integer) to authenticated;
 
 -- ============================================================================
+-- ---------------------------------------------------------------------------
+-- شمارندهٔ داخلی: بدون بررسی auth.uid()
+-- چرا لازم است: توابع security definer با هویت مالک تابع اجرا می‌شوند، پس
+-- auth.uid() دیگر کاربر واقعی نیست و بررسی مالکیت در مسیر قطعی‌سازی می‌شکست
+-- (FINORA_OWNER_MISMATCH). این نسخه بدون بررسی هویت است و فقط از توابع
+-- definer صدا زده می‌شود؛ اجرای مستقیم برای کاربر بسته است.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_next_number_internal(
+  p_owner uuid, p_company text, p_fiscal text, p_kind text)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_scope text := case p_kind when 'ref' then 'company' else 'year' end;
+  v_year  text := case p_kind when 'ref' then '' else coalesce(p_fiscal,'') end;
+  v_next  integer;
+begin
+  insert into public.finora_voucher_counters(owner_id, company_id, fiscal_year, kind, last_value)
+  values (p_owner, p_company, v_year, p_kind, 0)
+  on conflict (owner_id, company_id, fiscal_year, kind) do nothing;
+
+  update public.finora_voucher_counters
+     set last_value = last_value + 1, updated_at = now()
+   where owner_id = p_owner and company_id = p_company
+     and fiscal_year = v_year and kind = p_kind
+  returning last_value into v_next;
+
+  return v_next;
+end $$;
+
+revoke all on function public.finora_voucher_next_number_internal(uuid,text,text,text)
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- نسخهٔ امن برای دروازهٔ گردش (فاز ۲)
+-- finora_voucher_transition با security definer اجرا می‌شود و ممکن است کاربرِ
+-- قطعی‌کننده مالک ردیف سند نباشد. این نسخه مالک ردیف را از خود سند می‌خواند،
+-- ولی همان قرارداد شماره‌گذاری را دارد. اجرای مستقیم برای کاربر عادی بسته است.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_assign_final_number_for(p_voucher_id text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_owner uuid;
+  v_company text;
+  v_fiscal text;
+  v_existing text;
+  v_next integer;
+begin
+  select r.owner_id,
+         coalesce(r.data->>'companyId',''),
+         coalesce(r.data->>'fiscalYearId',''),
+         coalesce(r.data->>'finalNumber','')
+    into v_owner, v_company, v_fiscal, v_existing
+  from public.records r
+  where r.collection = 'journalVouchers' and r.id = p_voucher_id;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if v_existing <> '' then return v_existing; end if;
+
+  v_next := public.finora_voucher_next_number_internal(v_owner, v_company, v_fiscal, 'final');
+
+  update public.records
+     set data = data || jsonb_build_object('finalNumber', v_next::text)
+   where collection = 'journalVouchers' and id = p_voucher_id and owner_id = v_owner;
+
+  return v_next::text;
+end $$;
+
+revoke all on function public.finora_voucher_assign_final_number_for(text) from public, anon, authenticated;
+
 -- برگشت (rollback) — به ترتیب معکوس:
 --   drop function if exists public.finora_voucher_delete_draft(text,text);
 --   drop table    if exists public.finora_voucher_deletions;
+--   drop function if exists public.finora_voucher_assign_final_number_for(text);
+--   drop function if exists public.finora_voucher_next_number_internal(uuid,text,text,text);
 --   drop function if exists public.finora_voucher_assign_final_number(text);
 --   drop function if exists public.finora_voucher_assign_numbers(text);
 --   drop index    if exists public.finora_vouchers_final_unique;
