@@ -329,6 +329,7 @@ async function initAuthSystem(){
         if(!restoredEntry||restoredEntry.ok!==true){
           // نشست معتبر بود ولی محیط ساخته نشد: فرم قابل‌استفاده برمی‌گردد.
           window.FinoraStartupStatus.sessionRestoreIncomplete=true;
+          if(restoredEntry?.code==='BOOT_APP_ASSETS_FAILED')window.finoraLoginAttempts?.markFailed();
           setAuthLoginStatus('نشست قبلی پیدا شد ولی محیط شرکت آماده نشد؛ با رمز دوباره وارد شوید. ('+((restoredEntry&&restoredEntry.code)||'BOOT_ENTER_APP_FAILED')+')','error');
         }
       }finally{authBusy=false;window.__finoraFinishRestoreWindow&&window.__finoraFinishRestoreWindow();}
@@ -343,9 +344,6 @@ async function initAuthSystem(){
 window.handleLogin=async function handleLogin(){
   if(window.FinoraPasswordRecovery?.active)return;
   const L=window.finoraLoginAttempts;
-  if(!L){ // اگر لایهٔ مهار بارگذاری نشده باشد، همان مسیر ساده و کوتاه اجرا می‌شود.
-    return legacyHandleLogin();
-  }
   // کلیک کاربر در پنجرهٔ بازیابی نشست: «صف» می‌شود، نه نادیده. اگر نشست قبلی
   // تا مهلت پاسخ نداد، همین تلاش صف‌شده با رمز ادامه می‌یابد (نقص حادثه: این
   // انتظار بی‌پایان بود).
@@ -364,6 +362,7 @@ window.handleLogin=async function handleLogin(){
   // و با پایان آن، دکمه آزاد می‌شود.
   // دوبار کلیک: درخواست دوم هرگز ارسال نمی‌شود؛ همان یک درخواست ادامه می‌یابد
   // و وضعیت کاربر صادقانه «در حال انجام» می‌ماند.
+  if(!L)return legacyHandleLogin();
   if(L.current()||window.authBusy===true){
     setAuthLoginStatus('درخواست ورود قبلی هنوز در حال انجام است؛ لطفاً منتظر نتیجه بمانید.','busy');
     return;
@@ -389,12 +388,19 @@ window.handleLogin=async function handleLogin(){
     if(previous==='abandoned')setAuthLoginStatus('نشست قبلی پاسخ نداد؛ ورود با رمز ادامه می‌یابد.','loading');
     setAuthLoginStatus('در حال ارسال اطلاعات ورود...','loading');
     L.enterStage(tool,'AUTH_REQUEST',L.deadline('authRequest'));
-    slowNotice=setTimeout(()=>setAuthLoginStatus('پاسخ سرور ورود طولانی شده است؛ اگر ادامه یافت از «بررسی اتصال به سرور ورود» استفاده کنید.','slow'),9000);
+    slowNotice=setTimeout(()=>L.isCurrent(tool)&&setAuthLoginStatus('پاسخ سرور ورود طولانی شده است؛ اگر ادامه یافت از «بررسی اتصال به سرور ورود» استفاده کنید.','slow'),9000);
     const authResult=await L.bounded(sb.auth.signInWithPassword({email,password:pass}),L.deadline('authRequest'),'AUTH_REQUEST');
     // پاسخ دیررس تلاش قبلی: نه هویت، نه شرکت، نه پیام خطا را عوض نمی‌کند.
     if(!L.isCurrent(tool))return;
     clearTimeout(slowNotice);
-    if(authResult?.error)throw authResult.error;
+    if(authResult?.error){
+      // خطای اعتبارنامه: هویت قبلیِ همین صفحه نباید به تلاش ناموفق نسبت داده شود.
+      if(String(authResult.error.status||'')==='400'||authResult.error.code==='invalid_credentials'){
+        currentUser=null;
+        try{if(typeof finoraRollbackPartialBoot==='function')finoraRollbackPartialBoot();}catch(_){}
+      }
+      throw authResult.error;
+    }
     if(!authResult?.data?.user)throw new Error('No authenticated user was returned');
     L.enterStage(tool,'AUTH_RESPONSE');
     setAuthLoginStatus('ورود تأیید شد؛ در حال آماده‌سازی محیط و اطلاعات شرکت...','loading');
@@ -409,7 +415,7 @@ window.handleLogin=async function handleLogin(){
     // «موفق» فقط وقتی که هویت، شرکت و پوسته واقعاً آماده باشند (نقص موفقیت کاذب).
     if(!entered||entered.ok!==true){
       const bootCode=(entered&&entered.code)||'BOOT_ENTER_APP_FAILED';
-      if(entered&&entered.code==='BOOT_APP_ASSETS_FAILED')setAuthLoginStatus('برخی اجزای نرم‌افزار از این شبکه دریافت نشدند (BOOT_APP_ASSETS_FAILED). برای جلوگیری از نمایش اطلاعات ناقص، محیط کار باز نشد. اتصال را تغییر دهید و دوباره تلاش کنید.','error');
+      if(entered&&entered.code==='BOOT_APP_ASSETS_FAILED')setAuthLoginStatus('برخی اجزای نرم‌افزار از این شبکه دریافت نشدند (BOOT_APP_ASSETS_FAILED). برای جلوگیری از نمایش اطلاعات ناقص، محیط کار باز نشد. برای دریافت دوبارهٔ اجزا، «تلاش دوباره برای ورود» را بزنید.','error');
       else setAuthLoginStatus('ورود به محیط شرکت کامل نشد؛ اطلاعات حساب یا شرکت خوانده نشد. با همین صفحه دوباره تلاش کنید؛ جزئیات در «گزارش ورود». ('+bootCode+')','error');
       L.fail(tool,bootCode,entered&&entered.stage?entered.stage:'ENTER_APP');
       L.markFailed();
@@ -419,9 +425,16 @@ window.handleLogin=async function handleLogin(){
   }catch(err){
     clearTimeout(slowNotice);
     if(!L.isCurrent(tool))return;              // پاسخ دیررس: هیچ اثری
+    // کد باید گویا باشد، نه شمارهٔ خام HTTP: شاهد کاربر «400» دیده بود.
+    const rawStatus=String((err&&err.status)||'');
+    const rawCode=String((err&&err.code||err&&err.error_code)||'');
     const code=err?.finoraStageTimeout?'TIMEOUT_'+err.finoraStageTimeout:
       (String((err&&err.name)||'')==='AuthRetryableFetchError'?'AUTH_NETWORK':
-      String((err&&err.status)||(err&&err.code)||'AUTH_FAILED'));
+      (/invalid_credentials|Invalid login credentials/i.test(rawCode+String((err&&err.message)||''))?'AUTH_INVALID_CREDENTIALS':
+      (rawCode&&!/^\d+$/.test(rawCode)?rawCode:
+      (rawStatus==='400'?'AUTH_INVALID_CREDENTIALS':
+      (rawStatus==='429'?'AUTH_RATE_LIMITED':
+      (rawStatus?'AUTH_HTTP_'+rawStatus:'AUTH_FAILED'))))));
     L.fail(tool,String(code),'');
     // اگر مهلت مرحلهٔ ورود پیش از پاسخ enterApp برسد، نتیجهٔ محیط هم باید صریح
     // «ناموفق» ثبت شود و پوستهٔ نیمه‌کاره (اگر ساخته شده) برگردد.
@@ -442,10 +455,6 @@ window.handleLogin=async function handleLogin(){
 }
 // مسیر پشتیبان (تنها وقتی لایهٔ مهار بارگذاری نشده باشد).
 async function legacyHandleLogin(){
-  if(window.__finoraRestorePending&&(Date.now()-(window.__finoraRestoreStartedAt||0))<LOGIN_STAGE_DEADLINES.restore){
-    setAuthLoginStatus('نشست قبلی در حال بازیابی است؛ اگر بیش از چند ثانیه طول کشید، دوباره «ورود با رمز» را بزنید.','busy');
-    return;
-  }
   if(authBusy){
     setAuthLoginStatus('درخواست ورود قبلی هنوز در حال انجام است؛ لطفاً منتظر نتیجه بمانید.','busy');
     return;
@@ -456,8 +465,8 @@ async function legacyHandleLogin(){
   if(!pass){alert('رمز عبور را وارد کنید؛ یا «ادامه با کد ایمیل» را بزنید.');return;}
   authBusy=true;
   try{
-    await finoraInitialSessionCheck.catch(()=>{});
-    const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
+    setAuthLoginStatus('در حال ارسال درخواست ورود...','loading');
+    const {data,error}=await boundedLoginStage(sb.auth.signInWithPassword({email,password:pass}),AUTH_CALL_DEADLINE,'AUTH_REQUEST');
     if(error)throw error;
     if(!data?.user)throw new Error('No authenticated user was returned');
     const legacyEntry=await enterApp(data.user);
@@ -578,6 +587,24 @@ function finoraSessionFrom(result){
   if(result.data&&result.data.session)return result.data.session;
   return null;
 }
+// حداقلِ «نمای کاری قابل‌استفاده»: پوسته + یک نمای کاری اصلی قابل مشاهده.
+// خطای ویجت‌های فرعی (نمودار، پیشنهاد، شمارنده) هرگز ورود را خراب نمی‌کند.
+function finoraEssentialSurfaceState(){
+  try{
+    const visible=el=>!!(el&&(el.offsetWidth||el.offsetHeight||el.getClientRects().length));
+    const shell=document.querySelector('.app-shell-nav,.sidebar,#module-rail,.main-surface');
+    if(!visible(shell))return {ok:false,code:'BOOT_SHELL_MISSING'};
+    // نمای کاری = هم نمای فعال پوسته و هم یک نمای باز. «داشبورد» فقط یکی از
+    // نماهاست؛ بعد از ورود دوباره کاربر ممکن است نمای کاری دیگری باز باشد.
+    const panes=Array.from(document.querySelectorAll('.view-pane'));
+    const openPane=panes.some(visible);
+    const dashboard=document.getElementById('view-dashboard');
+    const mainSurface=document.querySelector('.main-surface');
+    if(!openPane&&!visible(dashboard)&&!visible(mainSurface))return {ok:false,code:'BOOT_WORK_VIEW_HIDDEN'};
+    if(!openPane&&!visible(dashboard))return {ok:false,code:'BOOT_WORK_VIEW_MISSING'};
+    return {ok:true};
+  }catch(_){return {ok:false,code:'BOOT_SHELL_CHECK_FAILED'};}
+}
 function finoraEnterAppResult(ok,extra){
   const result=Object.assign({ok:!!ok},extra||{});
   try{window.FinoraStartupStatus=window.FinoraStartupStatus||{};window.FinoraStartupStatus.lastEnterApp=Object.assign({at:new Date().toISOString()},result);}catch(_){}
@@ -615,6 +642,13 @@ function finoraEnterAppSerially(fn){
 function enterApp(authUser,options){
   return finoraEnterAppSerially(()=>enterAppInner(authUser,options));
 }
+function finoraEntryStale(attempt){
+  try{
+    if(!attempt)return false;
+    const L=window.finoraLoginAttempts;
+    return !!(L&&typeof L.isCurrent==='function'&&!L.isCurrent(attempt));
+  }catch(_){return false;}
+}
 async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
   // استقرار خودکار در برابر تلاش کاربر عقب می‌نشیند: اگر کاربر خودش خواسته
   // وارد شود، بازیابی پس‌زمینه هویت را نمی‌سازد (نه دو هویت، نه دو بار خواندن).
@@ -636,6 +670,9 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     controller.abort();
   };
   let timer=setTimeout(abortLogin,45000);
+  // مهلت مرحله باید کار را واقعاً متوقف کند، نه فقط «ناموفق» بنویسد؛ وگرنه
+  // محیط بعد از پایان تلاش ساخته می‌شود و گزارش با واقعیت می‌جنگد.
+  try{window.__finoraAbortActiveEntry=abortLogin;}catch(_){}
   try{
     setAuthLoginStatus('در حال دریافت اجزای نرم‌افزار؛ درخواست ورود شما در حال انجام است...','loading');
     // Slow workspace downloads must not consume the server-read deadline or
@@ -668,9 +705,18 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     setAuthLoginStatus('در حال دریافت اطلاعات شرکت...','loading');
     await finoraTrackLoginRead('TENANT_RECORDS',finoraAbortableRead(pullAll({signal:controller.signal}),controller.signal));
     if(controller.signal.aborted)throw new Error('FINORA_LOGIN_READ_TIMEOUT');
+    // پاسخ دیررس: تلاشی که این استقرار را خواسته دیگر جاری نیست ⇒ هیچ نوشتنی
+    // (هویت، پوسته، ویجت) و هیچ نتیجه‌ای نباید ثبت شود.
+    if(finoraEntryStale(ownerAttempt)){
+      currentUser=null;
+      return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
+    }
     const prefs=typeof getMySettings==='function'?getMySettings():null;if(prefs?.user_display_name&&!currentUser.fullName)currentUser.fullName=prefs.user_display_name;if(prefs?.professional_role)currentUser.professionalRole=prefs.professional_role;
   }catch(err){
     currentUser=null;
+    // خطای پاسخ دیررس: پیام باید همان‌جایی که کاربر می‌بیند نوشته شود، ولی
+    // نتیجهٔ ثبت‌شده متعلق به تلاشی است که دیگر جاری نیست.
+    const lateResponse=finoraEntryStale(ownerAttempt);
     const timedOut=controller.signal.aborted||err?.message==='FINORA_LOGIN_READ_TIMEOUT';
     // مرحلهٔ شکست از همان نشانگرهای مسیر خواندن استخراج می‌شود تا در گزارش
     // ورود بماند و «موفق» هرگز برای محیط نیمه‌کاره ثبت نشود.
@@ -695,9 +741,11 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     }
     finoraRollbackPartialBoot();
     if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage(failedStage+'_FAILED');
+    if(lateResponse)return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
     return finoraEnterAppResult(false,{stage:failedStage,code,message:code});
   }finally{
     clearTimeout(timer);
+    try{if(window.__finoraAbortActiveEntry===abortLogin)window.__finoraAbortActiveEntry=null;}catch(_){}
   }
   if(ownerAttempt&&typeof window.finoraLoginAttempts?.isCurrent==='function'&&!window.finoraLoginAttempts.isCurrent(ownerAttempt)){
     currentUser=null;finoraRollbackPartialBoot();
@@ -720,8 +768,19 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
   document.body.classList.toggle('is-admin',currentUser.role==='admin');
   const shellStarted=Date.now();
   try{refreshAllSurfaces();}catch(e){console.error('refreshAllSurfaces failed',e);}
-  // پایان مسیر ورود: پوسته ساخته شد و کاربر می‌تواند کار کند.
+  // پایان مسیر ورود: پوسته ساخته شد. ولی «موفق» فقط وقتی که یک نمای کاری
+  // اصلی واقعاً قابل استفاده باشد؛ خطای یک ویجت فرعی نباید این را بشکند.
   if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage('SHELL_READY',Date.now()-shellStarted);
+  // پیام «در حال دریافت…» نباید بعد از ورود موفق باقی بماند (شاهد کاربر: پیام
+  // کهنه روی محیط باز). با ورود واقعی، وضعیت پاک می‌شود.
+  setAuthLoginStatus('','ready');
+  const essential=finoraEssentialSurfaceState();
+  if(!essential.ok){
+    finoraRollbackPartialBoot();
+    setAuthLoginStatus('هویت و شرکت خوانده شد، ولی نمای اصلی قابل استفاده نشد. با همین صفحه دوباره تلاش کنید؛ جزئیات در «گزارش ورود». ('+essential.code+')','error');
+    return finoraEnterAppResult(false,{stage:'WORK_SURFACE',code:essential.code});
+  }
+  if(typeof finoraLoadWorkspaceExtras==='function')finoraLoadWorkspaceExtras();
   if(typeof window.finoraMarkLoginComplete==='function')try{window.finoraMarkLoginComplete();}catch(_){}
   try{maybeMigrateLegacyData();}catch(e){console.error('maybeMigrateLegacyData failed',e);}
   try{maybeShowUserOnboarding(authUser);}catch(e){console.error('user onboarding failed',e);}

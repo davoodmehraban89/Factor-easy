@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@playwright/test": "^1.65.2",
+    "pdf-lib": "^1.17.1"
+  }
+}

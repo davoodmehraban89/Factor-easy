@@ -1,4 +1,5 @@
 # PROJECT STATE — FINORA 1.0 / FACTOR-EASY (فشرده‌شده در فاز صفر)
+> **نقطهٔ شروع کوتاه:** [`docs/AGENT_START_FA.md`](docs/AGENT_START_FA.md) · **کار جاری، صف و اولین اقدام:** [`docs/CURRENT_WORK.md`](docs/CURRENT_WORK.md) (تنها مرجع زنده؛ دستور «ادامه» از بخش ۲ آن شروع می‌شود) · این سند مرجع **قواعد دائمی و تاریخچه** است: تاریخچه و شاهدهایش حفظ می‌شوند و صف اجرا در آن نگهداری نمی‌شود.
 > **مرجع اجرایی جاری برای AI و توسعه‌دهندگان** · مخزن `davoodmehraban89/Factor-easy` · شاخه محافظت‌شده `main` · تاریخ ۱۴۰۵/۰۷/۲۴.
 > **تاریخچه کامل بدون حذف یک بایت:** [`docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md`](docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md). Blob SHA پیش/پس از آرشیو: `4e8adb5c82b4c7e5d16f26c94cc904ba5774bca6`، ۲۹۰٬۹۱۳ کاراکتر، ۸۰۹ خط؛ برای جزئیات هر فاز/شناسه PR و تصمیم‌های قدیمی به همین سند رجوع شود. آرشیو را بدون درخواست مالک تغییر ندهید.
 
@@ -339,3 +340,54 @@ Owner requests layer-by-layer click/functional testing of all controls and compa
 - Audit baseline: `main@e01151f8`; draft [#291](https://github.com/davoodmehraban89/Factor-easy/pull/291) at `4ed5b36a`, Quality and Security successful. Atomic posting, attached-draft and flagged UI evidence exist on the candidate. F01–F03 acceptance and F04 remain open.
 - Login: source trace separates form startup, prior session/Auth, and assets/account/tenant reads. Anonymous public timing was sampled separately with the environment network enabled. Three Chromium form-ready observations were 1311/966/492 ms, with the audit browser certificate error ignored for public-page measurement only. Signed-in and owner-device timing remain unverified. Phase 1 owns measurement and Phase 4 owns repair and regression budgets (issue #106).
 - Resume from `docs/EXECUTION_STATUS.md`. This documentation delivery performs no product/runtime or production operation.
+
+### 2026-12-09 — Round 7: purchase, receipts/expenses and inventory move to draft-then-finalize
+
+- `main` advanced to `23aa194` (PR #333) from `f888610`. Quality and Security green
+  on that SHA; the Pages deploy run failed only in `Deploy to GitHub Pages`
+  (transient "Fetching artifact metadata failed"), recorded in `docs/EXECUTION_STATUS.md`.
+- Contract now enforced end to end: **normal save creates a draft voucher with a
+  server-confirmed id; finalize is a separate action that promotes the same
+  voucher** (no second voucher, no second number). Covered for purchases,
+  receipts/payments and expenses/income.
+- Server: `20261212110000_finora_finalize_linked_draft.sql` (additive, **not
+  applied**) adds the promote branch; `buildEvent` no longer drops `voucherId`;
+  posting-line previews keep their dimension assignments.
+- Inventory (#245/#246): `inventory:approve` did not exist anywhere. Saving now
+  only drafts; `20261212090000_finora_inventory_approval_boundary.sql` (additive,
+  **not applied**) adds approve RPCs and a trigger that rejects `posted` from the
+  plain sync path. Gates: 12/12 PGlite, 3/3 browser.
+- Evidence: 304 Playwright passed / 3 skipped / 0 failed locally; 30 PGlite
+  posting suites green; all `static-quality` steps replayed.
+- Not done: the 14 unapplied migrations need explicit permission; no owner-device
+  login evidence yet; #223, #262 and playbook phases 4–6 remain.
+
+### ۲۰۲۶-۱۲-۱۲ — حادثهٔ ورود
+مالک بارگذاری چنددقیقه‌ای و کلیک بی‌اثر «تلاش دوباره» را روی نسخهٔ عمومی گزارش کرد. اولویت این بسته رفع و آزمون مسیر ورود روی خروجی Pages است.
+
+## ۲۰۲۶-۱۲-۱۲ — فاز ۲: یافتهٔ تازه (I) — برگشت از «رد شده» بررسی SoD نداشت
+
+**این یافته در (a)–(h) نبود و آزمون قرارداد کد خطا کشفش کرد.**
+
+سه نقص واقعی در مهاجرت فاز ۲، همه در مسیر `return_to_draft`:
+
+1. **`v_preparer` بعد از بررسی SoD مقدار می‌گرفت.** شرط `v_uid <> v_preparer` با
+   NULL مقایسه می‌شد، پس همیشه از بررسی می‌گذشت. یعنی کد
+   `FINORA_SOD_RETURN_FORBIDDEN` وجود داشت ولی هرگز تولید نمی‌شد.
+2. **ترتیب بررسی اشتباه بود:** بررسی SoD پیش از بررسی مجوز نبود، پس هر دارندهٔ
+   `accounting:create` می‌توانست سند رد‌شدهٔ دیگری را برگرداند.
+3. **آزمونی که ادعای سبز داشت** به سطح دسترسی واکنش می‌داد، نه به قاعده: مجوز
+   `configure` از گام قبل باقی می‌ماند و قاعده او را «مدیر مالی» می‌دید.
+
+**اصلاح:** `v_preparer`، `v_req_rev` و `v_req_sep` پیش از همهٔ بررسی‌ها تعیین
+می‌شوند؛ بررسی SoD پیش از بررسی مجوز است. آزمون‌های گام‌به‌گام اکنون نشست و
+مجوز را صریح پاک می‌کنند.
+
+**درس ثبت‌شده:** کد خطای تعریف‌شده‌ای که هیچ آزمونی تولیدش نمی‌کند، «قرارداد
+دروغین» است — `scripts/error-code-contract-check.mjs` همین را می‌گیرد و گرفت.
+
+| فاز | وضعیت | شاهد |
+|---|---|---|
+| ۰ | آماده مرج | PR #356 · agent-start-check ۸/۸ |
+| ۱ | آماده مرج | PR #353 · شماره‌گذاری ۱۶/۱۶ + کلاینت ۷/۷ |
+| ۲ | آماده مرج | PR #355 · چرخه ۱۶/۱۶ + قرارداد کد خطا ۳/۳ (۱۴ کد) |

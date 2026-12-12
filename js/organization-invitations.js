@@ -63,8 +63,8 @@ window.processFinoraInvitationFromUrl=async function(){
   return !!data;
 };
 const baseEnterAppInvitation=enterApp;
-enterApp=async function(authUser){
+enterApp=async function(authUser,options){
   await window.processFinoraInvitationFromUrl();
-  return baseEnterAppInvitation(authUser);
+  return baseEnterAppInvitation(authUser,options);
 };
 })();

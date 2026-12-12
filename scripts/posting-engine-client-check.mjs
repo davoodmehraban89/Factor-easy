@@ -326,6 +326,83 @@ async function main() {
       err && err.code === 'FINORA_WAREHOUSE_UNKNOWN', err && err.code);
   }
 
+  // ---------------------------------------------------------------- F03 (بند ۶)
+  // سرور پروفایل را با نوع ثبت انتخاب می‌کند؛ اگر پاکت، نوع ثبت را نفرستد
+  // ثبت با «نبود پروفایل» رد می‌شود، هرچند پروفایل همان نوع وجود دارد.
+  {
+    let seen = null;
+    const w = makeWindow(async (fn, args) => { seen = args.p_event; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' });
+    check('F03-CLI-1', 'پاکت ثبت، نوع ثبت (postingKind) را صریح برای انتخاب پروفایل می‌فرستد',
+      seen && seen.postingKind === 'sale', seen && seen.postingKind);
+  }
+  {
+    let seen = null;
+    const w = makeWindow(async (fn, args) => { seen = args.p_event; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceType: 'purchase', voucherType: 'purchase', postingKind: 'purchase', sourceCollection: 'purchases' });
+    check('F03-CLI-2', 'نوع ثبت صریح بر مقدار پیش‌فرض اولویت دارد',
+      seen && seen.postingKind === 'purchase', seen && seen.postingKind);
+  }
+  {
+    let seen = null;
+    const w = makeWindow(async (fn, args) => { seen = args.p_event; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, voucherType: undefined, sourceType: 'expense', sourceCollection: 'expenses' });
+    check('F03-CLI-3', 'بی‌نوعِ صریح، نوع ثبت از نوع منبع پر می‌شود (نه خالی)',
+      seen && seen.postingKind === 'expense', seen && seen.postingKind);
+  }
+
+  // -------------------------------------------- F02/F03 کنترل دسترسی پیش از درخواست
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true }, error: null }; });
+    w.finoraAccountingWriteAllowed = () => false;      // نقش غیرمجاز
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-4', 'نقش بی‌مجوز «ثبت»: هیچ درخواستی به سرور نمی‌رود و کد صریح برمی‌گردد',
+      err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
+    check('F03-CLI-5', 'پیام کنترل دسترسی فارسی و روشن است',
+      err && /دسترسی/.test(String(err.persian || '')), err && err.persian);
+  }
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, edited: true }, error: null }; });
+    w.finoraAccountingWriteAllowed = (c) => c === 'read'; // فقط مشاهده
+    let err = null;
+    try { await w.FinoraPostingEngine.updateSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-6', 'نقش فقط‌خواننده نمی‌تواند ویرایش سند پیوندخورده را شروع کند',
+      err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
+  }
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    w.finoraAccountingWriteAllowed = (c) => c === 'create';
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-7', 'نقش دارای «ایجاد» می‌تواند ثبت کند (گارد مانع کار مجاز نیست)',
+      !err && called, err && err.code);
+  }
+
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, idempotent: false, voucherId: 'JV1', number: '1', debit: 1000, credit: 1000 }, error: null }; });
+    // کاربر بدون سازمان: تصمیم مالکیت/مجوز سرور است، نه گارد محلی.
+    w.finoraAccountingWriteAllowed = () => true;
+    let err = null;
+    try { await w.FinoraPostingEngine.postSourceEvent({ ...goodEvent, sourceCollection: 'invoices' }); } catch (e) { err = e; }
+    check('F03-CLI-8', 'کاربر بدون سازمان با گارد محلی بی‌دلیل بسته نمی‌شود (تصمیم سرور)',
+      !err && called, err && err.code);
+  }
+
+  {
+    let called = false;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, voucherId: 'JV1' }, error: null }; });
+    w.finoraAccountingWriteAllowed = () => false;
+    let err = null;
+    try { await w.FinoraPostingEngine.postSale({ ...goodEvent, warehouseCode: 'WH1', stockLines: [] }); } catch (e) { err = e; }
+    check('F03-CLI-9', 'مسیر فروش اتمیک هم پیش از درخواست مجوز «ایجاد» را می‌سنجد',
+      err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {

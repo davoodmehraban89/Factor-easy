@@ -74,10 +74,13 @@ if(!index.includes('journal-engine.js?v=20261007-p0-r1')||!index.includes('journ
 
 for(const needle of ['jeActiveSourceVoucher','jeSourceLocked','jeGuardSourceMutation','jePostSourceRecord',"['posted','reversed'].includes"])if(!all['journal-engine.js']?.includes(needle))throw new Error('Phase 3 source/ledger safety missing '+needle);
 for(const [file,needles] of Object.entries({
- 'invoices.js':['jeGuardSourceMutation','jePostSourceRecord'],
- 'purchases.js':['jeGuardSourceMutation','jePostSourceRecord'],
- 'payments.js':['jeGuardSourceMutation','jePostSourceRecord'],
- 'operations.js':['jeGuardSourceMutation','jePostSourceRecord'],
+ // قرارداد مرحلهٔ ۳: ثبت منابع مالی = پیش‌نویس + سند موقت با تأیید سرور؛
+ // قطعی‌سازی اقدام جداست. به همین دلیل «jePostSourceRecord» دیگر الزام نیست و
+ // جای آن، مسیر پیش‌نویس سرور الزام است (وگرنه گیت، نقص بسته‌شده را الزام می‌کرد).
+ 'invoices.js':['jeGuardSourceMutation'],
+ 'purchases.js':['jeGuardSourceMutation','purchasePersistDraft'],
+ 'payments.js':['jeGuardSourceMutation','paymentPersistDraft'],
+ 'operations.js':['jeGuardSourceMutation','expensePersistDraft'],
  'accounting-foundation.js':["journalLines||[]","سابقه دفتر"]
 }))for(const needle of needles)if(!all[file]?.includes(needle))throw new Error('Phase 3 operational integration missing '+file+' '+needle);
 

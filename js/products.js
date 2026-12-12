@@ -115,7 +115,18 @@ function productKardexRows(id){
  const out=[];const add=(kind,doc,qty,date,number)=>out.push({kind,doc,qty:Number(qty)||0,date:date||'',number:number||''});
  getMyPurchases().forEach(x=>(x.items||[]).filter(i=>(i.prodId||i.productId)===id).forEach(i=>add('خرید',x.id,i.qty??i.quantity,x.date,x.number)));
  getMyInvoices().filter(x=>typeof invoiceDocumentStatus==='function'&&invoiceDocumentStatus(x)==='posted').forEach(x=>(x.items||[]).filter(i=>(i.prodId||i.productId)===id).forEach(i=>add('فروش',x.id,-Number((i.qty??i.quantity)||0),x.date,x.number)));
- (datastore.stockMovements||[]).filter(x=>x.ownerUserId===currentUser?.id&&(x.productId===id||x.prodId===id)).forEach(x=>add(x.type||x.kind||'گردش انبار',x.id,x.quantity??x.qty,x.date,x.number));
+ // Issue #223: manual movements must obey the same domain rules as p5ManualEvents --
+ // company scope, posted-only, and the real sign (adjustment_out negative,
+ // transfer negative from source and positive into target). Previously every row
+ // was added positive and other companies'/draft rows leaked into this company's kardex.
+ const kxCompany=typeof afCompanyId==='function'?afCompanyId():'';const kxActiveWarehouse=typeof p5DefaultWarehouse==='function'?(p5DefaultWarehouse()||{}).id:'';
+ (datastore.stockMovements||[]).filter(x=>x.ownerUserId===currentUser?.id&&(x.productId===id||x.prodId===id)&&x.status==='posted'&&(!kxCompany||!x.companyId||x.companyId===kxCompany)).forEach(x=>{
+  const q=Number(x.quantity??x.qty)||0,kind=x.kind||x.type||'گردش انبار';
+  if(kind==='transfer'){
+   if(!kxActiveWarehouse||x.toWarehouseId===kxActiveWarehouse)add(kind+' (ورود)',x.id,q,x.date,x.number);
+   if(!kxActiveWarehouse||x.warehouseId===kxActiveWarehouse)add(kind+' (خروج)',x.id,-q,x.date,x.number);
+  }else add(kind,x.id,kind==='adjustment_out'?-q:q,x.date,x.number);
+ });
  return out.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
 }
 function openProductKardex(id){const p=getMyProducts().find(x=>x.id===id);if(!p)return;let balance=Number(p.stock||0),lines=productKardexRows(id).map(x=>{balance+=x.qty;return (x.date||'—')+' | '+x.kind+' | '+(x.number||x.doc||'—')+' | '+x.qty.toLocaleString('fa-IR')+' | مانده '+balance.toLocaleString('fa-IR')});alert('کاردکس '+p.name+'\nموجودی اولیه: '+Number(p.stock||0).toLocaleString('fa-IR')+'\n\n'+(lines.join('\n')||'گردشی ثبت نشده است.'));}

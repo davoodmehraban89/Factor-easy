@@ -1,9 +1,16 @@
 # FINORA V1 — ماتریس پذیرش
 
-**تاریخ:** ۲۰۲۶-۱۲-۰۶ · **مبنا:** `docs/PHASES.json` + گیت اجراشدنی هر فاز · **ابزار:** `node scripts/phase-gate.mjs`
+**تاریخ اندازه‌گیری مجدد:** ۲۰۲۶-۱۲-۱۱ (پیش از این ۲۰۲۶-۱۲-۰۶) · **مبنا:** `docs/PHASES.json` + گیت اجراشدنی هر فاز · **ابزار:** `node scripts/phase-gate.mjs`
 
 > قاعدهٔ حاکم: هیچ معیاری «تمام» علامت نمی‌خورد مگر گیتِ اجراشدنی آن را اثبات کند.
 > هر عدد در این جدول از اجرای واقعی آمده، نه از حافظه.
+>
+> **تصحیح ۲۰۲۶-۱۲-۱۱:** جمع پیشین «۲۳۰» کهنه بود (اندازه‌گیری روی نسخهٔ قدیمی گیت‌ها).
+> شمارش امروز با اجرای هر فایل روی `main` انجام شد و ۴ قلم اختلاف داشت
+> (`posting-engine` ۳۵→۴۰، `cheque-lifecycle` ۲۱→۲۵، `sod-approval` ۱۴→۱۷، `jwt-rls` ۱۱→۱۳).
+> همچنین `node scripts/phase-gate.mjs` پیش از اصلاح همین نشست **۹/۱۰** بود، نه ۱۰/۱۰:
+> فاز ۱۰ با `SIGKILL` در `subsystem-error-codes` شکست می‌خورد (پرشدن حافظهٔ PGlite،
+> نه نقص حسابداری). پس از اصلاح: **۱۰/۱۰**.
 
 ## ۱) فازها
 
@@ -24,9 +31,9 @@
 
 | بستهٔ آزمون | gate |
 |-------------|-----:|
-| posting-engine (R1) | ۳۵ |
+| posting-engine (R1) | ۴۰ |
 | allocation-guard (R2/G08) | ۲۲ |
-| cheque-lifecycle (R3/G10) | ۲۱ |
+| cheque-lifecycle (R3/G10) | ۲۵ |
 | approval-inbox (فاز ۸) | ۱۹ |
 | bank-reconciliation (فاز ۳) | ۱۸ |
 | stock-kardex (فاز ۴) | ۱۷ |
@@ -34,10 +41,10 @@
 | cogs (فاز ۵) | ۱۵ |
 | vat-period (فاز ۷) | ۱۵ |
 | law-package (فاز ۶) | ۱۴ |
-| sod-approval (R2/G09) | ۱۴ |
+| sod-approval (R2/G09) | ۱۷ |
 | statements (فاز ۹) | ۱۴ |
-| jwt-rls (فاز ۱۰) | ۱۱ |
-| **جمع** | **۲۳۰** |
+| jwt-rls (فاز ۱۰) | ۱۳ |
+| **جمع** | **۲۴۴** |
 
 به‌علاوه: ۲۶ گیت آداپتر کلاینت، ۱۲ گیت ممیزی مستقل (AUD-01)، و ۷ گیت نگهبان مخزن
 (`syntax`, `quality`, `workflow-syntax`, `build-pages`, `chart-completeness`, `public-qa`, `finance-integrity`).

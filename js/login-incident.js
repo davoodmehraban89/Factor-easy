@@ -70,7 +70,8 @@
     if (open === false) el.hidden = true;
   }
   function report(){
-    const lines = ['گزارش ورود فینورا', 'نسخهٔ صفحه: ' + (window.FinoraBuildStamp || 'نامشخص')];
+    const metaStamp = document.querySelector('meta[name="finora-build"]')?.getAttribute('content') || '';
+    const lines = ['گزارش ورود فینورا', 'نسخهٔ صفحه: ' + (window.FinoraBuildStamp || metaStamp || 'نامشخص')];
     if (history.length) {
       const last = history[history.length - 1];
       const STAGE_LABEL2 = Object.assign({}, STAGE_LABEL);
@@ -120,6 +121,8 @@
       code: '',
     };
     current = tool;
+    const retry = document.getElementById('auth-retry-login');
+    if (retry) retry.hidden = true;
     push('FORM_READY', 'تلاش #' + tool.id + ' (' + tool.kind + ')');
     arm(tool, 'formReady');
     refreshButtons();
@@ -148,7 +151,12 @@
     const label = isKey ? String(keyOrMs).toUpperCase() : String(tool.stage || 'STAGE');
     tool.timer = setTimeout(() => {
       if (tool.finished) return;
-      fail(tool, 'TIMEOUT_' + label, 'مهلت ' + ms + 'ms گذشت');
+      const code = 'TIMEOUT_' + label;
+      fail(tool, code, 'مهلت ' + ms + 'ms گذشت');
+      if (typeof setAuthLoginStatus === 'function') {
+        setAuthLoginStatus('مهلت ' + (STAGE_LABEL[tool.stage] || 'ورود') +
+          ' پایان یافت. می‌توانید دوباره تلاش کنید. (' + code + ')', 'error');
+      }
     }, ms);
   }
   function finish(tool, outcome, code, stageDetail){
@@ -182,7 +190,11 @@
     const stageName = tool.stage;
     tool.failedStage = stageName;
     finish(tool, 'failed', code, stageName + (detail ? ' · ' + detail : ''));
+    // پایان تلاش با مهلت: اول گزارش/پیام خطا ثبت می‌شود، بعد کار در حال اجرا
+    // واقعاً متوقف می‌شود؛ ترتیب برعکس باعث می‌شد کارِ متوقف‌شده آخرین وضعیت
+    // («در حال دریافت…») را روی پیام خطا بنویسد.
     if (typeof window.finoraLoginFailure === 'function') window.finoraLoginFailure(code, stageName, tool.id);
+    try { if (typeof window.__finoraAbortActiveEntry === 'function') window.__finoraAbortActiveEntry(); } catch (_) {}
   }
   function cancel(tool, reason){
     if (!tool || tool.finished) return;
@@ -254,8 +266,13 @@
     if (retry && !retry.dataset.wired) {
       retry.dataset.wired = '1';
       retry.addEventListener('click', () => {
-        if (typeof window.authBusy !== 'undefined' && window.authBusy) return;
-        retry.hidden = true;
+        // A failed required script cannot be replayed safely into a partially
+        // initialized document. Start a fresh document and restore the SDK session.
+        const startup = window.FinoraStartupStatus;
+        if (startup?.blockingPagesAssetFailed || startup?.failedExtensionCount > 0) {
+          window.location.reload();
+          return;
+        }
         if (typeof window.handleLogin === 'function') window.handleLogin();
       });
     }
@@ -270,9 +287,8 @@
       });
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
-  else wire();
-  setInterval(wire, 1500);
+  wire(); // The auth form precedes this script, including while ERP downloads stall.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, {once:true});
 
   // ------------------------------------------------------------------
   // نگهبان همگام: اگر خروجی handleLogin اصلاً شروع نشود (مثلاً نسخهٔ قدیمی یا

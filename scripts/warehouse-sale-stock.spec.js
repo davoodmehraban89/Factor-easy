@@ -27,6 +27,9 @@ async function openApp(page){
     const p=args.p_payload||{};
     attempts++;
     if(state.refuse)return {error:{message:state.refuse,code:'22023'}};
+    order.push('move:'+(args.p_payload&&args.p_payload.itemCode));
+    if(state.refuseRow&&args.p_payload&&args.p_payload.itemCode===state.refuseRow)
+      return {error:{message:'FINORA_STOCK_INSUFFICIENT: available 0 requested 1',code:'22023'}};
     const key=String(p.idempotencyKey||'');
     // قرارداد واقعی finora_stock_move: کلید idempotency تکراری => همان حرکت
     // برگردانده می‌شود و حرکت تازه‌ای ثبت نمی‌شود. تفکیک «فراخوانی» از
@@ -37,6 +40,8 @@ async function openApp(page){
     moves.push(rec);
     return {data:{ok:true,movementId:rec.movementId,duplicate:false},error:null};
   };
+  const order=[];
+  await page.exposeFunction('qaOrder',k=>{order.push(k);});
   await page.exposeFunction('qaStockMove',stockMove);
   // قرارداد فروش اتمیک: گردش انبار و سند در یک درخواست. همان سه ادعا را
   // می‌سنجد: یک حرکت به‌ازای هر ردیف، رد موجودی ⇒ نه سند و نه حرکت، و تکرار ⇒
@@ -47,6 +52,9 @@ async function openApp(page){
     const lines=payload.stockLines||[];
     // رد موجودی پیش از هر نوشتنی سنجیده می‌شود.
     if(state.refuse)return {error:{message:state.refuse,code:'22023'}};
+    order.push('move:'+(args.p_payload&&args.p_payload.itemCode));
+    if(state.refuseRow&&args.p_payload&&args.p_payload.itemCode===state.refuseRow)
+      return {error:{message:'FINORA_STOCK_INSUFFICIENT: available 0 requested 1',code:'22023'}};
     const recorded=[];
     for(const l of lines){
       const moveArgs={p_payload:{warehouseCode:payload.warehouseCode,itemCode:l.itemCode,kind:'out',
@@ -63,6 +71,7 @@ async function openApp(page){
   });
   const postTo=async args=>{
     const ev=args.p_event||{};
+    await order.push('post');
     const existing=[...server.values()].find(r=>r.collection==='journalVouchers'&&r.data.sourceType===ev.sourceType&&r.data.sourceId===ev.sourceId);
     if(existing)return {data:{ok:true,idempotent:true,voucherId:existing.id,sourceLinked:true},error:null};
     return {data:{ok:true,idempotent:false,voucherId:'JV-SALE',sourceLinked:true},error:null};
@@ -85,7 +94,7 @@ async function openApp(page){
     };
     await enterApp();await pullAll();
   });
-  return {server,moves,state,attempts:()=>attempts,saleAttempts:()=>saleAttempts};
+  return {server,moves,state,order,attempts:()=>attempts,saleAttempts:()=>saleAttempts};
 }
 
 async function seedFixture(page){
@@ -109,7 +118,7 @@ async function seedFixture(page){
 async function finalizeSale(page,id){
   return await page.evaluate(async x=>{
     try{ const v=await finalizeInvoiceDocument(x); return {ok:true,voucherId:v}; }
-    catch(e){ return {ok:false,error:String(e.message)}; }
+    catch(e){ return {ok:false,error:String(e.message),code:String((e&&e.code)||'')}; }
   },id);
 }
 
@@ -172,4 +181,80 @@ test('repeating the same sale never moves the stock twice',async({page})=>{
   // idempotency می‌رود و سرور آن را تکراری می‌شناسد.
   expect(after.length).toBe(firstOut);
   expect(after.map(m=>String(m.idempotencyKey||''))).toEqual(firstKeys);
+});
+
+test('a two-item sale moves only the rows the server accepted, and a failing second row leaves the first out of the ledger',async({page})=>{
+  const {moves,state,server,attempts}=await openApp(page);
+  await seedFixture(page);
+  await page.evaluate(()=>{
+    datastore.products.push({id:'P2',ownerUserId:currentUser.id,companyId:'CO-P3',name:'کالای دوم',code:'SKU-2',unit:'عدد',sale_price:500,salePrice:500,purchase_price:300,stock:50,isActive:true,type:'goods'});
+    datastore.invoices=[{id:'INV-P3D',ownerUserId:currentUser.id,companyId:'CO-P3',kind:'formal',number:'P3-4',date:getJalaliNumeric(),
+      warehouseId:'WH1',contactName:'مشتری آزمون',items:[{productId:'P1',qty:1,price:1000},{productId:'P2',qty:1,price:500}],
+      itemsText:'کالای آزمون و کالای دوم',grandTotal:1500,vat:0,accountingStatus:'draft',documentStatus:'draft'}];
+    refreshAllSurfaces();
+  });
+  // فروش دوکالایی سالم: دقیقاً دو حرکت، یکی برای هر ردیف، با کد کالای خودش.
+  expect((await finalizeSale(page,'INV-P3D')).ok).toBe(true);
+  const out=moves.filter(m=>m.kind==='out');
+  expect(out.length).toBe(2);
+  expect(out.map(m=>m.itemCode).sort()).toEqual(['SKU-1','SKU-2']);
+  expect(out.every(m=>m.sourceId==='INV-P3D')).toBe(true);
+
+  // حالا ردیف دوم روی سرور رد می‌شود: اولین حرکت ثبت شده، دومی نه، و سند هم
+  // نباید ساخته شود (در غیر این صورت دفتر از انبار جدا می‌ماند).
+  const before=moves.length;
+  const vouchersBefore=server.size;
+  state.refuseRow='SKU-2';
+  await page.evaluate(()=>{
+    datastore.invoices.push({id:'INV-P3E',ownerUserId:currentUser.id,companyId:'CO-P3',kind:'formal',number:'P3-5',date:getJalaliNumeric(),
+      warehouseId:'WH1',contactName:'مشتری آزمون',items:[{productId:'P1',qty:1,price:1000},{productId:'P2',qty:1,price:500}],
+      itemsText:'کالای آزمون و کالای دوم',grandTotal:1500,vat:0,accountingStatus:'draft',documentStatus:'draft'});
+    refreshAllSurfaces();
+  });
+  const failed=await finalizeSale(page,'INV-P3E');
+  expect(failed.ok).toBe(false);
+  const attempted=moves.slice(before);
+  expect(attempted.filter(m=>m.kind==='out'&&m.itemCode==='SKU-2').length).toBe(0);
+  // درخواست به سرور رسیده است
+  expect(attempts()).toBeGreaterThan(0);
+  const invState=await page.evaluate(()=>{
+    const i=getMyInvoices().find(x=>x.id==='INV-P3E')||{};
+    return {accountingStatus:i.accountingStatus||'',documentStatus:i.documentStatus||''};
+  });
+  expect(invState.accountingStatus==='posted').toBe(false);
+  expect(invState.documentStatus).not.toBe('posted');
+});
+
+test('without the atomic sale contract the sale stops before any write',async({page})=>{
+  // این گیت قبلاً عکسِ قرارداد را می‌سنجید: «بدون postSale، انبار حرکت می‌کند و
+  // بعد سند نوشته می‌شود». همان رفتار در دور ششم به‌عنوان نقص بسته شد (بند ۲):
+  // نوشتن‌های مستقل می‌توانستند نیمه‌کاره بمانند. انتظار فعلی = توقف پیش از
+  // نخستین نوشتن، با کد SALE_ATOMIC_REQUIRED و پیام فارسی.
+  const {moves,state,order,server}=await openApp(page);
+  await seedFixture(page);
+  await page.evaluate(()=>{
+    datastore.products.push({id:'P2',ownerUserId:currentUser.id,companyId:'CO-P3',name:'کالای دوم',code:'SKU-2',unit:'عدد',sale_price:500,salePrice:500,purchase_price:300,stock:50,isActive:true,type:'goods'});
+    // مسیر جایگزین: موتور قرارداد اتمیک فروش را ندارد.
+    delete window.FinoraPostingEngine.postSale;
+    datastore.invoices=[{id:'INV-P3F',ownerUserId:currentUser.id,companyId:'CO-P3',kind:'formal',number:'P3-6',date:getJalaliNumeric(),
+      warehouseId:'WH1',contactName:'مشتری آزمون',items:[{productId:'P1',qty:1,price:1000},{productId:'P2',qty:1,price:500}],
+      itemsText:'کالای آزمون و کالای دوم',grandTotal:1500,vat:0,accountingStatus:'draft',documentStatus:'draft'}];
+    refreshAllSurfaces();
+  });
+  const vouchers=()=>[...server.values()].filter(r=>r.collection==='journalVouchers').length;
+  const before=vouchers();
+  const blocked=await finalizeSale(page,'INV-P3F');
+  // ۱) رد شدن با کد قرارداد، و ۲) هیچ نوشتنی: نه حرکت انبار، نه سند، نه ترتیب کهنه.
+  expect(blocked.ok).toBe(false);
+  expect(blocked.code).toBe('SALE_ATOMIC_REQUIRED');
+  expect(order.filter(x=>x.startsWith('move:')).length).toBe(0);
+  expect(order).not.toContain('post');
+  expect(vouchers()).toBe(before);
+  expect(moves.length).toBe(0);
+  // فاکتور هم دست‌نخورده می‌ماند (پیش‌نویس).
+  const invState=await page.evaluate(()=>{
+    const i=getMyInvoices().find(x=>x.id==='INV-P3F')||{};
+    return {accountingStatus:i.accountingStatus||'',documentStatus:i.documentStatus||''};
+  });
+  expect(invState.accountingStatus).toBe('draft');
 });

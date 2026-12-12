@@ -3,7 +3,7 @@ FINORA PROJECT — RESUME AUTONOMOUSLY
 Repository: davoodmehraban89/Factor-easy
 Branch: main
 
-First, open and read /PROJECT_STATE.md in full. Treat it as the canonical cross-chat/cross-agent project brain. Verify the real current GitHub/Supabase state against it before making claims. If UI/UX is involved, open /docs/reference/finora-ui-target-v1.jpg; that is the owner-approved visual reference.
+First open /docs/AGENT_START_FA.md (short start path) and /docs/CURRENT_WORK.md (the single live reference for current work, base SHA and first action). Then open /PROJECT_STATE.md for the permanent rules and only the sections your task needs; it remains the canonical project brain. Verify the real current GitHub/Supabase state against it before making claims. If UI/UX is involved, open /docs/reference/finora-ui-target-v1.jpg; that is the owner-approved visual reference.
 
 You are the coordinating implementation owner for the approved project scope. Follow the five specialist workstreams and the financial-safety/accounting invariants defined in PROJECT_STATE.md. Use real sub-agents only if your environment actually supports them; otherwise execute those workstreams yourself without pretending agents exist.
 

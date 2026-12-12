@@ -13,6 +13,6 @@ function ensureOrgShell(){
   if(b)b.style.display=multiple?'':'none';
   window.refreshFinoraOrganizationAccessButton?.();
 }
-const baseEnter=enterApp;enterApp=async function(authUser){const r=await baseEnter(authUser);ensureOrgShell();return r};
+const baseEnter=enterApp;enterApp=async function(authUser,options){const r=await baseEnter(authUser,options);ensureOrgShell();return r};
 const baseRefresh=refreshAllSurfaces;refreshAllSurfaces=function(){const r=baseRefresh();ensureOrgShell();return r};
 })();

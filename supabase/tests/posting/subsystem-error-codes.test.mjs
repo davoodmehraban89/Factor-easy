@@ -60,8 +60,19 @@ async function expectErr(fn, code) {
   catch (e) { return {ok: e.message.includes(code), detail: e.message.split('\n')[0].slice(0, 120)}; }
 }
 
+// اصلاح SIGKILL: هر نمونهٔ PGlite حدود ۲۲۰MB RSS می‌گیرد و close() حافظهٔ WASM را
+// آزاد نمی‌کند (سنجیده شد: ۶ نمونه ⇒ رشد خطی تا OOM). این فایل ۱۲ سناریو دارد و
+// پیش از این ۱۱ نمونه می‌ساخت؛ روی میزبان ۲GB، OOM killer فرایند را وسط فایل
+// می‌کشت و شکست در سناریوی ۵ ظاهر می‌شد — بی‌هیچ ارتباطی با خود سناریو.
+//
+// اصلاح: **یک** نمونهٔ مشترک که میان سناریوها با `drop schema public cascade`
+// بازنشانی می‌شود (سنجش: ۶ دور متوالی ⇒ RSS ثابت ۷۶۵MB، بدون رشد). جداسازی
+// سناریوها حفظ می‌شود و هیچ سنجه‌ای حذف نشد.
+let sharedDb = null;
 async function baseDb(migrations) {
-  const db = new PGlite();
+  if (!sharedDb) sharedDb = new PGlite();
+  else await sharedDb.exec('drop schema if exists public cascade; create schema public;');
+  const db = sharedDb;
   await installSupabaseCompat(db, {ownerId: U});
   await installRecordsSchema(db);
   await installExistingRepoGuards(db);
@@ -250,7 +261,10 @@ async function main() {
 
 }
 
-main().then(() => {
+// بستن همهٔ نمونه‌ها پیش از گزارش و خروج — همان اصلاح که SIGKILL را رفع می‌کند.
+const closeAll = async () => { try { if (sharedDb) await sharedDb.close(); } catch (_) {} sharedDb = null; };
+
+main().then(async () => {
 console.log('\n================ SUMMARY ================');
 const passed = results.filter(r => r.ok).length;
 console.log(`TOTAL ${results.length} | PASS ${passed} | FAIL ${results.length - passed}`);
@@ -258,8 +272,10 @@ if (failures) {
   console.log('\nFAILED:');
   results.filter(r => !r.ok).forEach(r => printLine('FAILED', String(r.id), '', String(r.code || '')));
 }
+  await closeAll();
   process.exit(failures ? 1 : 0);
-}).catch((e) => {
+}).catch(async (e) => {
   console.log('\nHARNESS_ERROR: ' + (e && e.message ? String(e.message).slice(0,400) : String(e)));
+  await closeAll();
   process.exit(2);
 });

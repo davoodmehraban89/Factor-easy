@@ -40,8 +40,10 @@ function renderDocumentManagement(){
     .sort((a,b)=>String(b.createdAt||b.date||'').localeCompare(String(a.createdAt||a.date||'')));
   cashBody.innerHTML=payments.length?payments.map(p=>{
    const state=paymentPostingStatus(p),id=esc(p.id),attr=' data-doc-kind="treasury" data-doc-id="'+id+'"';
-   const label=({posted:'قطعی',reversed:'ابطال‌شده',legacy_review:'قدیمی، نیازمند تطبیق'})[state]||'نیازمند بررسی';
-   const actions=state==='posted'&&paymentCanAmend(p)?
+   const label=({posted:'قطعی',draft:'پیش‌نویس',reversed:'ابطال‌شده',legacy_review:'قدیمی، نیازمند تطبیق'})[state]||'نیازمند بررسی';
+   const actions=state==='draft'?
+     '<button class="btn btn-secondary btn-inline" data-doc-action="edit"'+attr+'>ویرایش موقت</button> <button class="btn btn-success btn-inline" data-doc-action="post"'+attr+'>قطعی‌سازی</button>':
+     state==='posted'&&paymentCanAmend(p)?
      '<button class="btn btn-secondary btn-inline" data-doc-action="edit"'+attr+'>اصلاح</button> <button class="btn btn-danger btn-inline" data-doc-action="cancel"'+attr+'>ابطال ثبت</button>':
      state==='reversed'?'ثبت حسابداری خنثی شده است':'نیازمند تطبیق';
    return '<tr><td>'+esc(p.date||'—')+'</td><td>'+esc(p.direction==='outbound'?'پرداخت':'دریافت')+'</td><td>'+esc(p.contactName||'—')+'</td><td>'+Number(p.amount||0).toLocaleString('fa-IR')+'</td><td>'+esc(p.reference||'—')+'</td><td>'+esc(label)+'</td><td>'+actions+'</td></tr>';
@@ -58,6 +60,7 @@ document.addEventListener('click',async event=>{
    switchView('view-payments');renderPayments();return editPayment(p.id);
   }
   if(button.dataset.docAction==='cancel')return cancelPostedPaymentUi(p.id);
+  if(button.dataset.docAction==='post')return paymentFinalizeAction(p.id);
   return;
  }
  if(button.dataset.docKind==='purchase'){
