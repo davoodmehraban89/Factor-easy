@@ -109,6 +109,16 @@ jobs:
         run: node scripts/build-stamp-check.mjs
       - name: Migration SQL parse (a migration that cannot run does not exist)
         run: node scripts/migration-sql-parse-check.mjs
+      - name: Voucher numbering (ref/draft/final, burned numbers, backfill)
+        run: node supabase/tests/posting/voucher-numbering.test.mjs
+      - name: Voucher numbering client contract (no local max+1)
+        run: node supabase/tests/posting/voucher-numbering-client.test.mjs
+      - name: Voucher lifecycle (no born-posted, SoD, audit, review gate)
+        run: node supabase/tests/posting/voucher-lifecycle.test.mjs
+      - name: Cheque direction vocabulary (UI inbound/outbound vs server received/paid)
+        run: node supabase/tests/posting/cheque-direction-vocabulary.test.mjs
+      - name: Voucher error-code contract (every new code is actually raised)
+        run: node supabase/tests/posting/voucher-error-contract.test.mjs
       - name: PGlite memory budget (a killed runner silently skips posting scenarios)
         run: node supabase/tests/posting/pglite-memory-budget.test.mjs
       - name: Error-code reference contract and debt
