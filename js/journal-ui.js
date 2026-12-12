@@ -4,7 +4,21 @@ function ensureJournalView(){
  <div class="card" data-finora-task="new"><h3>ثبت سند حسابداری</h3><div class="form-row"><div class="form-group"><label>شماره سند</label><input id="je-number" class="form-control" placeholder="خودکار"></div><div class="form-group"><label>تاریخ</label><input id="je-date" class="form-control"></div><div class="form-group"><label>نوع سند</label><select id="je-voucher-type" class="form-control"><option value="manual">عادی</option><option value="adjustment">اصلاحی</option><option value="opening">افتتاحیه</option><option value="closing">اختتامیه</option></select></div><div class="form-group"><label>مرجع</label><input id="je-reference" class="form-control" placeholder="شماره فاکتور/قرارداد/نامه"></div></div>
  <div class="form-row"><div class="form-group" style="flex:1"><label>شرح سند</label><input id="je-desc" class="form-control"></div></div><div id="je-lines"></div>
  <div id="je-totals" class="af-hint" style="margin:10px 0;font-weight:700"></div><input type="hidden" id="je-edit-voucher-id" value=""><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-secondary" onclick="jeAddRow()">＋ آرتیکل</button><button id="je-save-draft-button" class="btn btn-success" onclick="jeSaveManual()">ثبت پیش‌نویس</button><button id="je-cancel-edit-button" class="btn btn-secondary" onclick="jeClearManualForm()" style="display:none">انصراف از ویرایش</button></div></div>
- <div class="card" data-finora-task="register"><h3>فهرست اسناد حسابداری</h3><div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>نوع</th><th>مرجع</th><th>شرح</th><th>وضعیت</th><th>بدهکار</th><th>بستانکار</th><th>منبع</th><th>عملیات</th></tr></thead><tbody id="je-vouchers"></tbody></table></div></div>
+ <div class="card no-print" id="je-queues">
+<h3>صف کار سند</h3>
+<p class="af-hint">این دو صف نشان می‌دهند کدام سند منتظر شماست. سندی که در صف بازبینی است باید بازبینی شود و سندی که در صف قطعی‌سازی است باید قطعی یا رد شود. تنظیم اجباری بودن این دو مرحله در سطح هر شرکت است.</p>
+<div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+ <div>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>منتظر بازبینی</b><span class="badge badge-warning" id="je-review-count">۰</span></div>
+  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-review-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
+ </div>
+ <div>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>منتظر قطعی‌سازی</b><span class="badge badge-warning" id="je-finalize-count">۰</span></div>
+  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-finalize-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
+ </div>
+</div>
+</div>
+<div class="card" data-finora-task="register"><h3>فهرست اسناد حسابداری</h3><div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>نوع</th><th>مرجع</th><th>شرح</th><th>وضعیت</th><th>بدهکار</th><th>بستانکار</th><th>منبع</th><th>عملیات</th></tr></thead><tbody id="je-vouchers"></tbody></table></div></div>
  <div class="card" data-finora-task="documents"><h3>مدیریت اسناد — فروش، خرید، دریافت و پرداخت</h3>
  <p class="af-hint">«اصلاح» همان سند را در فرم اصلی باز می‌کند. هنگام ذخیره، سابقه حسابداری به‌صورت قابل‌ردیابی حفظ می‌شود؛ بازکردن یا انصراف هیچ ثبت جدیدی ایجاد نمی‌کند. دریافت/پرداختِ دارای تخصیص به فاکتور یا چک، ابتدا نیازمند تطبیق مستقل است. ابطال فقط ثبت نرم‌افزاری را خنثی می‌کند و تراکنش واقعی بانکی را برگشت نمی‌دهد.</p>
  <label for="document-status-filter">نمایش وضعیت</label> <select id="document-status-filter" class="form-control" style="max-width:200px" onchange="renderDocumentManagement()"><option value="all">همه</option><option value="draft">پیش‌نویس</option><option value="posted">قطعی</option><option value="reversed">ابطال/برگشت‌شده</option><option value="legacy_review">قدیمی و نیازمند تطبیق</option></select>
@@ -61,8 +75,55 @@ function jeCopyVoucherUi(id){try{const v=jeCopyVoucherToDraft(id,getJalaliNumeri
 function jeDeleteUi(id){if(!confirm('پیش‌نویس حذف شود؟'))return;try{jeDeleteDraft(id);renderJournal()}catch(e){alert(e.message)}}
 function jeStatusLabel(v){return v==='draft'?'پیش‌نویس':v==='posted'?'قطعی':v==='reversed'?'برگشت‌شده':v}
 function jeTypeLabel(v){return({manual:'عادی',adjustment:'اصلاحی',opening:'افتتاحیه',closing:'اختتامیه',copy:'کپی',reversal:'برگشت'})[v]||v||'عادی'}
+// ── صف‌های بازبینی و قطعی‌سازی (فاز ۲ ادامه) ────────────────────────────────
+// صف از وضعیت سند پاسخ می‌دهد: submitted ⇒ منتظر بازبینی، reviewed ⇒ منتظر
+// قطعی‌سازی. اقدام‌ها از همان دروازهٔ سرور (finora_voucher_transition) می‌گذرند؛
+// کلاینت هیچ وضعیتی را خودش عوض نمی‌کند.
+function jeQueueRows(status, actionLabel, actionFn){
+ const companyId=(typeof dashboardCompanyId==='function'?dashboardCompanyId():'')||getMySettings().default_company_id||'';
+ const rows=getMyJournalVouchers().filter(v=>(!companyId||v.companyId===companyId)&&v.status===status);
+ if(!rows.length)return {html:'<tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr>',count:0};
+ return {count:rows.length,html:rows.map(v=>'<tr data-voucher="'+esc(v.id)+'"><td>'+esc(v.number||v.draftNumber||'—')+
+  '</td><td>'+esc(v.date||'—')+'</td><td>'+esc(v.description||'—')+
+  '</td><td>'+Number(v.totalDebit||0).toLocaleString('fa-IR')+
+  '</td><td><button class="btn btn-success btn-inline" onclick="'+actionFn+'(&quot;'+v.id+'&quot;)">'+actionLabel+'</button> '+
+  '<button class="btn btn-danger btn-inline" onclick="jeRejectUi(&quot;'+v.id+'&quot;)">رد</button></td></tr>').join('')};
+}
+function renderJournalQueues(){
+ if(!currentUser)return;
+ const review=jeQueueRows('submitted','تأیید بازبینی','jeReviewUi');
+ const finalize=jeQueueRows('reviewed','قطعی‌سازی','jeFinalizeUi');
+ const rb=document.getElementById('je-review-queue'),fb=document.getElementById('je-finalize-queue');
+ if(rb)rb.innerHTML=review.html;if(fb)fb.innerHTML=finalize.html;
+ const rc=document.getElementById('je-review-count'),fc=document.getElementById('je-finalize-count');
+ if(rc)rc.textContent=Number(review.count).toLocaleString('fa-IR');
+ if(fc)fc.textContent=Number(finalize.count).toLocaleString('fa-IR');
+}
+// اقدام‌های صف. اگر مسیر سرور در دسترس نباشد، صریح خطا می‌دهد — نه نوشتن محلی.
+function jeTransitionUi(voucherId,action,reason){
+ if(!requireWrite())return false;
+ const v=getMyJournalVouchers().find(x=>x.id===voucherId);
+ if(!v){alert('سند پیدا نشد.');return false;}
+ try{
+  if(typeof jeServerTransition==='function'){jeServerTransition(voucherId,action,reason);}
+  else{
+   // مسیر بدون سرور: همان گراف محلی، فقط برای محیط آزمون/آفلاین.
+   if(action==='submit'&&v.status!=='draft')throw new Error('فقط سند موقت قابل ارجاع است.');
+   if(action==='review'&&v.status!=='submitted')throw new Error('فقط سند ارسال‌شده قابل بازبینی است.');
+   if(action==='finalize'&&!['submitted','reviewed'].includes(v.status))throw new Error('این سند قابل قطعی‌سازی نیست.');
+   v.status=action==='submit'?'submitted':action==='review'?'reviewed':action==='finalize'?'posted':'draft';
+   v.statusChangedAt=new Date().toISOString();
+   if(reason)v.statusReason=reason;
+  }
+  saveDatastore();refreshAllSurfaces();return true;
+ }catch(e){alert('اقدام انجام نشد: '+String(e.message||e));return false;}
+}
+window.jeSubmitUi=function(id){return jeTransitionUi(id,'submit','برای بازبینی')};
+window.jeReviewUi=function(id){return jeTransitionUi(id,'review','بازبینی شد')};
+window.jeFinalizeUi=function(id){return jeTransitionUi(id,'finalize','')};
+window.jeRejectUi=function(id){const r=prompt('دلیل رد سند:');if(r===null)return false;return jeTransitionUi(id,'reject',r)};
 function renderJournal(){
- ensureJournalView();if(!currentUser)return;if(typeof afEnsureAccountingP0Compatibility==='function')afEnsureAccountingP0Compatibility();jeEnsureDefaultProfiles();const body=document.getElementById('je-vouchers'),vs=getMyJournalVouchers().slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));if(body)body.innerHTML=vs.length?vs.map(v=>'<tr><td>'+esc(v.number)+'</td><td>'+esc(v.date)+'</td><td>'+esc(jeTypeLabel(v.voucherType))+'</td><td>'+esc(v.reference||'—')+'</td><td>'+esc(v.description)+'</td><td>'+esc(jeStatusLabel(v.status))+'</td><td>'+Number(v.totalDebit).toLocaleString('fa-IR')+'</td><td>'+Number(v.totalCredit).toLocaleString('fa-IR')+'</td><td>'+esc(v.sourceType||'manual')+'</td><td>'+(v.status==='draft'?'<button class="btn btn-success btn-inline" onclick="jePostUi(\''+v.id+'\')">قطعی</button> '+(v.sourceType==='manual'&&!v.sourceId?'<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\''+v.id+'\')">ویرایش موقت</button> ':'')+'<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\''+v.id+'\')">حذف موقت</button> ':v.status==='posted'?(v.sourceType==='manual'&&!v.sourceId&&v.voucherType!=='reversal'?'<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\''+v.id+'\')">برگشت به موقت</button> <button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\''+v.id+'\')">ابطال</button> ':'<button class="btn btn-secondary btn-inline" onclick="jeReverseUi(\''+v.id+'\')">سند معکوس</button> '):'')+'<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\''+v.id+'\')">کپی</button></td></tr>').join(''):'<tr><td colspan="10" class="af-empty">سندی ثبت نشده است.</td></tr>';
+ ensureJournalView();renderJournalQueues();if(!currentUser)return;if(typeof afEnsureAccountingP0Compatibility==='function')afEnsureAccountingP0Compatibility();jeEnsureDefaultProfiles();const body=document.getElementById('je-vouchers'),vs=getMyJournalVouchers().slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));if(body)body.innerHTML=vs.length?vs.map(v=>'<tr><td>'+esc(v.number)+'</td><td>'+esc(v.date)+'</td><td>'+esc(jeTypeLabel(v.voucherType))+'</td><td>'+esc(v.reference||'—')+'</td><td>'+esc(v.description)+'</td><td>'+esc(jeStatusLabel(v.status))+'</td><td>'+Number(v.totalDebit).toLocaleString('fa-IR')+'</td><td>'+Number(v.totalCredit).toLocaleString('fa-IR')+'</td><td>'+esc(v.sourceType||'manual')+'</td><td>'+(v.status==='draft'?'<button class="btn btn-success btn-inline" onclick="jePostUi(\''+v.id+'\')">قطعی</button> '+(v.sourceType==='manual'&&!v.sourceId?'<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\''+v.id+'\')">ویرایش موقت</button> ':'')+'<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\''+v.id+'\')">حذف موقت</button> ':v.status==='posted'?(v.sourceType==='manual'&&!v.sourceId&&v.voucherType!=='reversal'?'<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\''+v.id+'\')">برگشت به موقت</button> <button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\''+v.id+'\')">ابطال</button> ':'<button class="btn btn-secondary btn-inline" onclick="jeReverseUi(\''+v.id+'\')">سند معکوس</button> '):'')+'<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\''+v.id+'\')">کپی</button></td></tr>').join(''):'<tr><td colspan="10" class="af-empty">سندی ثبت نشده است.</td></tr>';
  const tb=document.getElementById('je-trial'),rows=jeTrialBalance();if(tb)tb.innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.title)+'</td><td>'+x.debit.toLocaleString('fa-IR')+'</td><td>'+x.credit.toLocaleString('fa-IR')+'</td><td>'+x.balance.toLocaleString('fa-IR')+'</td></tr>').join(''):'<tr><td colspan="5" class="af-empty">گردشی وجود ندارد.</td></tr>';
  const d=document.getElementById('je-date');if(d&&!d.value)d.value=getJalaliNumeric();if(!document.querySelector('#je-lines .je-line')){jeAddRow();jeAddRow()}jeUpdateTotals();if(typeof renderDocumentManagement==='function')renderDocumentManagement();
 }

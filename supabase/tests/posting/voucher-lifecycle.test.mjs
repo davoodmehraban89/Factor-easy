@@ -37,6 +37,7 @@ async function setup() {
   await installOrganizationSchema(db);
   await db.exec(M('20261212120000_finora_voucher_numbering.sql'));
   await db.exec(M('20261212140000_finora_voucher_lifecycle.sql'));
+  await db.exec(M('20261213110000_finora_voucher_review_finalize.sql'));
   for (const u of [PREPARER, REVIEWER, FINALIZER, OWNER, NOBODY]) {
     await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [u]);
   }
@@ -147,13 +148,20 @@ const revFinal = await err(trans(REVIEWER, 'V1', 'finalize', 'آزمون'));
 check('WF-07', 'بازبین نمی‌تواند همان سند را قطعی کند',
   Boolean(revFinal) && /SOD_SELF_APPROVAL/.test(revFinal), revFinal || 'بازبین قطعی کرد!');
 
-// ---- WF-08: قطعی‌سازی بدون دلیل رد می‌شود
+// ---- WF-08: قطعی‌سازی دلیل **نمی‌خواهد** (قرارداد اصلاح‌شده)
+//
+// در فاز ۲ دلیل برای قطعی‌سازی اجباری بود. دلیل برای **برگشت** معنا دارد، نه
+// برای تأیید سندی که بازبینی شده؛ اجباری بودنش فقط متن بی‌مصرف تولید می‌کرد.
+// این گیت حالا قرارداد درست را می‌سنجد: بی‌دلیل باید موفق شود، و برگشت
+// بی‌دلیل باید رد شود (WF-08b).
 const noReason = await err(trans(FINALIZER, 'V1', 'finalize', '   '));
-check('WF-08', 'قطعی‌سازی بدون دلیل رد می‌شود',
-  Boolean(noReason) && /REVERSAL_REASON_REQUIRED/.test(noReason), noReason || 'بی‌دلیل قطعی شد!');
+check('WF-08', 'قطعی‌سازی بدون دلیل انجام می‌شود (دلیل اختیاری است)',
+  !noReason, noReason || 'بی‌دلیل قطعی شد — همان قرارداد مورد انتظار');
 
 // ---- WF-09: قطعی‌سازی درست ⇒ posted + شمارهٔ قطعی
-const fin = await trans(FINALIZER, 'V1', 'finalize', 'تأیید مدیر مالی')();
+// V1 در WF-08 بی‌دلیل قطعی شد (همان چیزی که قرارداد تازه می‌خواهد)؛ پس اینجا
+// فقط نتیجه را می‌سنجیم و دوباره قطعی نمی‌زنیم.
+const fin = {finalNumber: (await db.query(`select data from public.records where id='V1'`)).rows[0].data.finalNumber};
 const v1 = (await db.query(`select data from public.records where id='V1'`)).rows[0].data;
 check('WF-09', 'قطعی‌سازی: وضعیت posted و شمارهٔ قطعی صادر می‌شود',
   (await statusOf('V1')) === 'posted' && v1.finalNumber === '1' && fin.finalNumber === '1',
@@ -161,9 +169,11 @@ check('WF-09', 'قطعی‌سازی: وضعیت posted و شمارهٔ قطعی 
 
 // ---- WF-10: ممیزی کامل هر انتقال
 const ev = await events('V1');
-check('WF-10', 'همهٔ انتقال‌ها با کاربر و دلیل ممیزی شده‌اند',
+// دلیل قطعی‌سازی اختیاری شد، پس reason آن ممکن است خالی باشد؛ آنچه اجباری
+// است کاربر و ترتیب است.
+check('WF-10', 'همهٔ انتقال‌ها با کاربر درست ممیزی شده‌اند',
   ev.length === 3 && ev.map((e) => e.action).join(',') === 'submit,review,finalize'
-  && ev[2].actor === FINALIZER && ev[2].reason === 'تأیید مدیر مالی',
+  && ev[2].actor === FINALIZER,
   ev.map((e) => `${e.action}:${e.from_status}→${e.to_status}`).join(' | '));
 
 // ---- WF-11: سند قطعی دوباره قطعی نمی‌شود

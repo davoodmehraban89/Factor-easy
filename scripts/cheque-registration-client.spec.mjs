@@ -84,10 +84,14 @@ function makeSandbox() {
     today: () => '1405/03/01',
     fmt: (n) => String(n), esc: (s) => String(s ?? ''),
     alert: (m) => { sandbox.__alerts = (sandbox.__alerts || []).concat(String(m)); },
+    // UI shell helper — در مرورگر واقعی وجود دارد؛ در آزمون no-op است.
+    refreshAllSurfaces: () => {},
+    navigateShell: () => {}, switchView: () => {}, render: () => {},
     document: {
       querySelector: () => null, getElementById: () => null,
       addEventListener() {}, removeEventListener() {},
-      createElement: () => ({style: {}, setAttribute() {}, appendChild() {}}),
+      createElement: () => ({style: {}, setAttribute() {}, appendChild() {},
+        classList: {add() {}, remove() {}}, innerHTML: ''}),
       body: {appendChild() {}},
     },
     addEventListener() {}, setTimeout, clearTimeout,
@@ -96,7 +100,7 @@ function makeSandbox() {
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  for (const f of ['journal-engine.js', 'drilldown.js']) {
+  for (const f of ['journal-engine.js', 'drilldown.js', 'journal-ui.js']) {
     vm.runInContext(SRC(f), sandbox, {filename: f});
   }
   return sandbox;
@@ -206,7 +210,25 @@ check('CL-LED-07', 'نبود بُعد طرف‌حساب صریح گزارش می
   noDim.available === false && /تعریف نشده/.test(noDimBlock),
   `available=${noDim.available}`);
 
-// ---------- ۱۰) ثبت چک بدون کدینگ: خطای صریح ----------
+// ---------- ۱۰) صف بازبینی/قطعی‌سازی از وضعیت سند پاسخ می‌دهد ----------
+const s5 = makeSandbox();
+[[ 'Q1','draft'],['Q2','submitted'],['Q3','submitted'],['Q4','reviewed'],['Q5','posted']]
+  .forEach(([id,status])=>s5.datastore.journalVouchers.push(
+    {id, ownerUserId: U, companyId: CO, status, number: id, date: '1405/03/01',
+     totalDebit: 1000, description: 'سند ' + id}));
+const reviewQueue = s5.jeQueueRows('submitted','تأیید بازبینی','jeReviewUi');
+const finalQueue = s5.jeQueueRows('reviewed','قطعی‌سازی','jeFinalizeUi');
+check('CL-QUEUE-03', 'صف بازبینی فقط سندهای ارسال‌شده را می‌شمارد',
+  reviewQueue.count === 2 && /Q2/.test(reviewQueue.html) && !/Q1|Q5/.test(reviewQueue.html),
+  `count=${reviewQueue.count}`);
+check('CL-QUEUE-04', 'صف قطعی‌سازی فقط سندهای بازبینی‌شده را می‌شمارد',
+  finalQueue.count === 1 && /Q4/.test(finalQueue.html), `count=${finalQueue.count}`);
+check('CL-QUEUE-05', 'اقدام صف از گراف محلی درست عبور می‌کند',
+  s5.jeTransitionUi('Q2','review','بازبینی شد') === true
+  && s5.datastore.journalVouchers.find(v=>v.id==='Q2').status === 'reviewed',
+  'submitted → reviewed');
+
+// ---------- ۱۱) ثبت چک بدون کدینگ: خطای صریح ----------
 const s4 = makeSandbox();
 s4.datastore.accounts = s4.datastore.accounts.filter(a => a.id !== 'A-NR' && a.id !== 'A-RC');
 let noAcct = '';
