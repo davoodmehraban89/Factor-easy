@@ -1,0 +1,26 @@
+-- psql -X -v org=UUID -v owner=UUID -f scripts/working-book/seed.psql
+-- One consistent snapshot; fail closed if a tenant already has a working book.
+\set ON_ERROR_STOP on
+begin isolation level repeatable read;
+select set_config('finora.workbook_org', :'org', true), set_config('finora.workbook_owner', :'owner', true);
+\ir snapshot.sql
+insert into public.finora_working_books(organization_id,owner_id,company_id)
+select organization_id,owner_id,id from public.records
+where organization_id=:'org'::uuid and owner_id=:'owner'::uuid and collection='companies';
+insert into public.finora_working_drafts(book_id,source_collection,source_id,snapshot)
+select b.id,s.collection,s.source_id,s.snapshot from work_source s join public.finora_working_books b
+on b.organization_id=:'org'::uuid and b.owner_id=:'owner'::uuid and b.company_id=s.company_id;
+do $$
+declare src_count integer; loaded integer;
+begin
+  select count(*) into src_count from public.records where organization_id=current_setting('finora.workbook_org')::uuid
+   and owner_id=current_setting('finora.workbook_owner')::uuid and collection in ('invoices','purchases','journalVouchers','cheques','payments','expenses');
+  select count(*) into loaded from work_source;
+  if src_count<>loaded or loaded=0 then raise exception 'Missing work sources'; end if;
+  if exists(select from work_source s where collection='journalVouchers' and (
+    jsonb_typeof(snapshot->'lines') is distinct from 'array' or
+    (select count(*)<2 or sum((x->>'debit')::numeric)<>sum((x->>'credit')::numeric)
+       or sum((x->>'debit')::numeric) is distinct from (s.snapshot->>'amount')::numeric
+     from jsonb_array_elements(nullif(snapshot->'lines','null'::jsonb)) x))) then raise exception 'Unbalanced working voucher'; end if;
+end $$;
+commit;
