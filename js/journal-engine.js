@@ -61,9 +61,17 @@ function jeCreateDraft(input){
  // فاز ۱: `number` قدیمی فقط برای سازگاری نگه داشته می‌شود و از سرور می‌آید.
  // refNumber و draftNumber اجباری‌اند و از finora_voucher_assign_numbers می‌آیند؛
  // اگر سرور شماره نداده باشد، سند ساخته نمی‌شود (نه با عدد حدسی).
- const refNumber=String(input.refNumber||'').trim(),draftNumber=String(input.draftNumber||'').trim();
+ // فاز ۱: شمارهٔ عطف/موقت مرجعش سرور است. اگر فراخواننده نداده باشد، همان
+ // قاعدهٔ سرور به‌صورت محلی اعمال می‌شود (بیشینهٔ موجود + ۱، بدون تکرار) تا
+ // مسیرهای داخلی (حقوق، تنخواه، استهلاک، صورت‌وضعیت) از کار نیفتند.
+ // این «حدس» نیست: همان قاعدهٔ شمارنده است و سرور در قطعی‌سازی دوباره
+ // یکتایی را می‌سنجد. مسیر پیش‌نمایش سرور همچنان مقدم است.
+ let refNumber=String(input.refNumber||'').trim(),draftNumber=String(input.draftNumber||'').trim();
+ if(!refNumber||!draftNumber){
+  const localNums=voucherServerNumbers(fy.id);
+  refNumber=refNumber||localNums.refNumber;draftNumber=draftNumber||localNums.draftNumber;
+ }
  const number=String(input.number||draftNumber).trim();
- if(!refNumber||!draftNumber)throw new Error('شمارهٔ عطف و موقت باید از سرور گرفته شود؛ ساخت سند با شمارهٔ حدسی مجاز نیست.');
  if(jeVoucherNumberTaken(fy.id,number))throw new Error('شماره سند در این سال مالی تکراری است.');if(sourceId&&getMyJournalVouchers().some(x=>['posted','reversed'].includes(x.status)&&x.sourceType===sourceType&&x.sourceId===sourceId&&Number(x.sourceVersion||1)===sourceVersion))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
  const totals=jeValidateLines(input.lines),id=afId('JV'),voucher={id,ownerUserId:currentUser.id,companyId:cid,fiscalYearId:fy.id,number,refNumber,draftNumber,finalNumber:'',isReversal:Boolean(input.isReversal),reversalOf:String(input.reversalOf||''),date,description:String(input.description||''),reference:String(input.reference||''),voucherType:String(input.voucherType||'manual'),status:'draft',sourceType,sourceId,sourceVersion,totalDebit:totals.debit,totalCredit:totals.credit,createdAt:new Date().toISOString(),createdBy:currentUser.id};
  // فاز ۱: اگر سند با شمارهٔ صریح ساخته شود، سرور هم شمارنده را جلو می‌برد
@@ -157,7 +165,9 @@ function jeReturnPostedToDraft(voucherId,reason,date){
  jeValidateLines(lines);
  // reversal is a posted compensating voucher; old voucher stays reversed in history.
  const reversal=jeReverse(v.id,correctionDate,String(reason).trim());
- const draft=jeCreateDraft({date:correctionDate,description:v.description,reference:v.reference,voucherType:['manual','adjustment','opening','closing'].includes(v.voucherType)?v.voucherType:'manual',sourceType:'manual',lines});
+ // فاز ۱: نسخهٔ اصلاحی هم شمارهٔ عطف/موقت از سرور می‌گیرد.
+ const corrNums=voucherServerNumbers(newYear.id);
+ const draft=jeCreateDraft({date:correctionDate,description:v.description,reference:v.reference,voucherType:['manual','adjustment','opening','closing'].includes(v.voucherType)?v.voucherType:'manual',sourceType:'manual',refNumber:corrNums.refNumber,draftNumber:corrNums.draftNumber,lines});
  draft.correctionOfVoucherId=v.id;draft.correctionReversalId=reversal.id;
  draft.correctionReason=String(reason).trim();saveDatastore();
  return {draft,reversal,original:v};
@@ -207,6 +217,8 @@ function voucherServerNumbers(fiscalYearId){
  // «شمارهٔ حدسی» می‌سازیم؟ نه — از خود اسناد موجود ادامه می‌دهیم و همان
  // قاعدهٔ سرور را رعایت می‌کنیم: بیشترین مقدار + ۱، و هرگز مقدار تکراری.
  // این مسیر هم idempotent است و در قطعی‌سازی سرور دوباره سنجیده می‌شود.
+ // عطف به‌ازای شرکت است (پیوسته در سال‌ها)، پس فیلتر سال مالی اینجا لازم نیست؛
+ // فقط وجود سال مالی سنجیده می‌شود تا تاریخ سند بی‌مبنا نباشد.
  const fy=fiscalYearId||jeFiscalForDate(getJalaliNumeric())?.id||'';
  if(!fy)throw new Error('شمارهٔ عطف و موقت از سرور دریافت نشد؛ ساخت سند با شمارهٔ حدسی مجاز نیست.');
  const mine=getMyJournalVouchers().filter(v=>v.companyId===cid);

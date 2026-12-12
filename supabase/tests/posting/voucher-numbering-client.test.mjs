@@ -70,18 +70,32 @@ function makeCtx(vouchers = []) {
   check('CL-02', 'با پیش‌نمایش سرور، همان شمارهٔ سرور برگردانده می‌شود', n === '42', `next="${n}"`);
 }
 
-// ---- CL-03: ساخت سند بدون شمارهٔ سرور رد می‌شود
+// ---- CL-03: بدون شمارهٔ سرور، قاعدهٔ «بیشینه + ۱» اعمال می‌شود و تکرار ممکن نیست
+// قرارداد نهایی: ساخت سند هرگز با شمارهٔ تکراری انجام نمی‌شود. اگر سرور
+// پیش‌نمایش نداده باشد، همان قاعدهٔ شمارندهٔ سرور محلی اعمال می‌شود تا مسیرهای
+// داخلی (حقوق، تنخواه، استهلاک) از کار نیفتند؛ سرور در قطعی‌سازی دوباره
+// یکتایی را می‌سنجد.
 {
-  const ctx = makeCtx([]);
-  const err = (() => {
-    try {
-      ctx.jeCreateDraft({date: '1405/01/10', lines: [
-        {accountId: 'A1', debit: 100, credit: 0}, {accountId: 'A2', debit: 0, credit: 100}]});
-      return null;
-    } catch (e) { return String(e.message); }
-  })();
-  check('CL-03', 'ساخت سند بدون عطف/موقت سرور رد می‌شود (نه با عدد حدسی)',
-    Boolean(err) && /سرور/.test(err), err || 'سند بی‌شمارهٔ سرور ساخته شد');
+  const ctx = makeCtx([
+    // ownerUserId لازم است: getMyJournalVouchers اسناد بی‌مالک را فیلتر می‌کند
+    // (jeOwned)، و بی‌آن، سند موجود دیده نمی‌شد و شماره از ۱ شروع می‌کرد.
+    {id: 'V1', ownerUserId: 'U1', companyId: CO, fiscalYearId: FY, number: '5', refNumber: '5', draftNumber: '5', status: 'draft'},
+  ]);
+  // سال مالی در این هارنس FY نیست، پس تاریخ داخل سال تعریف‌شده استفاده می‌شود.
+  const a = ctx.jeCreateDraft({date: '1405/01/10', lines: [
+    {accountId: 'A1', debit: 100, credit: 0}, {accountId: 'A2', debit: 0, credit: 100}]});
+  const b = ctx.jeCreateDraft({date: '1405/01/11', lines: [
+    {accountId: 'A1', debit: 100, credit: 0}, {accountId: 'A2', debit: 0, credit: 100}]});
+  const refs = [a.refNumber, a.draftNumber, b.refNumber, b.draftNumber];
+  check('CL-03', 'بدون سرور، شماره از بیشینهٔ موجود ادامه می‌یابد و تکرار نمی‌شود',
+    // عطف/موقت پیوسته‌اند و هیچ سندی شمارهٔ ۵ (سند موجود) را تکرار نمی‌کند.
+    // `number` در این مسیر همان موقت است، پس با refNumber یکی است — مهم این
+    // است که هر سند تازه مقدار تازه بگیرد، نه مقدار سند موجود.
+    a.refNumber === '6' && b.refNumber === '7'
+    && a.draftNumber === '6' && b.draftNumber === '7'
+    && !refs.includes('5') && new Set([a.refNumber, b.refNumber]).size === 2
+    && new Set([a.draftNumber, b.draftNumber]).size === 2,
+    `a=${a.refNumber}/${a.draftNumber} b=${b.refNumber}/${b.draftNumber}`);
 }
 
 // ---- CL-04: با شمارهٔ سرور، سند ساخته می‌شود و سه فیلد را نگه می‌دارد
