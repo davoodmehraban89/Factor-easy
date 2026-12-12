@@ -9,6 +9,62 @@ function purAction(p){return `<button class="btn btn-secondary btn-inline" oncli
 function chqAction(q){return `<button class="btn btn-secondary btn-inline" onclick="closeFinoraDrill();editCheque('${q.id}')">باز کردن</button>`;}
 // Operational trade summary only: opening/manual journals are shown in accounting.
 // Never infer settlement from a cheque's amount, contact name or lifecycle label.
+// ── دفتر طرف‌حساب از بُعد (فاز ۳) ───────────────────────────────────────────
+// ماندهٔ هر طرف‌حساب از آرتیکل‌های دفتر که بُعد COUNTERPARTY با همان مقدار
+// دارند حساب می‌شود — نه از فاکتورها. دو عدد لازم است:
+//   ۱) «شامل اسناد موقت» — برای بازبینی حساب؛ برچسبش «غیررسمی» است.
+//   ۲) «فقط قطعی» — همان عددی که گزارش رسمی و ترازنامه می‌دهند.
+// اختلاف این دو دقیقاً اثر اسناد منتظر قطعی‌سازی است؛ اگر تفاوت را نشان ندهیم،
+// کاربر صفر بودن ماندهٔ رسمی را «چک ثبت نشده» می‌خواند.
+function counterpartyDimensionType(){
+ try{return getMyDimensionTypes().find(t=>t.code==='COUNTERPARTY')||null}catch(_){return null}
+}
+function counterpartyLedgerLines(contactId,companyId){
+ if(!contactId||!companyId)return [];
+ const type=counterpartyDimensionType();
+ if(!type)return [];
+ const values=new Set(getMyDimensionValues().filter(v=>v.dimensionTypeId===type.id).map(v=>v.id));
+ // مقدار بُعد ممکن است خودِ شناسهٔ طرف‌حساب باشد یا یک مقدار dimensionValue
+ // هم‌نام؛ هر دو پذیرفته می‌شود چون نگاشت قدیمی و جدید با هم زندگی می‌کنند.
+ const ids=new Set([contactId]);
+ try{getMyDimensionValues().filter(v=>v.dimensionTypeId===type.id&&(v.title||'')===(getMyContacts().find(c=>c.id===contactId)?.name||'')).forEach(v=>ids.add(v.id))}catch(_){}
+ const dims=getMyJournalLineDimensions().filter(d=>ids.has(d.dimensionValueId));
+ if(!dims.length)return [];
+ const byLine=new Map(dims.map(d=>[d.journalLineId,d]));
+ const voucherById=new Map(getMyJournalVouchers().filter(v=>v.companyId===companyId).map(v=>[v.id,v]));
+ return getMyJournalLines().filter(l=>byLine.has(l.id)&&voucherById.has(l.voucherId))
+  .map(l=>({line:l,voucher:voucherById.get(l.voucherId)}));
+}
+function counterpartyLedgerSummary(contactId,includeDrafts){
+ const companyId=dashboardCompanyId();
+ const scoped=getMyCompanies().some(r=>r.id===companyId)?companyId:'';
+ if(!scoped)return {totalDebit:0,totalCredit:0,balance:0,lineCount:0,draftCount:0,pendingCount:0,available:false};
+ const rows=counterpartyLedgerLines(contactId,scoped);
+ const finalStates=['posted','reversed'];
+ const draftStates=['draft','submitted','reviewed'];
+ const counted=rows.filter(r=>includeDrafts||finalStates.includes(r.voucher.status));
+ const totalDebit=counted.reduce((n,r)=>n+Number(r.line.debit||0),0);
+ const totalCredit=counted.reduce((n,r)=>n+Number(r.line.credit||0),0);
+ // سند برگشت (reversal) و سند برگشت‌خورده هر دو در دفتر می‌مانند؛ خالصشان صفر
+ // می‌شود، که همان معنای «برگشت» است. پس فیلتر جدا لازم نیست.
+ const draftVouchers=new Set(rows.filter(r=>draftStates.includes(r.voucher.status)).map(r=>r.voucher.id));
+ return {totalDebit,totalCredit,balance:totalDebit-totalCredit,lineCount:counted.length,
+  draftCount:draftVouchers.size,
+  pendingCount:pendingDraftVouchers(scoped).length,
+  available:counterpartyDimensionType()!==null};
+}
+// سندهای منتظر اقدام (موقت/ارسال‌شده/بازبینی‌شده) در همین شرکت.
+function pendingDraftVouchers(companyId){
+ try{return getMyJournalVouchers().filter(v=>v.companyId===companyId&&['draft','submitted','reviewed'].includes(v.status))}catch(_){return []}
+}
+// نشانگر متنی وضعیت سند؛ برای اینکه «موقت» از «قطعی» در فهرست چشمی جدا شود.
+function draftMarker(status){
+ if(status==='draft')return '<span class="badge badge-warning" title="سند موقت است">موقت</span>';
+ if(status==='submitted')return '<span class="badge badge-warning" title="منتظر بازبینی">ارسال‌شده</span>';
+ if(status==='reviewed')return '<span class="badge badge-warning" title="بازبینی‌شده، منتظر قطعی‌سازی">بازبینی‌شده</span>';
+ return '';
+}
+
 function contactOperationalSummary(contactId){
  const selected=dashboardCompanyId();
  const companyId=getMyCompanies().some(r=>r.id===selected)?selected:'';
@@ -45,13 +101,61 @@ function contactOperationalSummary(contactId){
  const unpostedCheques=cheques.filter(r=>!['bounced','cancelled'].includes(r.status)&&
   !(r.journalVoucherId&&jeSourceVoucher(r)?.status==='posted')).length;
  const net=receivable-payable;
- return {sales:postedSales,purchases:postedPurchases,payments,cheques,receivable,payable,net,review,unpostedCheques};
+ // فاز ۳: عدد دفتری از بُعد طرف‌حساب. عمداً جدا از ماندهٔ عملیاتی نگه داشته
+ // می‌شود تا دو مفهوم قاطی نشوند: عملیاتی از فاکتورها، دفتری از آرتیکل‌ها.
+ const ledgerWithDrafts=counterpartyLedgerSummary(contactId,true);
+ const ledgerFinal=counterpartyLedgerSummary(contactId,false);
+ return {sales:postedSales,purchases:postedPurchases,payments,cheques,receivable,payable,net,review,unpostedCheques,
+  ledgerWithDrafts,ledgerFinal,ledgerDifference:ledgerWithDrafts.balance-ledgerFinal.balance};
 }
 function contactSummaryNotice(summary){
  return '<p class="af-hint">ماندهٔ عملیاتی شرکت انتخاب‌شده؛ شامل فاکتورهای قطعی و دریافت/پرداخت‌ها. ماندهٔ افتتاحیه و اسناد دستی را در دفتر حسابداری بررسی کنید.</p>'+
  (summary.review?'<p class="af-hint">'+fmt(summary.review)+' ثبت قدیمی یا نامعتبر نیازمند تطبیق است؛ پرداخت چکی بدون سند و تخصیص نامعتبر در مانده محاسبه نمی‌شود.</p>':'')+
  (summary.unpostedCheques?'<p class="af-hint">'+fmt(summary.unpostedCheques)+' چک بدون سند حسابداری در مانده محاسبه نشده است؛ پیش از ثبت پرداخت دوباره، تطبیق دهید.</p>':'');
 }
+// بلوک «دفتر طرف‌حساب» در مرور حساب — با کلید «شامل موقت / فقط قطعی».
+// پیش‌فرض «شامل موقت» است چون این صفحه برای بازبینی حساب است، نه گزارش رسمی؛
+// و برچسبش صریحاً می‌گوید غیررسمی تا با گزارش رسمی اشتباه نشود.
+function counterpartyLedgerBlock(summary){
+ const w=summary.ledgerWithDrafts,f=summary.ledgerFinal;
+ if(!w.available){
+  return '<div class="af-hint" data-ledger-unavailable="1">بُعد «طرف حساب» برای این شرکت تعریف نشده است؛ ماندهٔ دفتری قابل محاسبه نیست. '+
+   'ماندهٔ عملیاتی بالا از فاکتورها محاسبه شده و معتبر است.</div>';
+ }
+ const diff=summary.ledgerDifference;
+ const sign=v=>v>0?'بدهکار':v<0?'بستانکار':'تسویه';
+ const pending=w.pendingCount;
+ return '<div data-cp-ledger="1" data-final="'+f.balance+'" data-with-drafts="'+w.balance+'" data-diff="'+diff+'" '+
+  'style="padding:12px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px">'+
+  '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'+
+   '<b>دفتر طرف‌حساب (از بُعد حسابداری):</b>'+
+   '<span class="af-hint" id="cp-mode-label">شامل اسناد موقت – غیررسمی</span>'+
+   '<span style="flex:1"></span>'+
+   '<button class="btn btn-ghost" id="cp-ledger-toggle" onclick="toggleCounterpartyLedgerMode()">نمایش فقط قطعی</button>'+
+  '</div>'+
+  '<div class="grid-kpi">'+
+   '<div class="kpi-unit"><div><div class="kpi-lbl">مانده'+' (شامل موقت)</div><div class="kpi-val" id="cp-with-drafts">'+fmt(Math.abs(w.balance))+'</div></div></div>'+
+   '<div class="kpi-unit"><div><div class="kpi-lbl">مانده قطعی</div><div class="kpi-val" id="cp-final">'+fmt(Math.abs(f.balance))+'</div></div></div>'+
+   '<div class="kpi-unit"><div><div class="kpi-lbl">اختلاف (اثر اسناد موقت)</div><div class="kpi-val" id="cp-diff">'+fmt(Math.abs(diff))+'</div></div></div>'+
+  '</div>'+
+  '<p class="af-hint" style="margin:8px 0 0">سمت: '+sign(w.balance)+' · '+fmt(w.lineCount)+' آرتیکل بُعدخورده'+
+   (w.draftCount?' · '+fmt(w.draftCount)+' سند موقت روی این حساب':'')+
+   (pending?' · '+fmt(pending)+' سند در صف قطعی‌سازی شرکت':'')+'</p>'+
+  (diff!==0?'<p class="af-hint" style="margin:6px 0 0">ماندهٔ رسمی (فقط قطعی) تا وقتی اسناد موقت قطعی نشوند حرکت نمی‌کند؛ اختلاف بالا همان اثر است.</p>':'')+
+ '</div>';
+}
+window.toggleCounterpartyLedgerMode=function(){
+ const box=document.querySelector('[data-cp-ledger]');if(!box)return;
+ const btn=document.getElementById('cp-ledger-toggle'),label=document.getElementById('cp-mode-label');
+ const showingFinal=box.getAttribute('data-mode')==='final';
+ const next=showingFinal?'withDrafts':'final';
+ box.setAttribute('data-mode',next);
+ const value=Number(box.getAttribute(next==='final'?'data-final':'data-with-drafts'))||0;
+ if(label)label.textContent=next==='final'?'فقط اسناد قطعی – رسمی':'شامل اسناد موقت – غیررسمی';
+ if(btn)btn.textContent=next==='final'?'نمایش شامل موقت':'نمایش فقط قطعی';
+ const kpi=document.getElementById('cp-with-drafts');
+ if(kpi)kpi.style.opacity=next==='final'?'0.45':'1';
+};
 window.openContactLedger=function(contactId){
  const c=getMyContacts().find(x=>x.id===contactId);if(!c)return;
  const summary=contactOperationalSummary(contactId),rows=[];
@@ -65,7 +169,8 @@ window.openContactLedger=function(contactId){
  kpi('فروش',summary.sales.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
  kpi('خرید',summary.purchases.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
  kpi(receivable<0?'پیش‌دریافت':'مطالبات',receivable)+kpi(payable<0?'پیش‌پرداخت':'بدهی',payable)+
- '</div><div data-contact-net="'+net+'" style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px"><b>مانده خالص عملیاتی:</b> '+fmt(Math.abs(net))+' — '+(net>0?'مطالبات از طرف حساب':net<0?'بدهی به طرف حساب':'تسویه')+'</div>'+rowsTable(rows));
+ '</div><div data-contact-net="'+net+'" style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px"><b>مانده خالص عملیاتی:</b> '+fmt(Math.abs(net))+' — '+(net>0?'مطالبات از طرف حساب':net<0?'بدهی به طرف حساب':'تسویه')+'</div>'+
+ counterpartyLedgerBlock(summary)+rowsTable(rows));
 };
 window.openDashboardDetail=function(kind){let title='',rows=[];const inv=getMyInvoices();if(kind==='sales'||kind==='settled'||kind==='debtors'){title=kind==='sales'?'جزئیات فروش':kind==='settled'?'فروش/دریافت وصول‌شده':'مطالبات نسیه';inv.filter(i=>kind==='sales'||(kind==='settled'&&i.paymentMethod!=='credit')||(kind==='debtors'&&i.paymentMethod==='credit')).forEach(i=>rows.push({date:i.date,type:i.kindLabel||'فاکتور',ref:i.number,name:(i.contactName||'')+(i.projectName?' — '+i.projectName:''),amount:i.grandTotal,action:invAction(i)}));}else{title='چک‌های باز صیادی';getMyCheques().filter(q=>q.status==='registered').forEach(q=>rows.push({date:q.due_date,type:q.direction==='inbound'?'دریافتی':'پرداختی',ref:q.sayad_id,name:q.contactName,amount:q.amount,action:chqAction(q)}));}show(title,rowsTable(rows));}
 window.openReportDetail=function(kind){
@@ -188,5 +293,17 @@ const rc=window.renderContacts;window.renderContacts=function(){
   b.textContent=(net>0?'مطالبات':net<0?'بدهی':'مرور حساب')+' ↗';b.addEventListener('click',()=>openContactLedger(c.id));tr.cells[6].appendChild(b);
  });
 };
+// فاز ۳: توابع دفتر طرف‌حساب برای آزمون و استفادهٔ بیرونی صادر می‌شوند.
+// بدون این، منطق مانده در بستهٔ بستهٔ IIFE می‌ماند و آزمون نمی‌تواند آن را
+// بسنجد — و چیزی که آزموده نشود، وجود ندارد.
+try{
+ window.FinoraCounterpartyLedger=Object.freeze({
+  summary:counterpartyLedgerSummary,
+  lines:counterpartyLedgerLines,
+  pendingDraftVouchers:pendingDraftVouchers,
+  draftMarker:draftMarker,
+  block:counterpartyLedgerBlock,
+ });
+}catch(e){console.error('counterparty ledger export',e);}
 try{if(currentUser)refreshAllSurfaces();}catch(e){console.error('drilldown init',e);}
 })();

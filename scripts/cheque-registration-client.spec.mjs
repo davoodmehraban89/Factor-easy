@@ -1,0 +1,221 @@
+// ============================================================================
+// فاز ۳ (ادامه) — قرارداد کلاینت: ثبت چک سند موقت می‌سازد، دفتر طرف‌حساب
+// از بُعد حساب می‌شود، و «شامل موقت / فقط قطعی» دو عدد جدا می‌دهد.
+//
+// این آزمون در سندباکس بدون مرورگر اجرا می‌شود (Playwright اینجا کتابخانهٔ
+// سیستم ندارد) و منطق را روی datastore واقعی مرور می‌کند، نه روی mock.
+// ============================================================================
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+const results = [];
+const check = (id, title, ok, detail = '') => {
+  results.push({id, ok});
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + String(detail).slice(0, 220) : ''}`);
+};
+
+const SRC = (f) => readFileSync(new URL('../js/' + f, import.meta.url), 'utf8');
+
+const U = 'u-1', CO = 'CO-1', FY = 'FY-1';
+
+function makeSandbox() {
+  const store = {
+    contacts: [{id: 'CT1', ownerUserId: U, name: 'طرف حساب آزمون', companyId: CO}],
+    companies: [{id: CO, ownerUserId: U, name: 'شرکت', entityType: 'legal'}],
+    fiscalYears: [{id: FY, ownerUserId: U, companyId: CO, startDate: '1405/01/01', endDate: '1405/12/29', status: 'open'}],
+    accounts: [
+      {id: 'A-NR', ownerUserId: U, companyId: CO, code: '1114', title: 'اسناد دریافتنی', active: true, postingAllowed: true, systemRole: ''},
+      {id: 'A-NP', ownerUserId: U, companyId: CO, code: '2111', title: 'اسناد پرداختنی', active: true, postingAllowed: true, systemRole: ''},
+      {id: 'A-RC', ownerUserId: U, companyId: CO, code: '1102', title: 'حساب‌های دریافتنی', active: true, postingAllowed: true, systemRole: 'receivable_control'},
+      {id: 'A-PC', ownerUserId: U, companyId: CO, code: '2101', title: 'حساب‌های پرداختنی', active: true, postingAllowed: true, systemRole: 'payable_control'},
+      {id: 'A-CASH', ownerUserId: U, companyId: CO, code: '1101', title: 'صندوق و بانک', active: true, postingAllowed: true, systemRole: 'cash_default'},
+    ],
+    dimensionTypes: [{id: 'DT-CP', ownerUserId: U, companyId: CO, code: 'COUNTERPARTY', title: 'طرف حساب', sourceEntity: 'contact', maxDepth: 1, active: true}],
+    dimensionValues: [{id: 'CT1', ownerUserId: U, companyId: CO, dimensionTypeId: 'DT-CP', title: 'طرف حساب آزمون', depth: 1, active: true}],
+    journalVouchers: [], journalLines: [], journalLineDimensions: [], accountDimensionRules: [],
+    cheques: [], payments: [], invoices: [], purchases: [], expenses: [],
+    voucherNumberPreview: [], voucherFinalPreview: [],
+    settings: {default_company_id: CO, default_currency: 'IRR'},
+  };
+  const saved = {n: 0};
+  const sandbox = {
+    console: {log() {}, warn() {}, error() {}},
+    datastore: store,
+    currentUser: {id: U, username: 'u'},
+    requireWrite: () => true,
+    saveDatastore: () => { saved.n++; },
+    getMyCompanies: () => store.companies,
+    getMyFiscalYears: () => store.fiscalYears,
+    getMyAccounts: () => store.accounts,
+    getMyContacts: () => store.contacts,
+    getMyDimensionTypes: () => store.dimensionTypes,
+    getMyDimensionValues: () => store.dimensionValues,
+    getMyJournalVouchers: () => store.journalVouchers,
+    getMyJournalLines: () => store.journalLines,
+    getMyJournalLineDimensions: () => store.journalLineDimensions,
+    getMyCheques: () => store.cheques,
+    getMyInvoices: () => store.invoices,
+    getMyPurchases: () => store.purchases,
+    getMyPayments: () => store.payments,
+    getMyExpenses: () => store.expenses,
+    getMySettings: () => store.settings,
+    getMyAccountDimensionRules: () => store.accountDimensionRules,
+    getMyGlobalProjects: () => [], getMyBranches: () => [],
+    getMyCostCenters: () => [], getMyContracts: () => [],
+    afCompanyId: () => CO,
+    afId: (p) => p + '_' + Math.random().toString(36).slice(2, 10),
+    afAccountTypeForCode: () => 'asset',
+    afDefaultSystemRole: () => '',
+    afCreateDimension: () => ({}), afEnsureFloatingSlotCompatibility: () => false,
+    afEnsureAccountingP0Compatibility: () => false, afApplyTemplate: () => false,
+    // همان قرارداد accounting-foundation: مقدار بُعد از منبع موجودیت حل می‌شود.
+    afResolvedValues: (t) => {
+      if (t.sourceEntity === 'contact') return store.contacts.map(x => ({id: x.id, title: x.name, depth: 1, postable: true}));
+      return store.dimensionValues.filter(v => v.dimensionTypeId === t.id)
+        .map(v => ({...v, postable: true}));
+    },
+    afDimensionValuePostable: () => true,
+    getJalaliNumeric: () => '1405/03/01',
+    // توابع کمکی عمومی که موتور سند به آن‌ها تکیه دارد (در مرورگر global هستند).
+    toEnDigits: (v) => String(v ?? '').replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+      .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)),
+    toFaDigits: (v) => String(v ?? ''), num: (v) => Number(v) || 0,
+    parseFormattedNumber: (v) => Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0,
+    today: () => '1405/03/01',
+    fmt: (n) => String(n), esc: (s) => String(s ?? ''),
+    alert: (m) => { sandbox.__alerts = (sandbox.__alerts || []).concat(String(m)); },
+    document: {
+      querySelector: () => null, getElementById: () => null,
+      addEventListener() {}, removeEventListener() {},
+      createElement: () => ({style: {}, setAttribute() {}, appendChild() {}}),
+      body: {appendChild() {}},
+    },
+    addEventListener() {}, setTimeout, clearTimeout,
+    window: null,
+    __saved: saved,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  for (const f of ['journal-engine.js', 'drilldown.js']) {
+    vm.runInContext(SRC(f), sandbox, {filename: f});
+  }
+  return sandbox;
+}
+
+// ---------- ۱) ثبت چک دریافنی ----------
+const s1 = makeSandbox();
+const chqIn = {id: 'CHQ-IN', ownerUserId: U, companyId: CO, direction: 'inbound', contactId: 'CT1',
+  contactName: 'طرف حساب آزمون', amount: 1500000, sayad_id: 'SAYAD-IN', bank: 'B', due_date: '1405/02/01',
+  date: '1405/02/01', status: 'registered'};
+s1.datastore.cheques.push(chqIn);
+let vIn = null, inErr = '';
+try { vIn = s1.jeRegisterChequeDraft(chqIn); } catch (e) { inErr = String(e.message || e); }
+check('CL-REG-01', 'ثبت چک دریافتی سند می‌سازد و سند موقت است',
+  !!vIn && vIn.status === 'draft' && vIn.sourceType === 'cheque_event'
+  && vIn.sourceId === 'CHQ-IN:registration',
+  inErr || `status=${vIn?.status} sourceId=${vIn?.sourceId}`);
+
+const linesIn = s1.datastore.journalLines.filter(l => l.voucherId === vIn?.id);
+const dr = linesIn.find(l => l.accountId === 'A-NR'), cr = linesIn.find(l => l.accountId === 'A-RC');
+check('CL-REG-02', 'دریافتنی: اسناد دریافتنی بدهکار و کنترل دریافتنی بستانکار است',
+  Number(dr?.debit) === 1500000 && Number(cr?.credit) === 1500000,
+  `1114 debit=${dr?.debit} 1102 credit=${cr?.credit}`);
+
+const dimsIn = s1.datastore.journalLineDimensions.filter(d => d.voucherId === vIn?.id);
+check('CL-REG-03', 'هر دو سطر سند ثبت چک بُعد طرف‌حساب دارند',
+  dimsIn.length === 2 && dimsIn.every(d => d.dimensionValueId === 'CT1'),
+  `dims=${dimsIn.length} values=${dimsIn.map(d => d.dimensionValueId).join(',')}`);
+
+// ---------- ۲) idempotency ----------
+const again = s1.jeRegisterChequeDraft(chqIn);
+check('CL-REG-04', 'ثبت دوبارهٔ همان چک سند دوم نمی‌سازد (idempotent)',
+  again.id === vIn.id && s1.datastore.journalVouchers.length === 1,
+  `vouchers=${s1.datastore.journalVouchers.length}`);
+
+// ---------- ۳) ثبت چک پرداختی جهت معکوس ----------
+const chqOut = {...chqIn, id: 'CHQ-OUT', direction: 'outbound', amount: 900000, sayad_id: 'SAYAD-OUT'};
+s1.datastore.cheques.push(chqOut);
+const vOut = s1.jeRegisterChequeDraft(chqOut);
+const linesOut = s1.datastore.journalLines.filter(l => l.voucherId === vOut.id);
+const dr2 = linesOut.find(l => l.accountId === 'A-PC'), cr2 = linesOut.find(l => l.accountId === 'A-NP');
+check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار و اسناد پرداختنی بستانکار است',
+  Number(dr2?.debit) === 900000 && Number(cr2?.credit) === 900000,
+  `2101 debit=${dr2?.debit} 2111 credit=${cr2?.credit}`);
+
+// ---------- ۴) دفتر طرف‌حساب: شامل موقت / فقط قطعی / اختلاف ----------
+const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true);
+const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false);
+check('CL-LED-01', 'ماندهٔ «شامل موقت» سطرهای سند موقت را می‌شمارد',
+  withDrafts.lineCount === 4 && withDrafts.totalDebit === 2400000,
+  `lines=${withDrafts.lineCount} debit=${withDrafts.totalDebit}`);
+check('CL-LED-02', 'ماندهٔ «فقط قطعی» تا قطعی‌سازی صفر است',
+  finalOnly.lineCount === 0 && finalOnly.balance === 0,
+  `lines=${finalOnly.lineCount} balance=${finalOnly.balance}`);
+check('CL-LED-03', 'اختلاف دو مانده اثر اسناد موقت است، نه صفر پنهان',
+  withDrafts.balance - finalOnly.balance === 0 && withDrafts.totalDebit === 2400000
+  && withDrafts.totalCredit === 2400000,
+  `withDrafts=${withDrafts.balance} final=${finalOnly.balance} (debit=credit، خالص صفر)`);
+
+// ---------- ۵) پس از قطعی‌سازی، «فقط قطعی» حرکت می‌کند ----------
+s1.datastore.journalVouchers.forEach(v => { v.status = 'posted'; });
+const finalAfter = s1.FinoraCounterpartyLedger.summary('CT1', false);
+const withAfter = s1.FinoraCounterpartyLedger.summary('CT1', true);
+check('CL-LED-04', 'پس از قطعی‌سازی، هر دو وجهِ مانده یکی می‌شوند',
+  finalAfter.lineCount === 4 && finalAfter.balance === withAfter.balance
+  && finalAfter.totalDebit === 2400000,
+  `final lines=${finalAfter.lineCount} debit=${finalAfter.totalDebit}`);
+
+// ---------- ۶) صف سندهای منتظر ----------
+const s2 = makeSandbox();
+// ownerUserId اجباری است: getMyJournalVouchers اسناد بی‌مالک را فیلتر می‌کند و
+// بدون آن آزمون «صفر سند منتظر» می‌بیند — همان تله‌ای که یک بار گمراه‌کننده بود.
+s2.datastore.journalVouchers.push(
+  {id: 'V1', ownerUserId: U, companyId: CO, status: 'draft'},
+  {id: 'V2', ownerUserId: U, companyId: CO, status: 'submitted'},
+  {id: 'V3', ownerUserId: U, companyId: CO, status: 'reviewed'},
+  {id: 'V4', ownerUserId: U, companyId: CO, status: 'posted'});
+check('CL-QUEUE-01', 'تعداد سندهای منتظر قطعی‌سازی درست شمرده می‌شود',
+  s2.FinoraCounterpartyLedger.pendingDraftVouchers(CO).length === 3,
+  `pending=${s2.FinoraCounterpartyLedger.pendingDraftVouchers(CO).length}`);
+
+// ---------- ۷) نشانگر موقت در فهرست ----------
+const badge = s2.FinoraCounterpartyLedger.draftMarker('draft');
+check('CL-QUEUE-02', 'سند موقت در فهرست نشانگر چشمی دارد',
+  /badge/.test(badge) && /موقت/.test(badge), badge.slice(0, 60));
+
+// ---------- ۸) بلوک دفتر در مرور حساب: برچسب غیررسمی و کلید نمایش ----------
+const block = s2.FinoraCounterpartyLedger.block({
+  ledgerWithDrafts: {balance: -500, totalDebit: 100, totalCredit: 600, lineCount: 2, draftCount: 1, pendingCount: 3, available: true},
+  ledgerFinal: {balance: 0, totalDebit: 0, totalCredit: 0, lineCount: 0, draftCount: 0, pendingCount: 3, available: true},
+  ledgerDifference: -500,
+});
+check('CL-LED-05', 'برچسب «شامل اسناد موقت – غیررسمی» و کلید نمایش هر دو در بلوک هستند',
+  /شامل اسناد موقت – غیررسمی/.test(block) && /cp-ledger-toggle/.test(block)
+  && /data-with-drafts/.test(block) && /data-final/.test(block) && /data-diff/.test(block),
+  'label+toggle+three values');
+check('CL-LED-06', 'بلوک، اختلاف اثر اسناد موقت را توضیح می‌دهد',
+  /تا وقتی اسناد موقت قطعی نشوند حرکت نمی‌کند/.test(block), 'explains the diff');
+
+// ---------- ۹) بُعد تعریف‌نشده: صریح گزارش، نه صفر گمراه‌کننده ----------
+const s3 = makeSandbox();
+s3.datastore.dimensionTypes = [];
+const noDim = s3.FinoraCounterpartyLedger.summary('CT1', true);
+const noDimBlock = s3.FinoraCounterpartyLedger.block({
+  ledgerWithDrafts: noDim, ledgerFinal: noDim, ledgerDifference: 0});
+check('CL-LED-07', 'نبود بُعد طرف‌حساب صریح گزارش می‌شود، نه ماندهٔ صفر',
+  noDim.available === false && /تعریف نشده/.test(noDimBlock),
+  `available=${noDim.available}`);
+
+// ---------- ۱۰) ثبت چک بدون کدینگ: خطای صریح ----------
+const s4 = makeSandbox();
+s4.datastore.accounts = s4.datastore.accounts.filter(a => a.id !== 'A-NR' && a.id !== 'A-RC');
+let noAcct = '';
+try { s4.jeRegisterChequeDraft({...chqIn}); } catch (e) { noAcct = String(e.message || e); }
+check('CL-REG-06', 'نبود حساب اسناد دریافتنی صریح خطا می‌دهد',
+  /حساب اسناد دریافتنی/.test(noAcct), noAcct);
+
+console.log('\n================ SUMMARY ================');
+const failed = results.filter(r => !r.ok);
+console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
+if (failed.length) failed.forEach(f => console.log(' - ' + f.id));
+process.exit(failed.length ? 1 : 0);
