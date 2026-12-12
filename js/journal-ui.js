@@ -79,8 +79,20 @@ function jeTypeLabel(v){return({manual:'عادی',adjustment:'اصلاحی',open
 // صف از وضعیت سند پاسخ می‌دهد: submitted ⇒ منتظر بازبینی، reviewed ⇒ منتظر
 // قطعی‌سازی. اقدام‌ها از همان دروازهٔ سرور (finora_voucher_transition) می‌گذرند؛
 // کلاینت هیچ وضعیتی را خودش عوض نمی‌کند.
+// شرکت فعال: هر سه منبع ممکن است در مسیرهای boot هنوز نباشند (پوسته پیش از
+// بارگذاری تنظیمات رندر می‌شود). بی‌قید صدا زدن getMySettings کل نما را با
+// ReferenceError می‌اندازد — همان چیزی که آزمون مرورگر گرفت.
+function jeQueueCompanyId(){
+ try{
+  if(typeof dashboardCompanyId==='function'){const c=dashboardCompanyId();if(c)return c}
+ }catch(e){}
+ try{
+  if(typeof getMySettings==='function'){const s=getMySettings();if(s&&s.default_company_id)return s.default_company_id}
+ }catch(e){}
+ return '';
+}
 function jeQueueRows(status, action, actionLabel){
- const companyId=(typeof dashboardCompanyId==='function'?dashboardCompanyId():'')||getMySettings().default_company_id||'';
+ const companyId=jeQueueCompanyId();
  const rows=getMyJournalVouchers().filter(v=>(!companyId||v.companyId===companyId)&&v.status===status);
  if(!rows.length)return {html:'<tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr>',count:0};
  // بدون هندلر inline: شناسه و اقدام در data-* می‌نشینند و یک شنوندهٔ واگذارشده
