@@ -266,3 +266,15 @@ revoke all on function public.finora_require_company_access(uuid,text,text) from
 revoke all on function public.finora_company_allowed(uuid,uuid,text) from public, anon;
 grant execute on function public.finora_require_company_access(uuid,text,text) to authenticated;
 grant execute on function public.finora_company_allowed(uuid,uuid,text) to authenticated;
+
+-- ============================================================================
+-- برگشت (rollback):
+--   drop trigger  if exists finora_voucher_company_boundary on public.records;
+--   drop function if exists public.finora_voucher_company_boundary_guard();
+--   drop function if exists public.finora_require_company_access(uuid,text,text);
+--   drop function if exists public.finora_company_allowed(uuid,uuid,text);
+--   drop table    if exists public.finora_company_scopes;
+--   و بازگرداندن public.finora_voucher_delete به نسخهٔ 20261212140000.
+--   ⚠️ برگشت این فایل مرز شرکت را **باز** می‌کند؛ فقط اگر مرز جای دیگری
+--      اعمال شود.
+-- ============================================================================

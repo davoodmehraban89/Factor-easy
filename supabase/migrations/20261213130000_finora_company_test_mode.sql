@@ -293,3 +293,15 @@ grant execute on function public.finora_test_mode_set(text,boolean,text) to auth
 grant execute on function public.finora_voucher_return_to_draft(text,text) to authenticated;
 grant execute on function public.finora_voucher_direct_delete(text,text) to authenticated;
 grant execute on function public.finora_test_mode_enabled(uuid,text) to authenticated;
+
+-- ============================================================================
+-- برگشت (rollback):
+--   drop function if exists public.finora_require_test_mode(uuid,text,text);
+--   drop function if exists public.finora_voucher_direct_delete(text,text);
+--   drop function if exists public.finora_voucher_return_to_draft(text,text);
+--   drop function if exists public.finora_test_mode_set(text,boolean,text);
+--   drop function if exists public.finora_test_mode_enabled(uuid,text);
+--   drop table    if exists public.finora_company_test_mode;
+--   توجه: اگر مهاجرتهای بعدی این توابع را بازنویسی کرده‌اند (۱۳۱۸۰۰۰۰)، برگشت
+--   باید از آخر به اول باشد، نه این فایل به‌تنهایی.
+-- ============================================================================

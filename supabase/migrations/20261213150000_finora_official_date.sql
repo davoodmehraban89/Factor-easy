@@ -247,3 +247,13 @@ revoke all on function public.finora_period_status(uuid,text,text) from public, 
 revoke all on function public.finora_official_date_for(uuid,text,text,text,boolean) from public, anon;
 grant execute on function public.finora_period_status(uuid,text,text) to authenticated;
 grant execute on function public.finora_official_date_for(uuid,text,text,text,boolean) to authenticated;
+
+-- ============================================================================
+-- برگشت (rollback):
+--   drop view     if exists public.finora_voucher_date_report;
+--   drop function if exists public.finora_official_date_for(uuid,text,text,text,boolean);
+--   drop function if exists public.finora_period_status(uuid,text,text);
+--   drop function if exists public.finora_jalali_key(text);
+--   توجه: سندهایی که با تاریخ رسمی ثبت شده‌اند، تاریخشان عوض نمی‌شود؛ برگشت
+--   فقط دروازه‌ها را برمی‌دارد. تاریخ صدور در ممیزی مانده است.
+-- ============================================================================

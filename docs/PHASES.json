@@ -140,7 +140,7 @@
     {
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/cheque-zero-sum.test.mjs",
-     "minGates": 28
+     "minGates": 29
     },
     {
      "kind": "test",

@@ -284,3 +284,16 @@ revoke all on function public.finora_reopen_verify() from public, anon;
 grant execute on function public.finora_reopen_all_posted(boolean,text,text) to authenticated;
 grant execute on function public.finora_reopen_plan() to authenticated;
 grant execute on function public.finora_reopen_verify() to authenticated;
+
+-- ============================================================================
+-- برگشت (rollback):
+--   drop function if exists public.finora_reopen_verify(uuid);
+--   drop function if exists public.finora_reopen_all_posted(uuid,boolean,text,text);
+--   drop function if exists public.finora_reopen_plan(uuid);
+--   drop function if exists public.finora_assert_numbering_installed();
+--   ⚠️ برگشت این فایل **داده را برنمی‌گرداند**: اسنادی که بازگشایی شده‌اند موقت
+--      می‌مانند. بازسازی شمارهٔ قطعی از ممیزی (رویدادهای reopen) ممکن است، ولی
+--      کار دستی است و نباید خودکار شود — شماره‌ای که دوباره صادر شود دیگر همان
+--      شمارهٔ کاغذی قبلی نیست.
+--   توابع نسخهٔ ۱۳۱۷۰۰۰۰۰۰ امضاهای تازه‌اند؛ اگر آن هم نصب شده، اول آن برگردد.
+-- ============================================================================
