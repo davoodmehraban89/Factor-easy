@@ -47,6 +47,12 @@ assert(receiptDraft.status==='draft','source record must give birth to a draft, 
 assert(receipt.accountingStatus==='draft','source accounting status must stay draft until finalization');
 // قطعی‌سازی باید از دروازهٔ مجاز (بازبینی ⇒ قطعی) بگذرد؛ در این هارنس
 // (بدون سرور گردش) با jePost انجام می‌شود و همان سند را posted می‌کند.
+//
+// شمارهٔ قطعی دیگر محلی ساخته نمی‌شود: مسیر max+1 برداشته شد چون در دو دستگاه
+// شمارهٔ تکراری می‌ساخت. jePost حالا پیش‌نمایش شمارهٔ سرور را می‌خواهد. این
+// هارنس سرور ندارد، پس پیش‌نمایش را همان‌جوری که سرور می‌داد تأمین می‌کند —
+// گارد برداشته نمی‌شود، ورودی درست داده می‌شود.
+datastore.voucherFinalPreview='1';
 const v=ctx.jePost(receiptDraft.id);
 assert(v.status==='posted','explicitly posted draft must become posted');
 const lines=datastore.journalLines.filter(x=>x.voucherId===v.id);

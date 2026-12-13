@@ -382,6 +382,9 @@ test('pilot manual journal correction permits draft edits, balanced repost and a
   // فاز ۱: ساخت سند نیازمند عطف/موقت از سرور است؛ آزمون هر سه را صریح می‌دهد.
   const v=jeCreateDraft({number:'8801',refNumber:'8801',draftNumber:'8801',date:'1405/07/19',description:'ثبت آزمایشی',sourceType:'manual',
    lines:[{accountId:'A_CASH',debit:1000,credit:0},{accountId:'A_REV',debit:0,credit:1000}]});
+  // شمارهٔ قطعی از سرور می‌آید، نه از max+1 محلی (آن مسیر برداشته شد).
+  // هارنس، پاسخ سرور را همان‌جوری که سرور می‌داد فراهم می‌کند.
+  datastore.voucherFinalPreview='9001';
   jePost(v.id);return v.id;
  });
  await expect.poll(()=>[...server.records.values()].filter(r=>r.collection==='journalVouchers').length,{timeout:13000}).toBe(1);
@@ -393,6 +396,7 @@ test('pilot manual journal correction permits draft edits, balanced repost and a
  await page.evaluate(id=>jeUpdateDraft(id,{date:'1405/07/19',description:'اصلاح مبلغ به ۲۰۰۰',
   lines:[{accountId:'A_CASH',debit:2000,credit:0},{accountId:'A_REV',debit:0,credit:2000}]}),ids.draft);
  const details=await page.evaluate(({draft,old})=>{
+  datastore.voucherFinalPreview='9002';
   jePost(draft);return {old:getMyJournalVouchers().find(x=>x.id===old).status,new:getMyJournalVouchers().find(x=>x.id===draft).status,trial:jeTrialBalance()};
  },ids);
  expect(details.old).toBe('reversed');expect(details.new).toBe('posted');
@@ -448,6 +452,7 @@ async function createPostedPurchase(page,server,number='PILOT-PUR-001',qty=2){
  // وضعیت منبع هم پس از قطعی‌سازی هم‌راستا می‌شود (سرور همین را برمی‌گرداند).
  const pv=jePostSourceRecord('purchase',p);
  if(pv && pv.status==='draft'){
+  datastore.voucherFinalPreview='9003';
   jePost(pv.id);
   p.accountingStatus='posted';
   p.journalVoucherId=pv.id;
