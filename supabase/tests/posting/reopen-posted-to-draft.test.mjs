@@ -248,6 +248,9 @@ async function main() {
   // ============ ۵) dry-run پیش‌فرض ============
   const snapshot = JSON.stringify((await db.query(
     `select id, data from public.records where collection='journalVouchers' order by id`)).rows);
+  await as(null);
+  await assert.rejects(() => reopen(ORG_A, true), /FINORA_AUTH_REQUIRED/);
+  await as(OWNER_A);
   const dry = await reopen(ORG_A, true);
   const afterDry = JSON.stringify((await db.query(
     `select id, data from public.records where collection='journalVouchers' order by id`)).rows);
