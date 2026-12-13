@@ -183,6 +183,11 @@ async function authenticatedMockBrowser(page){
  await expect(page.locator('#auth-screen')).toBeHidden();
  await expect(page.locator('#invoice-company-id option[value="QA_CO"]')).toHaveCount(1);
  await expect(page.locator('#invoice-items-table-body .row-product-select').first().locator('option[value="QA_PROD"]')).toHaveCount(1);
+ // این هارنس سرور شماره‌گذاری ندارد. بی این کلید، jePost شمارهٔ قطعیِ حدسی
+ // نمی‌سازد و صریح خطا می‌دهد — که رفتار درست محصول است. کلید فقط به آزمون
+ // می‌گوید «سرور نیست»، نه اینکه گارد را بردارد.
+ await page.evaluate(()=>{datastore.serverNumbering=false;});
+
 }
 async function fillInvoice(page,number,qty){
  // The native invoice-kind/contact selectors are hidden by the unified commercial combobox.

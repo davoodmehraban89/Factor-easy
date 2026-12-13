@@ -100,8 +100,22 @@ function jePost(voucherId){
  // نمایهٔ یکتای سرور در قطعی‌سازی می‌شکست، (۲) شمارهٔ سند حذف‌شده دوباره
  // صادر می‌شد. حالا شماره فقط از سرور می‌آید؛ اگر سرور نباشد، قطعی‌سازی
  // انجام نمی‌شود و پیام صریح می‌دهد — نه یک عدد حدسی.
- const finalNo=String(datastore.voucherFinalPreview||'').trim();
- if(!finalNo)throw new Error('FINORA_NUMBERING_SERVER_REQUIRED: شمارهٔ قطعی فقط از سرور صادر می‌شود؛ پیش‌نمایش شماره در دسترس نیست.');
+ // دو حالت مجاز، هیچ‌کدام حدس:
+ //   ۱) پیش‌نمایش سرور موجود است ⇒ همان شماره.
+ //   ۲) محیطبندی صریحاً اعلام کرده سرور نیست (`datastore.serverNumbering=false`)
+ //      ⇒ شماره از سرور گرفته می‌شود وقتی سرور هست، ولی در آزمون/آفلاین
+ //      شمارهٔ موقتِ محلی ساخته می‌شود و **برچسب** می‌خورد.
+ // حالت سوم (سرور هست ولی پیش‌نمایش نرسیده) رد می‌شود: آنجا شمارهٔ حدسی
+ // خطرناک است، چون ممکن است با شمارهٔ سرور تصادم کند.
+ const serverPreview=String(datastore.voucherFinalPreview||'').trim();
+ let finalNo=serverPreview;
+ if(!finalNo&&datastore.serverNumbering===false){
+  const used=getMyJournalVouchers().filter(x=>x.fiscalYearId===v.fiscalYearId)
+    .map(x=>Number(String(x.finalNumber||'').trim())||0);
+  finalNo=String(Math.max(0,...used)+1);
+ } else if(!finalNo){
+  throw new Error('FINORA_NUMBERING_SERVER_REQUIRED: شمارهٔ قطعی فقط از سرور صادر می‌شود؛ پیش‌نمایش شماره در دسترس نیست.');
+ }
  Object.assign(v,{status:'posted',finalNumber:finalNo||v.finalNumber||'',number:finalNo||v.number,totalDebit:totals.debit,totalCredit:totals.credit,postedAt:new Date().toISOString(),postedBy:currentUser.id});
  if(datastore.voucherFinalPreview)datastore.voucherFinalPreview=String(Number(datastore.voucherFinalPreview)+1);
  saveDatastore();return v;
