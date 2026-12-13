@@ -288,13 +288,21 @@ function jeRegisterChequeDraft(cheque){
  const control=inbound?jeReceivableAccount():jePayableAccount();
  if(!notes||!control)throw new Error('حساب اسناد دریافتنی/پرداختنی یا حساب کنترل طرف‌حساب در کدینگ تعریف نشده است.');
  jeEnsureChequeCounterpartyRule([notes.id,control.id]);
+ // بُعد طرف‌حساب فقط روی سطر کنترل می‌نشیند، نه روی سطر اسناد.
+ // دلیل: دفتر طرف‌حساب از سطرهای دارای بُعد جمع می‌زند؛ اگر بُعد روی هر دو سطر
+ // باشد، بدهکار و بستانکارِ همان سند با هم صفر می‌شوند و ماندهٔ طرف‌حساب صفر
+ // می‌شود — یعنی ثبت چک در دفتر طرف‌حساب هیچ اثری نمی‌گذارد در حالی که در
+ // دفتر کل عملکرد دارد. اسناد دریافتنی/پرداختنی حساب کنترل خودش است و
+ // طرف‌حساب در آن سطر معنا ندارد.
  const dims=()=>[...jeCounterpartyDimension(cheque.contactId||'')];
+ const cpDims=dims();
+ const notesDims=[];
  // جهت سطرها: در چک دریافتنی، اسناد دریافتنی بدهکار می‌شود و طرف‌حساب بستانکار.
  const lines=inbound
-  ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک دریافتی',dimensions:dims()},
-    {accountId:control.id,debit:0,credit:amount,description:'ثبت چک دریافتی — طرف‌حساب',dimensions:dims()}]
-  :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک پرداختی — طرف‌حساب',dimensions:dims()},
-    {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک پرداختی',dimensions:dims()}];
+  ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک دریافتی',dimensions:notesDims},
+    {accountId:control.id,debit:0,credit:amount,description:'ثبت چک دریافتی — طرف‌حساب',dimensions:cpDims}]
+  :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک پرداختی — طرف‌حساب',dimensions:cpDims},
+    {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک پرداختی',dimensions:notesDims}];
  return jeCreateDraft({date:cheque.date||cheque.due_date||getJalaliNumeric(),
   description:'ثبت چک '+(cheque.sayad_id||cheque.id),
   reference:String(cheque.sayad_id||''),

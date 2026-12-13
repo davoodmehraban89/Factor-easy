@@ -131,6 +131,11 @@
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/subsystem-error-codes.test.mjs",
      "minGates": 12
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/reopen-posted-to-draft.test.mjs",
+     "minGates": 18
     }
    ]
   }

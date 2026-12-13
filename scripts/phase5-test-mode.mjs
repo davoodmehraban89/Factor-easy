@@ -1,5 +1,25 @@
 // ============================================================================
-// فاز ۵ — حالت آزمون (test mode) و ابزار آماده‌سازی داده.
+// ⛔ غیرفعال — این ابزار روی دادهٔ واقعی کار نمی‌کند.
+//
+// این ماژول فقط یک آرایهٔ JSON را در حافظه تغییر می‌دهد. روی دادهٔ واقعی:
+//   * شمارندهٔ سرور را نمی‌شناسد، پس پس از تبدیل، سند تازه ممکن است شمارهٔ
+//     قطعی تکراری بگیرد.
+//   * بازگشایی از بالاترین شماره را انجام نمی‌دهد.
+//   * پیوند برگشت، سند منبع و ممیزی را نمی‌داند.
+//   * هیچ تراکنشی ندارد؛ شکست در میانه، داده را نیمه‌تبدیل رها می‌کند.
+//
+// جایگزین واقعی سمت سرور:
+//   supabase/migrations/20261213120000_finora_reopen_posted_to_draft.sql
+//   select public.finora_reopen_plan();                    -- شمارش، بی نوشتن
+//   select public.finora_reopen_all_posted(true);          -- dry-run
+//   select public.finora_reopen_all_posted(false);         -- اجرا
+//   select public.finora_reopen_verify();                  -- صفر سند قطعی؟
+//
+// توابع convertToDraft/planConversion فقط برای آزمونِ همان ماژول مانده‌اند و
+// CLI آن عمداً کار نمی‌کند تا کسی به‌اشتباه روی دادهٔ واقعی اجرا نکند.
+//
+// ============================================================================
+// (تاریخچه) فاز ۵ — حالت آزمون و ابزار آماده‌سازی داده.
 //
 // دو چیز که یک تیم واقعی قبل از اعتماد به گزارش‌ها لازم دارد:
 //
@@ -124,6 +144,19 @@ function loadVouchersFromFile(path) {
 }
 
 export function runCli(argv = process.argv.slice(2)) {
+  // عمداً قبل از هر کاری متوقف می‌شود. اجرای این ابزار روی دادهٔ واقعی خطرناک
+  // است و «غیرفعال بودن» باید در خود کد باشد، نه فقط در یک کامنت.
+  console.error('⛔ این ابزار غیرفعال است و روی دادهٔ واقعی کار نمی‌کند.');
+  console.error('   جایگزین سمت سرور:');
+  console.error('     select public.finora_reopen_plan();');
+  console.error('     select public.finora_reopen_all_posted(true);   -- dry-run');
+  console.error('     select public.finora_reopen_all_posted(false);  -- اجرا');
+  console.error('     select public.finora_reopen_verify();');
+  console.error('   مهاجرت: 20261213120000_finora_reopen_posted_to_draft.sql');
+  return 2;
+}
+
+function runCliLegacy(argv = process.argv.slice(2)) {
   const apply = argv.includes('--apply');
   const dryRun = !apply;                       // پیش‌فرض: خشک
   const fileArg = argv.find((a) => a.startsWith('--file='));
