@@ -1056,3 +1056,14 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - **اولین اقدام:** ثبت این تغییرات مستنداتی را در PR نگه دار، سپس Quality و Security را روی SHA نهایی مستندات دوباره اجرا کن؛ پس از سبزی همان SHA، PR را ready کن و طبق قواعد مخزن merge کن.
 - پس از merge: CI روی SHA اصلی، Release gate، Deploy gated Pages و readback شناسهٔ build عمومی را بررسی کن.
 - **R16 / Issue #106 همچنان NOT VERIFIED:** ورود واقعی روی دستگاه/شبکهٔ مالک با هویت، شرکت و نمای کاری صحیح مشاهده نشده است. این آزمون‌ها هیچ اعتبارنامهٔ واقعی را لمس نکردند.
+
+
+## به‌روزرسانی ۲۰۲۶-۱۲-۱۳ — پس از ادغام PR #371؛ انتشار عمومی هنوز تأیید نشده
+
+- PR #371 ادغام شد و main به `52cb711557f2ba720f3157523744b4dee8f26c84` رسید.
+- Main Quality [49154162451](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49154162451): SUCCESS. Main Security [49154162468](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49154162468): SUCCESS. Release gate [49155123971](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49155123971): SUCCESS. همه روی همان SHA.
+- Pages run [49155175143](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49155175143), attempt 1: build و upload artifact موفق؛ Deploy پس از حدود ده دقیقه انتظار در `deployment_queued` و `syncing_files` timeout شد و لغو گردید.
+- Attempt 2 با rerun همان job به‌دلیل دو artifact با نام یکسان `github-pages` در همان workflow run رد شد: `Multiple artifacts named "github-pages" were unexpectedly found`. این retry نباید دوباره روی همان run تکرار شود.
+- Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
+- **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
+- R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
