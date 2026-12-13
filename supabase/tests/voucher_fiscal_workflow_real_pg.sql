@@ -67,6 +67,23 @@ begin
   if exists(select from public.finora_trial_balance(company,period_end)) then
     raise exception 'FAIL: official trial balance included a reviewed voucher';
   end if;
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  begin
+    perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,'Non-owner decision');
+    raise exception 'FAIL: finalizer authorized their own grace period';
+  exception when others then
+    if sqlerrm <> 'FINORA_OWNER_ONLY' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  perform public.finora_set_voucher_grace(org,company,fiscal,current_date-2,'Expired grace period');
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  begin
+    perform public.finora_voucher_transition(voucher,'finalize','Expired grace');
+    raise exception 'FAIL: expired grace period accepted';
+  exception when others then
+    if sqlerrm <> 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
   perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,'Owner opened the prior year for final review');
   perform set_config('request.jwt.claim.sub',finalizer::text,true);
   decision := public.finora_voucher_transition(voucher,'finalize','Finalized fiscal test');
