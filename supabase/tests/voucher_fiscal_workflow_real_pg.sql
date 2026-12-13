@@ -25,6 +25,8 @@ declare
   events int;
   report_debit numeric;
   report_credit numeric;
+  candidate text;
+  variant int;
 begin
   insert into auth.users(id,email)
   select actor, actor || '@example.test' from unnest(array[preparer,reviewer,finalizer]) actor;
@@ -84,6 +86,12 @@ begin
     if sqlerrm <> 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED' then raise; end if;
   end;
   perform set_config('request.jwt.claim.sub',preparer::text,true);
+  begin
+    perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,' ');
+    raise exception 'FAIL: owner extended grace without an audit reason';
+  exception when others then
+    if sqlerrm <> 'FINORA_REASON_REQUIRED' then raise; end if;
+  end;
   perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,'Owner opened the prior year for final review');
   perform set_config('request.jwt.claim.sub',finalizer::text,true);
   decision := public.finora_voucher_transition(voucher,'finalize','Finalized fiscal test');
@@ -118,6 +126,48 @@ begin
     raise exception 'FAIL: immutable fiscal audit evidence is missing or disagrees with the voucher';
   end if;
   reset role;
-  raise notice 'PASS: three actors, default-denied prior year, company grace, dates, number, official ledger and audit';
+  if not exists(select from private.finora_company_year_grace g where g.organization_id=org
+      and g.company_id=company and g.fiscal_year_id=fiscal and g.deadline=current_date+2
+      and g.reason='Owner opened the prior year for final review' and g.decided_by=preparer) then
+    raise exception 'FAIL: the owner decision and reason for renewal were lost';
+  end if;
+  -- A valid grace decision cannot by itself authorize an issue date outside the year.
+  for variant in 1..3 loop
+    candidate:=voucher||'-adjust-'||variant;
+    perform set_config('request.jwt.claim.sub',preparer::text,true);
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate,
+        jsonb_build_object('id',candidate,'companyId',company,'status','draft','date',prior_year||'/10/15',
+          'fiscalYearId',fiscal,'isAdjustment',variant>1,'adjustmentReason',case when variant=3 then 'Year-end accrual' else '' end,
+          'createdBy',preparer,'totalDebit',137,'totalCredit',137)
+      from public.records where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=voucher;
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate||'-'||(data->>'lineNo'),
+        jsonb_set(data,'{voucherId}',to_jsonb(candidate))
+      from public.records where owner_id=preparer and organization_id=org and collection='journalLines' and data->>'voucherId'=voucher;
+    set local role authenticated;
+    perform public.finora_voucher_transition(candidate,'submit',null);
+    perform set_config('request.jwt.claim.sub',reviewer::text,true);
+    perform public.finora_voucher_transition(candidate,'review','Checked prior-year adjustment');
+    perform set_config('request.jwt.claim.sub',finalizer::text,true);
+    if variant<3 then
+      begin
+        perform public.finora_voucher_transition(candidate,'finalize','Out-of-period issue');
+        raise exception 'FAIL: incomplete adjustment posted for variant %',variant;
+      exception when others then
+        if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
+      end;
+    else
+      decision:=public.finora_voucher_transition(candidate,'finalize','Approved adjustment');
+      if decision->>'to' is distinct from 'posted'
+         or decision->'voucher'->>'adjustmentApprovedBy' is distinct from reviewer::text
+         or decision->'voucher'->>'issueDate' is distinct from prior_year||'/10/15'
+         or decision->'voucher'->>'officialDate' is distinct from period_end then
+        raise exception 'FAIL: adjustment lacks the approved issue date, effective date or reviewer: %',decision;
+      end if;
+    end if;
+    reset role;
+  end loop;
+  raise notice 'PASS: three actors, default/expired grace, justified renewal, reviewed adjustments, official ledger and audit';
 end $test$;
 rollback;
