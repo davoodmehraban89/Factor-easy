@@ -369,6 +369,7 @@ async function installSyntheticSupabase(page) {
 
 test('L4-5 — ورود موفق: هویت، شرکت درست و اولین عمل واقعی در نمای کاری', async ({page}) => {
   test.setTimeout(120000);
+  await page.setViewportSize({width: 1280, height: 720});
   await page.addInitScript(() => {
     window.__FINORA_LOGIN_DEADLINES = {formReady: 6000, previousSession: 800, authRequest: 4000, enterApp: 9000};
   });
