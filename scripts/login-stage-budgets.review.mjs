@@ -92,6 +92,20 @@ const selfLogsSecret = /console\.log\([^)]*\$\{\s*(hardcodedPassword|realEmail\s
   fs.readFileSync('scripts/login-stage-budgets.review.mjs', 'utf8'));
 check('RV-11', 'خود بازبین هیچ مقدار حساسی را در خروجی چاپ نمی‌کند', !selfLogsSecret);
 
+
+// RV-15 — responsive shell validation must inspect every candidate, and the
+// exact mobile layout must have a successful full-login browser regression.
+const core = fs.readFileSync('js/core.js', 'utf8');
+const checksAllShellCandidates =
+  /const shellCandidates\s*=\s*Array\.from\(document\.querySelectorAll\(/.test(core) &&
+  /shellCandidates\.some\(visible\)/.test(core);
+const hasMobileLoginRegression =
+  /L4-6[\s\S]*?setViewportSize\(\{\s*width:\s*390,\s*height:\s*844\s*\}\)/.test(spec) &&
+  /expect\(history\.outcome[^)]*\)\.toBe\('success'\)/.test(spec);
+check('RV-15', 'تشخیص پوسته همهٔ نامزدها را می‌سنجد و ورود کامل موبایل تست می‌شود',
+  checksAllShellCandidates && hasMobileLoginRegression,
+  `allCandidates=${checksAllShellCandidates} mobileRegression=${hasMobileLoginRegression}`);
+
 console.log('================ SUMMARY ================');
 const failed = results.filter((r) => !r.ok).length;
 console.log(`TOTAL ${results.length} | PASS ${results.length - failed} | FAIL ${failed}`);
