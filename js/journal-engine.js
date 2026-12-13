@@ -102,14 +102,15 @@ function jePost(voucherId){
  // انجام نمی‌شود و پیام صریح می‌دهد — نه یک عدد حدسی.
  // دو حالت مجاز، هیچ‌کدام حدس:
  //   ۱) پیش‌نمایش سرور موجود است ⇒ همان شماره.
- //   ۲) محیطبندی صریحاً اعلام کرده سرور نیست (`datastore.serverNumbering=false`)
- //      ⇒ شماره از سرور گرفته می‌شود وقتی سرور هست، ولی در آزمون/آفلاین
- //      شمارهٔ موقتِ محلی ساخته می‌شود و **برچسب** می‌خورد.
+ //   ۲) محیطبندی صریحاً اعلام کرده سرور نیست
+ //      (`window.__FINORA_SERVERLESS_NUMBERING === true` در سطح window، نه
+ //      datastore — چون datastore با هر بارگذاری/همگام‌سازی بازسازی می‌شود
+ //      و کلیدش از دست می‌رود) ⇒ شمارهٔ موقتِ محلی ساخته می‌شود.
  // حالت سوم (سرور هست ولی پیش‌نمایش نرسیده) رد می‌شود: آنجا شمارهٔ حدسی
  // خطرناک است، چون ممکن است با شمارهٔ سرور تصادم کند.
  const serverPreview=String(datastore.voucherFinalPreview||'').trim();
  let finalNo=serverPreview;
- if(!finalNo&&datastore.serverNumbering===false){
+ if(!finalNo&&window.__FINORA_SERVERLESS_NUMBERING===true){
   const used=getMyJournalVouchers().filter(x=>x.fiscalYearId===v.fiscalYearId)
     .map(x=>Number(String(x.finalNumber||'').trim())||0);
   finalNo=String(Math.max(0,...used)+1);
