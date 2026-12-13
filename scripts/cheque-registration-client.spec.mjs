@@ -233,7 +233,21 @@ check('CL-QUEUE-05', 'اقدام صف از گراف محلی درست عبور �
   && s5.datastore.journalVouchers.find(v=>v.id==='Q2').status === 'reviewed',
   'submitted → reviewed');
 
-// ---------- ۱۱) ثبت چک بدون کدینگ: خطای صریح ----------
+// ---------- ۱۱) نمایش هر دو تاریخ ----------
+// تصمیم مالک: تاریخ رسمی = روز قطعی‌سازی، تاریخ صدور حفظ و نمایش داده می‌شود.
+const dateCellDiff = s5.jeDateCell({date: '1405/09/15', officialDate: '1405/09/15',
+  issueDate: '1405/09/01'});
+const dateCellSame = s5.jeDateCell({date: '1405/09/20', officialDate: '1405/09/20',
+  issueDate: '1405/09/20'});
+check('CL-DATE-01', 'وقتی تاریخ صدور با تاریخ رسمی فرق دارد، هر دو نشان داده می‌شوند',
+  /1405\/09\/15/.test(dateCellDiff) && /1405\/09\/01/.test(dateCellDiff)
+  && /صدور/.test(dateCellDiff),
+  'رسمی + صدور');
+check('CL-DATE-02', 'وقتی تاریخ‌ها یکی‌اند، فقط یک تاریخ نشان داده می‌شود (بدون شلوغی)',
+  /1405\/09\/20/.test(dateCellSame) && !/صدور/.test(dateCellSame),
+  'یک تاریخ');
+
+// ---------- ۱۲) ثبت چک بدون کدینگ: خطای صریح ----------
 const s4 = makeSandbox();
 s4.datastore.accounts = s4.datastore.accounts.filter(a => a.id !== 'A-NR' && a.id !== 'A-RC');
 let noAcct = '';

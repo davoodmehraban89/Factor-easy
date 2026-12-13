@@ -10,15 +10,15 @@ function ensureJournalView(){
 <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
  <div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>منتظر بازبینی</b><span class="badge badge-warning" id="je-review-count">۰</span></div>
-  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-review-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
+  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ رسمی</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-review-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
  </div>
  <div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>منتظر قطعی‌سازی</b><span class="badge badge-warning" id="je-finalize-count">۰</span></div>
-  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-finalize-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
+  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ رسمی</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-finalize-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
  </div>
 </div>
 </div>
-<div class="card" data-finora-task="register"><h3>فهرست اسناد حسابداری</h3><div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>نوع</th><th>مرجع</th><th>شرح</th><th>وضعیت</th><th>بدهکار</th><th>بستانکار</th><th>منبع</th><th>عملیات</th></tr></thead><tbody id="je-vouchers"></tbody></table></div></div>
+<div class="card" data-finora-task="register"><h3>فهرست اسناد حسابداری</h3><div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ رسمی</th><th>نوع</th><th>مرجع</th><th>شرح</th><th>وضعیت</th><th>بدهکار</th><th>بستانکار</th><th>منبع</th><th>عملیات</th></tr></thead><tbody id="je-vouchers"></tbody></table></div></div>
  <div class="card" data-finora-task="documents"><h3>مدیریت اسناد — فروش، خرید، دریافت و پرداخت</h3>
  <p class="af-hint">«اصلاح» همان سند را در فرم اصلی باز می‌کند. هنگام ذخیره، سابقه حسابداری به‌صورت قابل‌ردیابی حفظ می‌شود؛ بازکردن یا انصراف هیچ ثبت جدیدی ایجاد نمی‌کند. دریافت/پرداختِ دارای تخصیص به فاکتور یا چک، ابتدا نیازمند تطبیق مستقل است. ابطال فقط ثبت نرم‌افزاری را خنثی می‌کند و تراکنش واقعی بانکی را برگشت نمی‌دهد.</p>
  <label for="document-status-filter">نمایش وضعیت</label> <select id="document-status-filter" class="form-control" style="max-width:200px" onchange="renderDocumentManagement()"><option value="all">همه</option><option value="draft">پیش‌نویس</option><option value="posted">قطعی</option><option value="reversed">ابطال/برگشت‌شده</option><option value="legacy_review">قدیمی و نیازمند تطبیق</option></select>
@@ -91,6 +91,17 @@ function jeQueueCompanyId(){
  }catch(e){}
  return '';
 }
+// تاریخ رسمی سند = روز قطعی‌سازی. تاریخ صدور حفظ می‌شود و وقتی با تاریخ رسمی
+// فرق دارد، زیرش نشان داده می‌شود. پنهان‌کردن این تفاوت یعنی کاربر نمی‌فهمد چرا
+// سند در دوره‌ای است که انتظار ندارد.
+function jeDateCell(v){
+ const official=String(v.officialDate||v.date||'');
+ const issue=String(v.issueDate||'');
+ if(!issue||issue===official)return esc(official||'—');
+ return '<span title="تاریخ صدور">'+esc(official||'—')+'</span>'+
+   '<div style="font-size:10px;color:var(--text-muted)">صدور: '+esc(issue)+'</div>';
+}
+
 function jeQueueRows(status, action, actionLabel){
  const companyId=jeQueueCompanyId();
  const rows=getMyJournalVouchers().filter(v=>(!companyId||v.companyId===companyId)&&v.status===status);
@@ -99,7 +110,7 @@ function jeQueueRows(status, action, actionLabel){
  // آن‌ها را می‌خواند. هندلر inline پویا با سیاست CSP سازگار نیست و گارد
  // build-pages آن را رد می‌کند — و درست هم می‌کند.
  return {count:rows.length,html:rows.map(v=>'<tr data-voucher="'+esc(v.id)+'"><td>'+esc(v.number||v.draftNumber||'—')+
-  '</td><td>'+esc(v.date||'—')+'</td><td>'+esc(v.description||'—')+
+  '</td><td>'+jeDateCell(v)+'</td><td>'+esc(v.description||'—')+
   '</td><td>'+Number(v.totalDebit||0).toLocaleString('fa-IR')+
   '</td><td><button class="btn btn-success btn-inline" data-je-queue-action="'+action+'" data-je-queue-id="'+esc(v.id)+'">'+actionLabel+'</button> '+
   '<button class="btn btn-danger btn-inline" data-je-queue-action="reject" data-je-queue-id="'+esc(v.id)+'">رد</button></td></tr>').join('')};
@@ -150,19 +161,19 @@ window.jeSubmitUi=function(id){return jeTransitionUi(id,'submit','برای با�
 window.jeReviewUi=function(id){return jeTransitionUi(id,'review','بازبینی شد')};
 window.jeFinalizeUi=function(id){return jeTransitionUi(id,'finalize','')};
 window.jeRejectUi=function(id){const r=prompt('دلیل رد سند:');if(r===null)return false;return jeTransitionUi(id,'reject',r)};
-// ── حالت آزمون: بنر قرمز همیشه دیده شود (فاز ۵) ────────────────────────────
-// عمداً در هر رندر دوباره نوشته می‌شود: اگر فقط یک‌بار نوشته شود و کاربر
-// پس از روشن‌کردن حالت آزمون صفحه را نبندد، بنر نمی‌آید.
+// ── حالت آزمون: بنر از سرور خوانده می‌شود (فاز ۵) ──────────────────────────
+// پرچم در سرور است، نه در localStorage. نسخهٔ قبلی پرچم محلی را می‌خواند؛
+// هر کسی با کنسول مرورگر می‌توانست روشنش کند و هیچ نوشتنی سنجیده نمی‌شد.
+// اگر وضعیت در دسترس نباشد، بنر «نامعلوم» نشان داده می‌شود — ندانستن با
+// خاموش‌بودن یکی نیست.
 function renderTestModeBanner(){
  const slot=document.getElementById('finora-test-mode-slot');if(!slot)return;
- let s={};try{s=getMySettings()||{}}catch(e){s={}}
- const on=typeof isTestModeEnabled==='function'?isTestModeEnabled(s):s&&s.FINORA_TEST_MODE===true;
- if(!on){slot.innerHTML='';return;}
- slot.innerHTML=typeof TEST_MODE_BANNER_HTML!=='undefined'?TEST_MODE_BANNER_HTML:'';
+ if(typeof window.finoraPaintTestMode==='function'){window.finoraPaintTestMode();return;}
+ slot.innerHTML='';
 }
 window.finoraRenderTestModeBanner=renderTestModeBanner;
 function renderJournal(){
- ensureJournalView();renderJournalQueues();renderTestModeBanner();if(!currentUser)return;if(typeof afEnsureAccountingP0Compatibility==='function')afEnsureAccountingP0Compatibility();jeEnsureDefaultProfiles();const body=document.getElementById('je-vouchers'),vs=getMyJournalVouchers().slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));if(body)body.innerHTML=vs.length?vs.map(v=>'<tr><td>'+esc(v.number)+'</td><td>'+esc(v.date)+'</td><td>'+esc(jeTypeLabel(v.voucherType))+'</td><td>'+esc(v.reference||'—')+'</td><td>'+esc(v.description)+'</td><td>'+esc(jeStatusLabel(v.status))+'</td><td>'+Number(v.totalDebit).toLocaleString('fa-IR')+'</td><td>'+Number(v.totalCredit).toLocaleString('fa-IR')+'</td><td>'+esc(v.sourceType||'manual')+'</td><td>'+(v.status==='draft'?'<button class="btn btn-success btn-inline" onclick="jePostUi(\''+v.id+'\')">قطعی</button> '+(v.sourceType==='manual'&&!v.sourceId?'<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\''+v.id+'\')">ویرایش موقت</button> ':'')+'<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\''+v.id+'\')">حذف موقت</button> ':v.status==='posted'?(v.sourceType==='manual'&&!v.sourceId&&v.voucherType!=='reversal'?'<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\''+v.id+'\')">برگشت به موقت</button> <button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\''+v.id+'\')">ابطال</button> ':'<button class="btn btn-secondary btn-inline" onclick="jeReverseUi(\''+v.id+'\')">سند معکوس</button> '):'')+'<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\''+v.id+'\')">کپی</button></td></tr>').join(''):'<tr><td colspan="10" class="af-empty">سندی ثبت نشده است.</td></tr>';
+ ensureJournalView();renderJournalQueues();renderTestModeBanner();if(!currentUser)return;if(typeof afEnsureAccountingP0Compatibility==='function')afEnsureAccountingP0Compatibility();jeEnsureDefaultProfiles();const body=document.getElementById('je-vouchers'),vs=getMyJournalVouchers().slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));if(body)body.innerHTML=vs.length?vs.map(v=>'<tr><td>'+esc(v.number)+'</td><td>'+jeDateCell(v)+'</td><td>'+esc(jeTypeLabel(v.voucherType))+'</td><td>'+esc(v.reference||'—')+'</td><td>'+esc(v.description)+'</td><td>'+esc(jeStatusLabel(v.status))+'</td><td>'+Number(v.totalDebit).toLocaleString('fa-IR')+'</td><td>'+Number(v.totalCredit).toLocaleString('fa-IR')+'</td><td>'+esc(v.sourceType||'manual')+'</td><td>'+(v.status==='draft'?'<button class="btn btn-success btn-inline" onclick="jePostUi(\''+v.id+'\')">قطعی</button> '+(v.sourceType==='manual'&&!v.sourceId?'<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\''+v.id+'\')">ویرایش موقت</button> ':'')+'<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\''+v.id+'\')">حذف موقت</button> ':v.status==='posted'?(v.sourceType==='manual'&&!v.sourceId&&v.voucherType!=='reversal'?'<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\''+v.id+'\')">برگشت به موقت</button> <button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\''+v.id+'\')">ابطال</button> ':'<button class="btn btn-secondary btn-inline" onclick="jeReverseUi(\''+v.id+'\')">سند معکوس</button> '):'')+'<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\''+v.id+'\')">کپی</button></td></tr>').join(''):'<tr><td colspan="10" class="af-empty">سندی ثبت نشده است.</td></tr>';
  const tb=document.getElementById('je-trial'),rows=jeTrialBalance();if(tb)tb.innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.title)+'</td><td>'+x.debit.toLocaleString('fa-IR')+'</td><td>'+x.credit.toLocaleString('fa-IR')+'</td><td>'+x.balance.toLocaleString('fa-IR')+'</td></tr>').join(''):'<tr><td colspan="5" class="af-empty">گردشی وجود ندارد.</td></tr>';
  const d=document.getElementById('je-date');if(d&&!d.value)d.value=getJalaliNumeric();if(!document.querySelector('#je-lines .je-line')){jeAddRow();jeAddRow()}jeUpdateTotals();if(typeof renderDocumentManagement==='function')renderDocumentManagement();
 }

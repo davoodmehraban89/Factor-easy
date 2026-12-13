@@ -136,6 +136,21 @@
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/reopen-posted-to-draft.test.mjs",
      "minGates": 18
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/company-test-mode.test.mjs",
+     "minGates": 19
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/company-boundary.test.mjs",
+     "minGates": 15
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/official-date.test.mjs",
+     "minGates": 15
     }
    ]
   }

@@ -53,6 +53,8 @@ function jeNextNumber(fiscalYearId){
  // به‌جای عدد ساختگی، درخواست سرور را لازم می‌داند.
  return '';
 }
+// بازرسی یکتایی محلی، برای دو مسیر ورودی دستی که شماره را از کاربر می‌گیرند
+// (نه از شماره‌گذار سرور). این «ساختن شماره» نیست؛ رد کردن شمارهٔ تکراری است.
 function jeVoucherNumberTaken(fiscalYearId,number,ignoreId=''){const n=String(number||'').trim();return !!n&&getMyJournalVouchers().some(v=>v.id!==ignoreId&&v.fiscalYearId===fiscalYearId&&String(v.number||'').trim()===n)}
 function jeDimensionValueBySource(assignments,sourceEntity){for(const d of assignments||[]){const t=getMyDimensionTypes().find(x=>x.id===d.dimensionTypeId);if(t?.sourceEntity===sourceEntity)return d.dimensionValueId||''}return''}
 function jeCreateDraft(input){
@@ -92,17 +94,14 @@ function jePost(voucherId){
  if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v||v.status!=='draft')throw new Error('فقط سند پیش‌نویس قابل قطعی‌سازی است.');const fy=getMyFiscalYears().find(x=>x.id===v.fiscalYearId);if(!fy||fy.status==='locked')throw new Error('سال مالی قفل است.');
  const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).map(l=>({...l,dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id)}));const totals=jeValidateLines(lines);
  if(v.sourceId&&getMyJournalVouchers().some(x=>x.id!==v.id&&['posted','reversed'].includes(x.status)&&x.sourceType===v.sourceType&&x.sourceId===v.sourceId&&Number(x.sourceVersion||1)===Number(v.sourceVersion||1)))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
- // فاز ۱ و ۲: شمارهٔ قطعی فقط در قطعی‌سازی صادر می‌شود و از سرور می‌آید.
- // `number` قدیمی برای سازگاری با شمارهٔ قطعی هم‌راستا می‌شود تا دو سند
- // مختلف در یک سال مالی دو `number` یکسان نگیرند.
- // اگر پیش‌نمایش سرور نبود، شمارهٔ قطعی از بیشینهٔ موجود ادامه می‌یابد تا دو
- // سند یکتا نمانند؛ این fallback فقط برای محیط بدون سرور است، نه مسیر عادی.
- let finalNo=String(datastore.voucherFinalPreview||v.finalNumber||'').trim();
- if(!finalNo){
-  const used=getMyJournalVouchers().filter(x=>x.fiscalYearId===v.fiscalYearId)
-    .map(x=>Number(String(x.finalNumber||'').trim())||0);
-  finalNo=String(Math.max(0,...used)+1);
- }
+ // مسیر محلی شماره‌گذاری حذف شد.
+ // پیش از این، اگر پیش‌نمایش سرور نبود، شمارهٔ قطعی از max+1 روی اسناد موجود
+ // ساخته می‌شد. دو مشکل: (۱) در دو دستگاه هم‌زمان یک شماره ساخته می‌شد و
+ // نمایهٔ یکتای سرور در قطعی‌سازی می‌شکست، (۲) شمارهٔ سند حذف‌شده دوباره
+ // صادر می‌شد. حالا شماره فقط از سرور می‌آید؛ اگر سرور نباشد، قطعی‌سازی
+ // انجام نمی‌شود و پیام صریح می‌دهد — نه یک عدد حدسی.
+ const finalNo=String(datastore.voucherFinalPreview||'').trim();
+ if(!finalNo)throw new Error('FINORA_NUMBERING_SERVER_REQUIRED: شمارهٔ قطعی فقط از سرور صادر می‌شود؛ پیش‌نمایش شماره در دسترس نیست.');
  Object.assign(v,{status:'posted',finalNumber:finalNo||v.finalNumber||'',number:finalNo||v.number,totalDebit:totals.debit,totalCredit:totals.credit,postedAt:new Date().toISOString(),postedBy:currentUser.id});
  if(datastore.voucherFinalPreview)datastore.voucherFinalPreview=String(Number(datastore.voucherFinalPreview)+1);
  saveDatastore();return v;
