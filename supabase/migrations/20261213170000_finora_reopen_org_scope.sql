@@ -50,8 +50,7 @@ set search_path = public
 as $$
 declare v_uid uuid := auth.uid();
 begin
-  -- نقش سرویس: مهاجرت و backfill. auth.uid() تهی است و این تنها مسیر مجاز آن.
-  if v_uid is null then return; end if;
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
 
   if p_organization is null then
     raise exception 'FINORA_ORGANIZATION_REQUIRED: % باید به یک سازمان محدود باشد', p_action;
@@ -182,7 +181,7 @@ begin
     from public.records r
     where r.collection = 'journalVouchers'
       -- دامنهٔ سازمان، همیشه. null فقط برای نقش سرویس.
-      and (p_organization is null or r.organization_id = p_organization)
+      and r.organization_id = p_organization
     group by 1, 2, 3
     order by 2, 3;
 end $$;
@@ -248,7 +247,7 @@ begin
       from public.records r
      where r.collection = 'journalVouchers'
        and coalesce(r.data->>'status','') in ('posted','reversed')
-       and (p_organization is null or r.organization_id = p_organization)
+       and r.organization_id = p_organization
        and (p_company_id is null or coalesce(r.data->>'companyId','') = p_company_id)
      order by 1, 2
   loop
@@ -262,7 +261,7 @@ begin
          and coalesce(r.data->>'companyId','') = v_company
          and coalesce(r.data->>'fiscalYearId','') = v_fiscal
          and coalesce(r.data->>'status','') in ('posted','reversed')
-         and (p_organization is null or r.organization_id = p_organization)
+         and r.organization_id = p_organization
        order by nullif(r.data->>'finalNumber','')::int desc nulls last, r.id desc
     loop
       v_owners := v_owners || v_row.owner_id;
@@ -308,6 +307,12 @@ begin
         -- sourcesSkipped یعنی انتظار داشتیم چیزی عوض شود و نشد؛
         -- chequesLeftAsIs یعنی تصمیم گرفتیم عوض نشود.
         if v_row.data->>'sourceType' in ('cheque_event','cheques') then
+          update public.records c set data = c.data || jsonb_build_object('accountingStatus','draft')
+            where c.owner_id=v_row.owner_id and c.organization_id=p_organization
+              and c.collection='cheques' and c.data->>'companyId'=v_company
+              and c.id=case when v_row.data->>'sourceType'='cheque_event'
+                 then regexp_replace(v_row.data->>'sourceId', ':[^:]+$', '')
+                 else v_row.data->>'sourceId' end;
           v_cheques := v_cheques + 1;
         else
         v_fields     := public.finora_source_accounting_fields(v_row.data->>'sourceType');
@@ -327,7 +332,7 @@ begin
                       from unnest(v_fields) f)
          where collection = v_collection
            and id = v_row.data->>'sourceId'
-           and (p_organization is null or organization_id = p_organization);
+           and organization_id = p_organization;
 
         if found then v_sources := v_sources + 1; else v_skipped := v_skipped + 1; end if;
         end if;
@@ -339,6 +344,14 @@ begin
     -- ۵) شمارندهٔ قطعی این (شرکت، سال) به صفر — و **محدود به همان سازمان**.
     --    پیش‌تر فقط (شرکت، سال) بود: دو سازمان با شرکت هم‌نام، شمارندهٔ
     --    یکدیگر را صفر می‌کردند. شمارندهٔ عطف و موقت دست نمی‌خورند.
+    -- The legacy counter key lacks an organization column. A shared key
+    -- must never be reset while another organization's vouchers rely on it.
+    if exists(select from public.records outside where outside.collection='journalVouchers'
+        and outside.organization_id is distinct from p_organization and outside.owner_id=any(v_owners)
+        and outside.data->>'companyId'=v_company and outside.data->>'fiscalYearId'=v_fiscal
+        and nullif(outside.data->>'finalNumber','') is not null) then
+      raise exception 'FINORA_COUNTER_SCOPE_AMBIGUOUS';
+    end if;
     update public.finora_voucher_counters
        set last_value = 0, updated_at = now()
      where company_id = v_company
@@ -384,7 +397,7 @@ begin
   from (select r.id from public.records r
          where r.collection = 'journalVouchers'
            and coalesce(r.data->>'status','') in ('posted','reversed')
-           and (p_organization is null or r.organization_id = p_organization)
+           and r.organization_id = p_organization
          limit 50) x;
   return v;
 end $$;

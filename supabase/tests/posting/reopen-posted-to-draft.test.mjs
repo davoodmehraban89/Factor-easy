@@ -384,10 +384,10 @@ async function main() {
   // و واقعیتی را که در بانک رخ داده پاک می‌کند.
   await db.exec('set session_replication_role = replica;');
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
-    ($1,$2,'cheques','CHQ-R4','{"id":"CHQ-R4","companyId":"CO-A","status":"cleared","amount":100,"contactId":"C1"}'::jsonb)`,
+    ($1,$2,'cheques','CHQ-R4','{"id":"CHQ-R4","companyId":"CO-A","status":"cleared","accountingStatus":"posted","amount":100,"contactId":"C1"}'::jsonb)`,
     [OWNER_A, ORG_A]);
   await db.exec('set session_replication_role = origin;');
-  await seedVoucher('CH1', {sourceType: 'cheque_event', sourceId: 'CHQ-R4'});
+  await seedVoucher('CH1', {sourceType: 'cheque_event', sourceId: 'CHQ-R4:registration'});
   // و یک منبع عادی، تا تفکیک شمارش‌ها سنجیده شود
   await seedSource({type: 'sale', collection: 'invoices', id: 'INV-C1', fields: {accountingStatus: 'posted', documentStatus: 'posted'}, voucherId: 'CH2'});
   await seedVoucher('CH2', {sourceType: 'sale', sourceId: 'INV-C1'});
@@ -396,7 +396,7 @@ async function main() {
   const chqAfter = (await db.query(
     `select data from public.records where collection='cheques' and id='CHQ-R4'`)).rows[0].data;
   check('R4-27', 'بازگشایی سند پیوندی چک، وضعیت چک را عوض نمی‌کند',
-    chqAfter.status === 'cleared' && chqAfter.reopenedAt === undefined,
+    chqAfter.status === 'cleared' && chqAfter.accountingStatus === 'draft' && chqAfter.reopenedAt === undefined,
     `status=${chqAfter?.status} reopenedAt=${chqAfter?.reopenedAt}`);
   check('R4-28', 'چک‌ها در شمارندهٔ جدا شمرده می‌شوند، نه در sourcesSkipped',
     chqRun.chequesLeftAsIs === 1 && chqRun.sourcesReset === 1 && chqRun.sourcesSkipped === 0,
