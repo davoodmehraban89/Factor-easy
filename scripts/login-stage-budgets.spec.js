@@ -427,3 +427,76 @@ test('L4-5 — ورود موفق: هویت، شرکت درست و اولین ع�
   expect(identity.datastoreCompanies, 'شرکت درست باید بارگذاری شود').toContain(QA.companyName);
   expect(openMs, 'اولین عمل باید در بودجهٔ p95 ۵ ثانیه انجام شود').toBeLessThanOrEqual(BUDGET.envReady);
 });
+
+
+// ---------------------------------------------------------------------------
+// L4-6 — رگرسیون موبایل: نوار کناری مخفی است، اما پوستهٔ اصلی قابل مشاهده است.
+// ورود کامل و اولین عمل واقعی باید در viewport موبایل هم موفق باشند.
+// ---------------------------------------------------------------------------
+test('L4-6 — ورود موفق در موبایل: پوستهٔ اصلی و اولین عمل واقعی', async ({page}) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.addInitScript(() => {
+    window.__FINORA_LOGIN_DEADLINES = {formReady: 6000, previousSession: 800, authRequest: 4000, enterApp: 9000};
+  });
+  await installSyntheticSupabase(page);
+  await page.goto(BASE, {waitUntil: 'domcontentloaded'});
+  await page.waitForFunction(() => window.FinoraLoginActionsBound === true &&
+    typeof handleLogin === 'function' && document.getElementById('auth-login-button')?.disabled === false,
+    {timeout: 30000});
+  page.on('dialog', (d) => d.accept().catch(() => {}));
+
+  await fillAndClick(page);
+  const history = await page.waitForFunction(() => {
+    const h = window.finoraLoginAttempts.history();
+    const last = h[h.length - 1];
+    return last && last.outcome ? last : null;
+  }, {timeout: 45000}).then((h) => h.jsonValue());
+
+  const diagnostic = await page.evaluate(() => {
+    const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+    const candidates = Array.from(document.querySelectorAll(
+      '.app-shell-nav,.sidebar,#module-rail,.main-surface'
+    ));
+    return {
+      result: window.FinoraStartupStatus?.lastEnterApp || null,
+      hiddenNavigation: !visible(document.querySelector('.app-shell-nav')),
+      mainSurfaceVisible: visible(document.querySelector('.main-surface')),
+      visibleShellCandidateCount: candidates.filter(visible).length,
+      loginScreenDisplay: getComputedStyle(document.getElementById('auth-screen')).display
+    };
+  });
+  const state = await operableState(page);
+  const identity = await page.evaluate(() => ({
+    userId: (currentUser && currentUser.id) || '',
+    datastoreCompanies: (typeof datastore !== 'undefined' && datastore.companies)
+      ? datastore.companies.map((c) => c.name || c.companyName) : []
+  }));
+
+  console.log('L4_MOBILE_SUCCESS_PATH', JSON.stringify({
+    outcome: history.outcome,
+    entered: history.entered && {ok: history.entered.ok, stage: history.entered.stage, code: history.entered.code || ''},
+    diagnostic, state, identity
+  }));
+
+  expect(diagnostic.hiddenNavigation, 'در موبایل نوار کناری باید طبق طراحی مخفی باشد').toBe(true);
+  expect(diagnostic.mainSurfaceVisible, 'ناحیهٔ اصلی خواهر نوار کناری باید قابل مشاهده باشد').toBe(true);
+  expect(diagnostic.visibleShellCandidateCount, 'حداقل یک نامزد پوسته باید قابل مشاهده باشد').toBeGreaterThan(0);
+  expect(history.outcome, 'ورود موبایل باید موفق ثبت شود').toBe('success');
+  expect(diagnostic.result?.ok, 'بررسی پوسته نباید ورود موبایل را رد کند').toBe(true);
+  expect(state.operable, 'نمای کاری موبایل باید واقعاً قابل استفاده باشد').toBeTruthy();
+  expect(identity.userId, 'هویت آزمایشی باید حفظ شود').toBe(QA.userId);
+  expect(identity.datastoreCompanies, 'شرکت آزمایشی درست باید بارگذاری شود').toContain(QA.companyName);
+
+  const invoiceReady = await page.evaluate(async () => {
+    switchView('view-invoices');
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      if (document.getElementById('invoice-items-table-body') &&
+          document.getElementById('btn-save-invoice')) return true;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return false;
+  });
+  expect(invoiceReady, 'اولین عمل واقعی (باز کردن فرم فاکتور) در موبایل باید ممکن باشد').toBe(true);
+});
