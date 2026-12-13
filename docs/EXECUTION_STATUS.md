@@ -1029,3 +1029,30 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
   نیست. آخرین probe تولید: `17a6262225e3` با `AUTH_INVALID_CREDENTIALS`؛ این
   نتیجه با نبود اعتبارنامهٔ مالک سازگار است، نه با نقص ورود. هیچ «موفقیت» جعلی
   در گزارش نوشته نمی‌شود و این بند باز می‌ماند.
+
+
+## ۲۰۲۶-۱۲-۱۳ — اصلاح تشخیص پوستهٔ ورود موبایل (PR #371؛ هنوز ادغام/انتشار نشده)
+
+### دامنه و علت
+- مالک اصلاح محدود را تأیید کرد. مبنا `main@cd790c7dd4029cbdf7afcfa50c306baaccdd43c3`؛ شاخه `fix/mobile-login-shell-detection-20261213`؛ PR [#371](https://github.com/davoodmehraban89/Factor-easy/pull/371).
+- `finoraEssentialSurfaceState()` با `querySelector()` فقط اولین عنصر پوسته را بررسی می‌کرد. در ≤۸۲۰px، `.app-shell-nav` به‌طور عمدی مخفی می‌شود، اما `.main-surface` خواهر آن قابل مشاهده می‌ماند؛ همین انتخاب اول باعث رد کاذب `BOOT_SHELL_MISSING` می‌شد.
+- هیچ تغییری در Auth/SDK، Supabase، schema/RLS/roles/grants، مجوزها، تنظیمات Production، داده/تاریخچهٔ مالی یا ماژول‌های فریز انجام نشد. تست‌ها از Auth/REST ساختگی استفاده کردند.
+
+### RED پیش از اصلاح
+- Quality run [49151145206](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49151145206) روی SHA `01c09427b02fddda98e144ce470843e6ae7d016c`.
+- نتیجهٔ Real DOM smoke: ۳۱۴ passed / ۳ skipped / ۱ failed. تنها شکست `L4-6` در viewport 390×844 بود: `hiddenNavigation=true`، `mainSurfaceVisible=true`، یک نامزد پوسته قابل مشاهده، اما نتیجهٔ ورود `BOOT_SHELL_MISSING`. آزمون دسکتاپ `L4-5` موفق بود.
+
+### اصلاح و GREEN روی SHA دقیق
+- در `js/core.js`، بررسی به `querySelectorAll()` و `some(visible)` تغییر کرد تا هر نامزد معتبر و قابل مشاهده پذیرفته شود.
+- `scripts/login-stage-budgets.spec.js`: دسکتاپ 1280×720 صریح شد؛ `L4-6` ورود کامل در 390×844، هویت/شرکت ساختگی، operability و بازشدن فرم فاکتور را assert می‌کند.
+- `scripts/login-stage-budgets.review.mjs`: کنترل مستقل `RV-15` اضافه شد.
+- head: `de0d5aefde17b27609b153810319d7ccca7cc701`.
+- Quality [49151979359](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49151979359): SUCCESS؛ شش job کیفیت موفق. Real DOM smoke: ۳۱۵ passed / ۳ skipped / ۰ failed. L4-6 log: `outcome=success`, `stage=SHELL_READY`, نوار کناری مخفی، سطح اصلی visible، فرم ورود مخفی، `operable=true`، شرکت آزمایشی صحیح؛ بازشدن فرم فاکتور پاس شد. L4-5 دسکتاپ نیز پاس شد.
+- روی همان SHA، Login acceptance روی خروجی واقعی Pages، Access control (F02) و About support موفق. بازبین مستقل RV-15 موفق.
+- Security [49151979335](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49151979335): SUCCESS؛ CodeQL و Release/QA safety invariants موفق؛ Dependency review به‌صورت skipped.
+
+### وضعیت و اولین اقدام بعدی
+- PR #371 هنوز draft و ادغام‌نشده است. اجرای موفق روی شاخه به‌تنهایی انتشار Production نیست.
+- **اولین اقدام:** ثبت این تغییرات مستنداتی را در PR نگه دار، سپس Quality و Security را روی SHA نهایی مستندات دوباره اجرا کن؛ پس از سبزی همان SHA، PR را ready کن و طبق قواعد مخزن merge کن.
+- پس از merge: CI روی SHA اصلی، Release gate، Deploy gated Pages و readback شناسهٔ build عمومی را بررسی کن.
+- **R16 / Issue #106 همچنان NOT VERIFIED:** ورود واقعی روی دستگاه/شبکهٔ مالک با هویت، شرکت و نمای کاری صحیح مشاهده نشده است. این آزمون‌ها هیچ اعتبارنامهٔ واقعی را لمس نکردند.
