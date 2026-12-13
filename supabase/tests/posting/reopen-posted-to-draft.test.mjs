@@ -251,6 +251,13 @@ async function main() {
   await as(null);
   await assert.rejects(() => reopen(ORG_A, true), /FINORA_AUTH_REQUIRED/);
   await as(OWNER_A);
+  await db.exec('begin');
+  try {
+    await seedVoucher('SHARED-COUNTER', {org: ORG_B, owner: OWNER_A});
+    await assert.rejects(() => reopen(ORG_A, false), /FINORA_COUNTER_SCOPE_AMBIGUOUS/);
+  } finally {
+    await db.exec('rollback');
+  }
   const dry = await reopen(ORG_A, true);
   const afterDry = JSON.stringify((await db.query(
     `select id, data from public.records where collection='journalVouchers' order by id`)).rows);
