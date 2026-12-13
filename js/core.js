@@ -592,8 +592,10 @@ function finoraSessionFrom(result){
 function finoraEssentialSurfaceState(){
   try{
     const visible=el=>!!(el&&(el.offsetWidth||el.offsetHeight||el.getClientRects().length));
-    const shell=document.querySelector('.app-shell-nav,.sidebar,#module-rail,.main-surface');
-    if(!visible(shell))return {ok:false,code:'BOOT_SHELL_MISSING'};
+    // در موبایل نوار کناری عمداً مخفی است؛ سطح اصلی خواهر آن همچنان پوستهٔ معتبر است.
+    // querySelector فقط اولین نامزد را می‌سنجد و در این چیدمان به‌اشتباه همان aside مخفی را برمی‌گرداند.
+    const shellCandidates=Array.from(document.querySelectorAll('.app-shell-nav,.sidebar,#module-rail,.main-surface'));
+    if(!shellCandidates.some(visible))return {ok:false,code:'BOOT_SHELL_MISSING'};
     // نمای کاری = هم نمای فعال پوسته و هم یک نمای باز. «داشبورد» فقط یکی از
     // نماهاست؛ بعد از ورود دوباره کاربر ممکن است نمای کاری دیگری باز باشد.
     const panes=Array.from(document.querySelectorAll('.view-pane'));
