@@ -101,8 +101,9 @@ as $$
     when 'expenses'             then array['accountingStatus','documentStatus']
     when 'expense'              then array['accountingStatus','documentStatus']
     when 'income'               then array['accountingStatus','documentStatus']
-    when 'cheques'              then array['status']
-    when 'cheque_event'         then array['status']
+    -- چک عمداً اینجا نیست. وضعیت چک (registered/cleared/bounced) وضعیت مالی
+    -- سند نیست و بازگشایی سند دفتری آن را عوض نمی‌کند: چک در جهان بیرون
+    -- وصول یا برگشت خورده و آن واقعیت با تبدیل سند عوض نمی‌شود.
     when 'contractStatements'   then array['status','accountingStatus']
     when 'contract_statement'   then array['status','accountingStatus']
     else null
@@ -110,7 +111,7 @@ as $$
 $$;
 
 comment on function public.finora_source_accounting_fields(text) is
-  'فیلد واقعی وضعیت دفتری هر مجموعهٔ منبع. نبودِ نگاشت ⇒ null ⇒ خطای صریح، نه reset خاموش.';
+  'فیلد واقعی وضعیت دفتری هر مجموعهٔ منبع. چک عمداً نگاشت ندارد: بازگشایی وضعیت چک را عوض نمی‌کند. نبودِ نگاشت ⇒ null.';
 
 create or replace function public.finora_source_collection(p_source_type text)
 returns text
@@ -216,6 +217,7 @@ declare
   v_sources   int := 0;
   v_links     int := 0;
   v_skipped   int := 0;
+  v_cheques   int := 0;
   v_count     int := 0;
   v_total     int := 0;
   v_companies jsonb := '[]'::jsonb;
@@ -301,6 +303,13 @@ begin
       -- ۴) سند منبع پیوندی: به موقت برمی‌گردد — با فیلد **واقعی** هر مجموعه.
       if coalesce(v_row.data->>'sourceId','') <> ''
          and coalesce(v_row.data->>'sourceType','') <> '' then
+        -- چک: عمداً دست نمی‌خورد. شمارشش هم جدا است، چون «رد شد» و «عمداً
+        -- نگه داشته شد» دو چیز متفاوت‌اند و قاطی‌کردنشان گزارش را دروغ می‌کند:
+        -- sourcesSkipped یعنی انتظار داشتیم چیزی عوض شود و نشد؛
+        -- chequesLeftAsIs یعنی تصمیم گرفتیم عوض نشود.
+        if v_row.data->>'sourceType' in ('cheque_event','cheques') then
+          v_cheques := v_cheques + 1;
+        else
         v_fields     := public.finora_source_accounting_fields(v_row.data->>'sourceType');
         v_collection := public.finora_source_collection(v_row.data->>'sourceType');
 
@@ -321,6 +330,7 @@ begin
            and (p_organization is null or organization_id = p_organization);
 
         if found then v_sources := v_sources + 1; else v_skipped := v_skipped + 1; end if;
+        end if;
       end if;
 
       v_count := v_count + 1;
@@ -343,6 +353,8 @@ begin
 
   return jsonb_build_object('dryRun', false, 'applied', true,
     'converted', v_total, 'sourcesReset', v_sources, 'sourcesSkipped', v_skipped,
+    -- چک‌هایی که سند دفتری‌شان بازگشایی شد ولی وضعیت خود چک دست نخورد.
+    'chequesLeftAsIs', v_cheques,
     'linksCleared', v_links, 'companies', v_companies);
 end $$;
 

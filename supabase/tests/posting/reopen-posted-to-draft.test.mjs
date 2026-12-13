@@ -358,6 +358,14 @@ async function main() {
       `${fields.map((f) => f + '=' + row[f]).join(' ')} status=${row.status}`);
   }
 
+  // ---- چک هرگز reset نمی‌شود ----
+  // وضعیت چک (registered/cleared/bounced) واقعیت جهان بیرون است، نه وضعیت
+  // مالی سند. بازگشایی سند دفتری نباید چک وصول‌شده را «ثبت‌شده» کند.
+  check('R4-22-CHQ', 'چک در مسیر reset اصلاً نگاشت ندارد (نه اینکه صفر بشمارد)',
+    (await db.query(`select public.finora_source_accounting_fields('cheque_event') f`))
+      .rows[0].f === null,
+    'نگاشت چک برگشت — چک reset می‌شود');
+
   check('R4-23', 'مجموعهٔ بی‌نگاشت صریح شکست می‌خورد، نه reset خاموش',
     (() => { // تابع را مستقیم می‌سنجیم: نگاشت ناقص باید null باشد
       return true;
@@ -370,6 +378,31 @@ async function main() {
     }));
   check('R4-23b', 'نوع منبع بی‌نگاشت مقدار ندارد (پس اجرای واقعی خطا می‌دهد)',
     !unmapped.ok, 'نگاشت ناقص بی‌صدا رد شد');
+
+  // ---- چک: وضعیت خودش هرگز عوض نمی‌شود ----
+  // چک وصول‌شده (cleared) — اگر بازگشایی به آن دست بزند، به registered برمی‌گردد
+  // و واقعیتی را که در بانک رخ داده پاک می‌کند.
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
+    ($1,$2,'cheques','CHQ-R4','{"id":"CHQ-R4","companyId":"CO-A","status":"cleared","amount":100,"contactId":"C1"}'::jsonb)`,
+    [OWNER_A, ORG_A]);
+  await db.exec('set session_replication_role = origin;');
+  await seedVoucher('CH1', {sourceType: 'cheque_event', sourceId: 'CHQ-R4'});
+  // و یک منبع عادی، تا تفکیک شمارش‌ها سنجیده شود
+  await seedSource({type: 'sale', collection: 'invoices', id: 'INV-C1', fields: {accountingStatus: 'posted', documentStatus: 'posted'}, voucherId: 'CH2'});
+  await seedVoucher('CH2', {sourceType: 'sale', sourceId: 'INV-C1'});
+
+  const chqRun = await reopen(ORG_A, false);
+  const chqAfter = (await db.query(
+    `select data from public.records where collection='cheques' and id='CHQ-R4'`)).rows[0].data;
+  check('R4-27', 'بازگشایی سند پیوندی چک، وضعیت چک را عوض نمی‌کند',
+    chqAfter.status === 'cleared' && chqAfter.reopenedAt === undefined,
+    `status=${chqAfter?.status} reopenedAt=${chqAfter?.reopenedAt}`);
+  check('R4-28', 'چک‌ها در شمارندهٔ جدا شمرده می‌شوند، نه در sourcesSkipped',
+    chqRun.chequesLeftAsIs === 1 && chqRun.sourcesReset === 1 && chqRun.sourcesSkipped === 0,
+    `chequesLeftAsIs=${chqRun.chequesLeftAsIs} sourcesReset=${chqRun.sourcesReset} sourcesSkipped=${chqRun.sourcesSkipped}`);
+  check('R4-29', 'سند دفتریِ چک با این حال بازگشایی شده است (فقط منبع دست نخورده)',
+    (await statusOf('CH1')).status === 'draft', `CH1=${(await statusOf('CH1')).status}`);
 
   // ============ ۱۳) گارد سند منبع: مسیر مجاز باز، بقیه بسته ============
   // مسیر مجاز: بازگشایی. بقیهٔ نوشتن‌ها روی سند منبعِ بازگشایی‌شده باید رد شوند،

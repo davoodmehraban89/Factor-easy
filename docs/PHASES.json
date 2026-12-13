@@ -135,12 +135,12 @@
     {
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/reopen-posted-to-draft.test.mjs",
-     "minGates": 30
+     "minGates": 34
     },
     {
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/cheque-zero-sum.test.mjs",
-     "minGates": 25
+     "minGates": 28
     },
     {
      "kind": "test",

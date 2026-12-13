@@ -2,14 +2,22 @@
 -- چک جمع‌صفر — بُعد COUNTERPARTY فقط روی **سطر کنترل طرف‌حساب**، هرگز روی سطر
 -- اسناد دریافتنی/پرداختنی.
 --
--- یافتهٔ بازبینی مالک (دسامبر ۲۰۲۶)، و درست بود:
---   در نسخهٔ پیشین بُعد COUNTERPARTY روی **هر دو سطر** سند چک نوشته می‌شد.
---   نتیجه دو خطا بود که هر دو در گزارش‌ها ظاهر می‌شدند:
---     ۱) ماندهٔ طرف‌حساب دو برابر می‌شد (بدهکار و بستانکار هر دو با بُعد).
---     ۲) جمع ابعاد در سطح سطر کنترل صفر نمی‌شد، چون هر سطر برچسب
---        طرف‌حساب داشت ولی فقط سطر بانک/اسناد باید کنترل شود.
---   یک بُعد یعنی «این مبلغ به این طرف‌حساب مربوط است»؛ اگر روی دو سطرِ
---   متوازن بنشیند، همان مبلغ دو بار شمرده می‌شود.
+-- نقص اصلی، به‌دقت: **ماندهٔ خالص طرف‌حساب صفر بود.**
+--   در نسخهٔ پیشین بُعد COUNTERPARTY روی **هر دو سطر** سند چک نوشته می‌شد،
+--   یعنی یک بدهکار و یک بستانکار مساوی روی همان طرف‌حساب. جمعشان صفر است،
+--   پس دفتر طرف‌حساب برای هر چک ثبت‌شده «بی‌اثر» نشان می‌داد — درست وقتی که
+--   باید مبلغ چک را نشان دهد. طرف‌حساب در دفتر حاضر بود ولی مانده‌اش همیشه
+--   صفر می‌ماند.
+--
+--   آنچه در نسخهٔ پیشین این فایل نوشته بودم «دو برابر شدن مانده» بود. غلط بود:
+--   دو سطر متوازن یکدیگر را خنثی می‌کنند و جمع صفر می‌شود، نه دو برابر. آن
+--   جمله را خودم نوشته بودم و خوانندهٔ بعدی را گمراه می‌کرد؛ اصلاح شد.
+--
+--   خطای دوم، که از اول درست توصیف شده بود: جمع ابعاد در سطح سطر کنترل صفر
+--   نمی‌شد، چون هر سطر برچسب طرف‌حساب داشت ولی فقط یک سطر باید کنترل شود.
+--
+-- قاعده: یک بُعد یعنی «این مبلغ به این طرف‌حساب مربوط است». روی دو سطرِ
+-- متوازن، دو ادعای مساوی می‌سازد که هم را باطل می‌کنند.
 --
 -- قاعدهٔ درست (و همان چیزی که در آزمون اثبات می‌شود):
 --   ثبت چک دریافتنی:          بدهکار اسناد دریافتنی / بستانکار کنترل دریافتنی + بُعد
@@ -39,6 +47,25 @@
 -- همچنان درست می‌ماند. جهت چک فقط برای تشخیص «کنترل دریافتنی» از «کنترل
 -- پرداختنی» لازم است.
 -- ---------------------------------------------------------------------------
+-- تعداد سطرهایی که واقعاً بُعد گرفتند. یک منبع حقیقت برای گزارش، تا عدد
+-- خروجی هرگز از رفتار واقعی جدا نشود.
+create or replace function public.finora_cheque_dimension_line_count(
+  p_side text, p_dims jsonb)
+returns integer
+language sql
+immutable
+security invoker
+set search_path = public
+as $$
+  select case
+    when p_side is null then 0
+    when jsonb_array_length(coalesce(p_dims,'[]'::jsonb)) = 0 then 0
+    else 1 end;
+$$;
+
+comment on function public.finora_cheque_dimension_line_count(text,jsonb) is
+  '۱ اگر بُعد واقعاً روی یک سطر نشسته باشد، ۰ اگر سمت هست ولی بُعد ساخته نشده.';
+
 create or replace function public.finora_cheque_counterparty_side(
   p_direction   text,
   p_debit_role  text,
@@ -196,7 +223,9 @@ begin
     'debitRole', v_roles.debit_role,
     'creditRole', v_roles.credit_role,
     'counterpartySide', v_side,
-    'counterpartyDimensionLines', 1,
+    -- شمارش واقعی، نه عدد ثابت: همین عبارت است که ابعاد را روی سطر می‌گذارد،
+    -- پس اگر روزی چند سطر بُعد بگیرند، خروجی دروغ نمی‌گوید.
+    'counterpartyDimensionLines', public.finora_cheque_dimension_line_count(v_side, v_dims),
     'amount', v_amount
   );
 end $$;
@@ -331,7 +360,9 @@ begin
     'debitRole', v_effect.debit_role,
     'creditRole', v_effect.credit_role,
     'counterpartySide', v_side,
-    'counterpartyDimensionLines', case when v_side is null then 0 else 1 end
+    -- اگر سمت درست باشد ولی نوع/مقدار بُعد در پایگاه نباشد، v_dims خالی است و
+    -- این عدد باید ۰ باشد. عدد ثابت ۱ این حالت را پنهان می‌کرد.
+    'counterpartyDimensionLines', public.finora_cheque_dimension_line_count(v_side, v_dims)
   );
 end $$;
 
@@ -339,7 +370,9 @@ comment on function public.finora_cheque_post_effect(text, text, text, text) is
   'اثر دفتری انتقال چک؛ سند موقت. بُعد COUNTERPARTY حداکثر روی یک سطر (کنترل طرف‌حساب).';
 
 revoke all on function public.finora_cheque_counterparty_side(text,text,text) from public, anon;
+revoke all on function public.finora_cheque_dimension_line_count(text,jsonb) from public, anon;
 grant execute on function public.finora_cheque_counterparty_side(text,text,text) to authenticated;
+grant execute on function public.finora_cheque_dimension_line_count(text,jsonb) to authenticated, service_role;
 grant execute on function public.finora_cheque_register_draft(text,text) to authenticated;
 grant execute on function public.finora_cheque_post_effect(text,text,text,text) to authenticated, service_role;
 

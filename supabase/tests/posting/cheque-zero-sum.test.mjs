@@ -241,6 +241,37 @@ async function main() {
     mapped === 'ok' && mappedLines.filter((l) => Number(l.dims) > 0).length === 1,
     `${mapped} | سطرهای بُعددار=${mappedLines.filter((l) => Number(l.dims) > 0).length}`);
 
+  // شمارش سطر بُعد: عدد واقعی، نه ثابت.
+  check('ZS-11f', 'خروجی ثبت، تعداد واقعی سطرهای بُعددار را می‌دهد (۱)',
+    reg.ok && reg.value.rows[0].r.counterpartyDimensionLines === 1,
+    reg.ok ? String(reg.value.rows[0].r.counterpartyDimensionLines) : reg.error);
+
+  // حالتی که عدد ثابت ۱ آن را پنهان می‌کرد: سمت درست است ولی نوع/مقدار بُعد
+  // در پایگاه نیست، پس ابعادی نوشته نمی‌شود. خروجی باید ۰ بگوید.
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+                  values($1,$2,'cheques','CHQ-NODIM','{"id":"CHQ-NODIM","companyId":"CO-A","direction":"received","contactId":"GHOST-CONTACT","amount":50,"status":"registered"}'::jsonb)`,
+    [OWNER, ORG]);
+  await db.exec('set session_replication_role = origin;');
+  await db.exec(`
+    create or replace function public.finora_test_try_register_nodim(p_id text)
+    returns text language plpgsql security invoker as $$
+    begin perform public.finora_cheque_register_draft(p_id, '1405/09/01'); return 'ok';
+    exception when others then return SQLERRM; end $$;
+  `);
+  const noDim = (await db.query(`select public.finora_test_try_register_nodim('CHQ-NODIM') e`)).rows[0].e;
+  check('ZS-11g', 'طرف‌حساب بی‌بُعد رد می‌شود، نه اینکه سند بی‌بُعد بسازد',
+    /FINORA_CHEQUE_CONTACT_DIMENSION_MISSING/.test(noDim), noDim);
+
+  // و تابع شمارش خودش درست جواب می‌دهد (منبع حقیقت گزارش).
+  const counts = (await db.query(
+    `select public.finora_cheque_dimension_line_count('credit','[{"a":1}]'::jsonb) c1,
+            public.finora_cheque_dimension_line_count('credit','[]'::jsonb) c2,
+            public.finora_cheque_dimension_line_count(null,'[{"a":1}]'::jsonb) c3`)).rows[0];
+  check('ZS-11h', 'شمارش سطر بُعد: ۱ با بُعد، ۰ بی‌بُعد، ۰ بی‌سمت',
+    Number(counts.c1) === 1 && Number(counts.c2) === 0 && Number(counts.c3) === 0,
+    `${counts.c1}/${counts.c2}/${counts.c3}`);
+
   // ================= ۲) قطعی‌سازی: ماندهٔ رسمی تازه حرکت می‌کند =================
   // سند را واقعاً قطعی می‌کنیم تا ثابت شود «صفر» به‌خاطر سند موقت بود، نه
   // به‌خاطر اینکه بُعد کار نمی‌کند.
