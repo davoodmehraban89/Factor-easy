@@ -9,11 +9,13 @@
 //   * هیچ تراکنشی ندارد؛ شکست در میانه، داده را نیمه‌تبدیل رها می‌کند.
 //
 // جایگزین واقعی سمت سرور:
-//   supabase/migrations/20261213120000_finora_reopen_posted_to_draft.sql
-//   select public.finora_reopen_plan();                    -- شمارش، بی نوشتن
-//   select public.finora_reopen_all_posted(true);          -- dry-run
-//   select public.finora_reopen_all_posted(false);         -- اجرا
-//   select public.finora_reopen_verify();                  -- صفر سند قطعی؟
+//   20261213120000_finora_reopen_posted_to_draft.sql  +  20261213170000_finora_reopen_org_scope.sql
+//   select public.finora_reopen_plan('<organization-id>');               -- شمارش، بی نوشتن
+//   select public.finora_reopen_all_posted('<organization-id>', true);   -- dry-run
+//   select public.finora_reopen_all_posted('<organization-id>', false);  -- اجرا
+//   select public.finora_reopen_verify('<organization-id>');             -- صفر سند قطعی؟
+//
+// هر چهار فراخوان دامنهٔ سازمان می‌خواهند و فقط مالک فعال همان سازمان مجاز است.
 //
 // توابع convertToDraft/planConversion فقط برای آزمونِ همان ماژول مانده‌اند و
 // CLI آن عمداً کار نمی‌کند تا کسی به‌اشتباه روی دادهٔ واقعی اجرا نکند.
@@ -125,11 +127,11 @@ export function runCli(argv = process.argv.slice(2)) {
   // است و «غیرفعال بودن» باید در خود کد باشد، نه فقط در یک کامنت.
   console.error('⛔ این ابزار غیرفعال است و روی دادهٔ واقعی کار نمی‌کند.');
   console.error('   جایگزین سمت سرور:');
-  console.error('     select public.finora_reopen_plan();');
-  console.error('     select public.finora_reopen_all_posted(true);   -- dry-run');
-  console.error('     select public.finora_reopen_all_posted(false);  -- اجرا');
-  console.error('     select public.finora_reopen_verify();');
-  console.error('   مهاجرت: 20261213120000_finora_reopen_posted_to_draft.sql');
+  console.error("     select public.finora_reopen_plan('<organization-id>');");
+  console.error("     select public.finora_reopen_all_posted('<organization-id>', true);   -- dry-run");
+  console.error("     select public.finora_reopen_all_posted('<organization-id>', false);  -- اجرا");
+  console.error("     select public.finora_reopen_verify('<organization-id>');");
+  console.error('   مهاجرت: 20261213120000 + 20261213170000 (دامنهٔ سازمان و فقط مالک)');
   return 2;
 }
 

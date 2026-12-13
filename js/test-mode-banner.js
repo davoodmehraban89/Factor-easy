@@ -82,6 +82,11 @@
   async function toggle(reason) {
     const co = companyId();
     if (!co) { window.alert('شرکت فعال مشخص نیست.'); return false; }
+    // سازمان باید صریح فرستاده شود. سرور آن را حدس نمی‌زند: برای کاربری که
+    // مالک دو سازمان است، حدس سرور می‌تواند پرچم را در سازمان اشتباه بگذارد
+    // و بی‌صدا دروازهٔ شرکت دیگر را روشن کند.
+    const org = (typeof afOrganizationId === 'function' ? afOrganizationId() : null);
+    if (!org) { window.alert('سازمان فعال مشخص نیست؛ حالت آزمون روشن نشد.'); return false; }
     const state = await readServerState();
     if (!state.known) {
       window.alert('وضعیت فعلی از سرور خوانده نشد؛ برای تغییر، ابتدا اتصال را بررسی کنید.');
@@ -95,7 +100,8 @@
     if (typeof fn !== 'function') { window.alert('اتصال سرور در دسترس نیست.'); return false; }
     try {
       await fn('finora_test_mode_set', {
-        p_company: co, p_enabled: !state.enabled, p_note: reason || '',
+        p_organization: org, p_company: co,
+        p_enabled: !state.enabled, p_note: reason || '',
       });
     } catch (e) {
       window.alert('تغییر حالت آزمون انجام نشد: ' + String((e && e.message) || e));

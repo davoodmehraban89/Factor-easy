@@ -45,7 +45,10 @@ async function boot() {
     '20261212130000_finora_voucher_number_backfill.sql',
     '20261212140000_finora_voucher_lifecycle.sql',
     '20261213110000_finora_voucher_review_finalize.sql',
-    '20261213130000_finora_company_test_mode.sql']) {
+    '20261213130000_finora_company_test_mode.sql',
+    // اصلاح این دور: سازمان صریح، snapshot کامل در ممیزی، reset سند منبع
+    '20261213170000_finora_reopen_org_scope.sql',
+    '20261213180000_finora_delete_snapshot.sql']) {
     await db.exec(M(f));
   }
   await db.exec('drop trigger if exists finora_voucher_born_posted_guard on public.records;');
@@ -57,8 +60,38 @@ async function boot() {
     await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status)
                     values($1,$2,$3,'active') on conflict do nothing`, [ORG, uid, isOwner]);
   }
+  // شرکت‌ها باید واقعاً در records باشند: finora_test_mode_set حالا شرکت را
+  // به سازمانش می‌سنجد تا پرچم برای شرکت سازمان دیگر ساخته نشود.
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
+    ($1,$2,'companies',$3,'{"id":"CO-TM1","name":"شرکت ۱"}'::jsonb),
+    ($1,$2,'companies',$4,'{"id":"CO-TM2","name":"شرکت ۲"}'::jsonb)`, [OWNER, ORG, CO1, CO2]);
+  await db.exec('set session_replication_role = origin;');
+
+  // خطاهای عمدی داخل PL/pgSQL گرفته می‌شوند: رد شدن SQL در PGlite به‌صورت
+  // uncaughtException بیرون می‌زند و سنجه را از آزمون جدا می‌کند.
+  await db.exec(`
+    create or replace function public.finora_test_try_set(p_org uuid, p_co text, p_on boolean)
+    returns text language plpgsql security invoker as $$
+    begin perform public.finora_test_mode_set(p_org, p_co, p_on, 'x'); return 'ok';
+    exception when others then return SQLERRM; end $$;
+
+    create or replace function public.finora_test_try_return(p_id text)
+    returns text language plpgsql security invoker as $$
+    begin perform public.finora_voucher_return_to_draft(p_id, 'دلیل آزمون'); return 'ok';
+    exception when others then return SQLERRM; end $$;
+
+    create or replace function public.finora_test_try_delete(p_id text)
+    returns text language plpgsql security invoker as $$
+    begin perform public.finora_voucher_direct_delete(p_id, 'دلیل آزمون'); return 'ok';
+    exception when others then return SQLERRM; end $$;
+  `);
+
   await setSession(db, {uid: OWNER, license: 'on'});
 }
+
+const trySet = async (org, co, on) => (await db.query(
+  `select public.finora_test_try_set($1,$2,$3) e`, [org, co, on])).rows[0].e;
 
 async function seedPosted(id, {co = CO1, createdBy = OWNER} = {}) {
   const r = (await db.query(
@@ -95,21 +128,19 @@ async function main() {
 
   // ================= ۲) فقط مالک =================
   await setSession(db, {uid: ACCOUNTANT, license: 'on'});
-  const byAccountant = await attempt(() => db.query(
-    `select public.finora_test_mode_set($1,true,'تلاش حسابدار') r`, [CO1]));
+  const byAccountant = await trySet(ORG, CO1, true);
   check('TM-02', 'کاربر غیرمالک، حتی با نقش حسابداری، حالت آزمون را روشن نمی‌کند',
-    !byAccountant.ok && /FINORA_OWNER_ONLY/.test(byAccountant.error), byAccountant.error || 'روشن شد!');
+    /FINORA_OWNER_ONLY/.test(byAccountant), byAccountant);
 
   await setSession(db, {uid: OUTSIDER, license: 'on'});
-  const byOutsider = await attempt(() => db.query(
-    `select public.finora_test_mode_set($1,true,'تلاش غریبه') r`, [CO1]));
+  const byOutsider = await trySet(ORG, CO1, true);
   check('TM-03', 'کاربر بیرون از سازمان رد می‌شود',
-    !byOutsider.ok && /FINORA_OWNER_ONLY/.test(byOutsider.error), byOutsider.error || 'روشن شد!');
+    /FINORA_OWNER_ONLY/.test(byOutsider), byOutsider);
 
   // ================= ۳) مالک روشن می‌کند =================
   await setSession(db, {uid: OWNER, license: 'on'});
   const on = (await db.query(
-    `select public.finora_test_mode_set($1,true,'آزمون روی CO1') r`, [CO1])).rows[0].r;
+    `select public.finora_test_mode_set($1,$2,true,'آزمون روی CO1') r`, [ORG, CO1])).rows[0].r;
   check('TM-04', 'مالک سازمان حالت آزمون را روشن می‌کند و وضعیت قبل را برمی‌گرداند',
     on.ok === true && on.was === false && on.enabled === true,
     `was=${on.was} enabled=${on.enabled}`);
@@ -145,38 +176,45 @@ async function main() {
 
   // ================= ۵) دلیل اجباری =================
   await seedPosted('P3', {co: CO1});
-  const noReason = await attempt(() => db.query(
-    `select public.finora_voucher_return_to_draft('P3','') r`));
+  // دلیل تهی: عضویت و حالت آزمون هر دو برقرارند، پس تنها دلیل رد باید
+  // FINORA_REASON_REQUIRED باشد — نه خطای دیگری که تصادفاً رخ داده.
+  await db.exec(`
+    create or replace function public.finora_test_try_noreason(p_kind text, p_id text)
+    returns text language plpgsql security invoker as $$
+    begin
+      if p_kind = 'return' then
+        perform public.finora_voucher_return_to_draft(p_id, '   ');
+      else
+        perform public.finora_voucher_direct_delete(p_id, '');
+      end if;
+      return 'ok';
+    exception when others then return SQLERRM; end $$;
+  `);
+  const noReason = (await db.query(`select public.finora_test_try_noreason('return','P3') e`)).rows[0].e;
   check('TM-09', 'بازگشت به موقت بدون دلیل رد می‌شود، حتی در حالت آزمون',
-    !noReason.ok && /FINORA_REASON_REQUIRED/.test(noReason.error), noReason.error || 'بدون دلیل انجام شد!');
+    /FINORA_REASON_REQUIRED/.test(noReason), noReason);
 
-  const noReasonDel = await attempt(() => db.query(
-    `select public.finora_voucher_direct_delete('P3','   ') r`));
+  const noReasonDel = (await db.query(`select public.finora_test_try_noreason('delete','P3') e`)).rows[0].e;
   check('TM-10', 'حذف مستقیم بدون دلیل رد می‌شود، حتی در حالت آزمون',
-    !noReasonDel.ok && /FINORA_REASON_REQUIRED/.test(noReasonDel.error),
-    noReasonDel.error || 'حذف شد!');
+    /FINORA_REASON_REQUIRED/.test(noReasonDel), noReasonDel);
 
   // ================= ۶) خاموش =================
   const off = (await db.query(
-    `select public.finora_test_mode_set($1,false,'پایان آزمون CO1') r`, [CO1])).rows[0].r;
+    `select public.finora_test_mode_set($1,$2,false,'پایان آزمون CO1') r`, [ORG, CO1])).rows[0].r;
   check('TM-11', 'مالک حالت آزمون را خاموش می‌کند',
     off.ok === true && off.enabled === false && (await statusOf('P3')).status === 'posted',
     `enabled=${off.enabled}`);
 
   // ★ مهم‌ترین سنجه: در حالت خاموش، عمل‌ها باید رد شوند
-  const backOff = await attempt(() => db.query(
-    `select public.finora_voucher_return_to_draft('P3','تلاش در حالت خاموش') r`));
+  const backOff = (await db.query(`select public.finora_test_try_return('P3') e`)).rows[0].e;
   check('TM-12', 'در حالت خاموش، بازگشت قطعی به موقت رد می‌شود',
-    !backOff.ok && /FINORA_TEST_MODE_REQUIRED/.test(backOff.error),
-    backOff.error || 'در حالت خاموش هم انجام شد!');
+    /FINORA_TEST_MODE_REQUIRED/.test(backOff), backOff);
   check('TM-13', 'سند پس از رد شدن، دست‌نخورده مانده است',
     (await statusOf('P3')).status === 'posted', `status=${(await statusOf('P3')).status}`);
 
-  const delOff = await attempt(() => db.query(
-    `select public.finora_voucher_direct_delete('P3','تلاش در حالت خاموش') r`));
+  const delOff = (await db.query(`select public.finora_test_try_delete('P3') e`)).rows[0].e;
   check('TM-14', 'در حالت خاموش، حذف مستقیم رد می‌شود',
-    !delOff.ok && /FINORA_TEST_MODE_REQUIRED/.test(delOff.error),
-    delOff.error || 'در حالت خاموش هم حذف شد!');
+    /FINORA_TEST_MODE_REQUIRED/.test(delOff), delOff);
   check('TM-15', 'سند پس از رد شدن حذف، هنوز وجود دارد',
     (await statusOf('P3'))?.status === 'posted', 'سند پاک نشد');
 
@@ -188,7 +226,7 @@ async function main() {
 
   // ================= ۷) مرز شرکت =================
   // CO1 خاموش، CO2 روشن ⇒ عمل روی سند CO1 با پرچم CO2 رد می‌شود.
-  await db.query(`select public.finora_test_mode_set($1,true,'آزمون CO2') r`, [CO2]);
+  await db.query(`select public.finora_test_mode_set($1,$2,true,'آزمون CO2') r`, [ORG, CO2]);
   await seedPosted('Q1', {co: CO2});
   const co2Ok = await attempt(() => db.query(
     `select public.finora_voucher_return_to_draft('Q1','آزمون CO2') r`));
@@ -196,20 +234,125 @@ async function main() {
     co2Ok.ok && (await statusOf('Q1')).status === 'draft', co2Ok.error || 'انجام شد');
 
   await seedPosted('R1', {co: CO1});
-  const co1Blocked = await attempt(() => db.query(
-    `select public.finora_voucher_return_to_draft('R1','شرکت خاموش') r`));
+  const co1Blocked = (await db.query(`select public.finora_test_try_return('R1') e`)).rows[0].e;
   check('TM-18', 'روشن‌بودن یک شرکت، دروازهٔ شرکت دیگر را باز نمی‌کند',
-    !co1Blocked.ok && /FINORA_TEST_MODE_REQUIRED/.test(co1Blocked.error)
-    && (await statusOf('R1')).status === 'posted',
-    co1Blocked.error || 'از شرکت دیگر عبور کرد!');
+    /FINORA_TEST_MODE_REQUIRED/.test(co1Blocked) && (await statusOf('R1')).status === 'posted',
+    co1Blocked);
 
   // ================= ۸) غیرعضو در عمل =================
   await setSession(db, {uid: OUTSIDER, license: 'on'});
-  const outsiderAction = await attempt(() => db.query(
-    `select public.finora_voucher_return_to_draft('Q1','تلاش غریبه') r`));
+  const outsiderAction = (await db.query(`select public.finora_test_try_return('Q1') e`)).rows[0].e;
   check('TM-19', 'کاربر بیرون از سازمان در عمل هم رد می‌شود، نه فقط در روشن‌کردن پرچم',
-    !outsiderAction.ok && /FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED/.test(outsiderAction.error),
-    outsiderAction.error || 'عبور کرد!');
+    /FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED/.test(outsiderAction), outsiderAction);
+
+  // ================= ۹) سازمان صریح =================
+  // کاربری که مالک دو سازمان است: پرچم باید در سازمانی بنشیند که صریح
+  // خواسته شده، نه در «اولین عضویت مالک» — که می‌توانست بی‌صدا سازمان
+  // اشتباه را روشن کند.
+  await setSession(db, {uid: OWNER, license: 'on'});
+  const ORG2 = '0f000000-0000-4000-8000-000000000099';
+  const CO3 = 'CO-TM3';
+  await db.query(`insert into public.organizations(id,owner_user_id,name) values($1,$2,'org2')`,
+    [ORG2, OWNER]);
+  await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status)
+                  values($1,$2,true,'active')`, [ORG2, OWNER]);
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+                  values($1,$2,'companies',$3,'{"id":"CO-TM3","name":"شرکت ۳"}'::jsonb)`,
+    [OWNER, ORG2, CO3]);
+  await db.exec('set session_replication_role = origin;');
+
+  const twoOrgs = (await db.query(
+    `select public.finora_test_mode_set($1,$2,true,'آزمون سازمان دوم') r`, [ORG2, CO3])).rows[0].r;
+  const en2 = (await db.query(`select public.finora_test_mode_enabled($1,$2) e`, [ORG2, CO3])).rows[0].e;
+  const en1 = (await db.query(`select public.finora_test_mode_enabled($1,$2) e`, [ORG, CO1])).rows[0].e;
+  check('TM-20', 'سازمان صریح: پرچم در همان سازمانی می‌نشیند که خواسته شده',
+    twoOrgs.organizationId === ORG2 && en2 === true && en1 === false,
+    `org=${twoOrgs.organizationId} ORG2=${en2} ORG1/CO1=${en1}`);
+
+  // شرکت سازمان دیگر: پرچم نباید برایش ساخته شود.
+  const wrongCo = await trySet(ORG2, CO1, true);
+  check('TM-21', 'شرکتِ سازمان دیگر رد می‌شود (پرچم برای شرکت غریبه ساخته نمی‌شود)',
+    /FINORA_COMPANY_NOT_IN_ORGANIZATION/.test(wrongCo), wrongCo);
+
+  await db.exec(`
+    create or replace function public.finora_test_try_set_nullorg(p_co text)
+    returns text language plpgsql security invoker as $$
+    begin perform public.finora_test_mode_set(null, p_co, true, 'x'); return 'ok';
+    exception when others then return SQLERRM; end $$;
+  `);
+  const noOrg = (await db.query(`select public.finora_test_try_set_nullorg($1) e`, [CO1])).rows[0].e;
+  check('TM-22', 'سازمان تهی رد می‌شود؛ سرور سازمان را حدس نمی‌زند',
+    /FINORA_ORGANIZATION_REQUIRED/.test(noOrg), noOrg);
+
+  // ================= ۱۰) snapshot کامل در ممیزی حذف =================
+  await db.query(`select public.finora_test_mode_set($1,$2,true,'آزمون حذف') r`, [ORG, CO1]);
+  await seedPosted('SD1', {co: CO1});
+  // یک بُعد روی سطر سند تا snapshot ثابت کند ابعاد را هم نگه می‌دارد.
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+                  values($1,$2,'journalLineDimensions','SD1-D','{"journalLineId":"SD1-L","journalVoucherId":"SD1","dimensionTypeId":"DT","dimensionValueId":"DV"}'::jsonb)`,
+    [OWNER, ORG]);
+  await db.exec('set session_replication_role = origin;');
+
+  const delSnap = (await db.query(
+    `select public.finora_voucher_direct_delete('SD1','آزمون: حذف با snapshot') r`)).rows[0].r;
+  const snapRow = (await db.query(
+    `select reason from public.finora_voucher_events
+      where voucher_id='SD1' and action='snapshot'`)).rows[0];
+  let snap = null;
+  try { snap = JSON.parse(snapRow?.reason || 'null'); } catch (e) { snap = null; }
+
+  check('TM-23', 'حذف مستقیم یک رویداد snapshot در ممیزی می‌نویسد',
+    !!snapRow, snapRow ? '' : 'رویداد snapshot نیست');
+  check('TM-24', 'snapshot همان چیزی را دارد که پس از حذف دیگر نیست: سند، شماره‌ها، آرتیکل‌ها',
+    !!snap && snap.voucher?.id === 'SD1'
+    && !!snap.numbers?.finalNumber
+    && Array.isArray(snap.lines) && snap.lines.length >= 1,
+    snap ? `lines=${snap.lines?.length} final=${snap.numbers?.finalNumber}` : 'JSON ناخوانا');
+  check('TM-25', 'snapshot ابعاد هر سطر را جدا نگه می‌دارد',
+    !!snap && (snap.lines[0].dimensions || []).some((d) => d.dimensionValueId === 'DV'),
+    snap ? JSON.stringify(snap.lines[0]?.dimensions) : '—');
+  check('TM-26', 'مبلغ سطر و کد حساب در snapshot هست (برای بازسازی تاریخچه)',
+    !!snap && Number(snap.lines[0].debit) === 100 && snap.voucher.totalDebit === 100,
+    snap ? `line debit=${snap.lines[0]?.debit} voucher=${snap.voucher?.totalDebit}` : '—');
+  check('TM-27', 'حذف نتیجهٔ snapshot را هم برمی‌گرداند (اندازه، نه ادعا)',
+    Number(delSnap.snapshotBytes) > 50, `bytes=${delSnap.snapshotBytes}`);
+
+  // ================= ۱۱) حذف، سند منبع را reset می‌کند =================
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+                  values($1,$2,'invoices','INV-D','{"id":"INV-D","companyId":"CO-TM1","status":"registered","accountingStatus":"posted","documentStatus":"posted","journalVoucherId":"SD2"}'::jsonb)`,
+    [OWNER, ORG]);
+  await db.exec('set session_replication_role = origin;');
+  await seedPosted('SD2', {co: CO1});
+  // پیوند دوطرفهٔ واقعی: سند دفتری به فاکتور اشاره کند (با role replica تا
+  // دادهٔ موجود بازسازی شود، نه دور زدن گارد در مسیر محصول).
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records set data = data || '{"sourceType":"sale","sourceId":"INV-D"}'::jsonb
+                   where collection='journalVouchers' and id='SD2'`);
+  await db.exec('set session_replication_role = origin;');
+
+  const delSrc = (await db.query(
+    `select public.finora_voucher_direct_delete('SD2','آزمون: حذف با منبع') r`)).rows[0].r;
+  const invAfter = (await db.query(
+    `select data from public.records where collection='invoices' and id='INV-D'`)).rows[0].data;
+  check('TM-28', 'حذف سند، سند منبع پیوندی را با فیلد واقعی به draft برمی‌گرداند',
+    delSrc.sourceReset === true && invAfter.accountingStatus === 'draft'
+    && invAfter.documentStatus === 'draft' && invAfter.status === 'registered',
+    `sourceReset=${delSrc.sourceReset} acc=${invAfter.accountingStatus} doc=${invAfter.documentStatus}`);
+
+  // ================= ۱۲) بازگشت به موقت هم snapshot دارد =================
+  await seedPosted('SD3', {co: CO1});
+  const ret = (await db.query(
+    `select public.finora_voucher_return_to_draft('SD3','آزمون: بازگشت با snapshot') r`)).rows[0].r;
+  const retSnap = (await db.query(
+    `select reason from public.finora_voucher_events
+      where voucher_id='SD3' and action='snapshot'`)).rows[0];
+  let rs = null; try { rs = JSON.parse(retSnap?.reason || 'null'); } catch (e) { rs = null; }
+  check('TM-29', 'بازگشت قطعی به موقت هم snapshot کامل می‌نویسد (شمارهٔ قطعی پیش از پاک شدن)',
+    !!rs && !!rs.numbers?.finalNumber && Number(ret.snapshotBytes) > 50,
+    rs ? `final=${rs.numbers.finalNumber} bytes=${ret.snapshotBytes}` : 'snapshot نیست');
 
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
