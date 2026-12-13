@@ -28,18 +28,33 @@ begin
   end loop;
 end $$;
 
--- Owner's prior-year adjustment policy for Solar Hijri calendar years.
-create function private.finora_effective_voucher_date(today text, period_end text)
-returns text language plpgsql immutable strict as $$
+-- Absence of an owner decision disables late posting. Keep prior decisions
+-- append-only so extending the window records who changed it and why.
+create table private.finora_company_year_grace (
+  decision_id bigint generated always as identity primary key,
+  organization_id uuid not null, company_id text not null, fiscal_year_id text not null,
+  deadline date, reason text not null, decided_by uuid not null,
+  decided_at timestamptz not null default statement_timestamp()
+);
+revoke all on private.finora_company_year_grace from public, anon, authenticated;
+create function public.finora_set_voucher_grace(p_org uuid,p_company text,p_year text,p_until date,p_reason text)
+returns void language plpgsql security definer set search_path='' as $$
 begin
-  if today <= period_end then return today; end if;
-  if right(period_end,6) in ('/12/29','/12/30')
-     and left(today,4)::int = left(period_end,4)::int + 1
-     and right(today,5) <= '04/31' then
-    return left(period_end,4) || '/12/29';
+  if auth.uid() is null or not exists(select 1 from public.organization_members
+    where organization_id=p_org and user_id=auth.uid() and is_owner and status='active') then
+    raise exception 'FINORA_OWNER_ONLY';
   end if;
-  raise exception 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED';
+  if nullif(btrim(p_reason),'') is null then raise exception 'FINORA_REASON_REQUIRED'; end if;
+  if not exists(select 1 from public.records where organization_id=p_org and collection='fiscalYears'
+    and id=p_year and data->>'companyId'=p_company) then raise exception 'FINORA_DATE_OUT_OF_PERIOD'; end if;
+  insert into private.finora_company_year_grace(organization_id,company_id,fiscal_year_id,deadline,reason,decided_by)
+    values(p_org,p_company,p_year,p_until,p_reason,auth.uid());
 end $$;
+revoke all on function public.finora_set_voucher_grace(uuid,text,text,date,text) from public, anon;
+grant execute on function public.finora_set_voucher_grace(uuid,text,text,date,text) to authenticated;
+alter table public.finora_voucher_events add column if not exists fiscal_evidence jsonb;
+-- Supersedes the provisional client-supplied date in the companion PR.
+drop trigger if exists zz_finora_official_date on public.records;
 
 -- Gregorian civil date to Solar Hijri. Break years are from Borkowski's model.
 create function public.finora_jalali_date(p_day date) returns text
@@ -168,7 +183,21 @@ begin
       select r.* into strict fy from public.records r where r.owner_id=v.owner_id and r.organization_id=v.organization_id
         and r.collection='fiscalYears' and r.data->>'companyId'=company and r.id=v.data->>'fiscalYearId' for share;
       if nullif(fy.data->>'endDate','') is null then raise exception 'FINORA_DATE_OUT_OF_PERIOD'; end if;
-      official:=private.finora_effective_voucher_date(official,fy.data->>'endDate');
+      if nullif(v.data->>'date','') is null or not (v.data->>'date' between fy.data->>'startDate' and fy.data->>'endDate') then
+        if v.data->>'isAdjustment' is distinct from 'true'
+           or nullif(btrim(v.data->>'adjustmentReason'),'') is null
+           or v.data->>'adjustmentApprovedBy' is distinct from reviewer::text then
+          raise exception 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED';
+        end if;
+      end if;
+      if official > fy.data->>'endDate' then
+        if not coalesce((select (now_at at time zone coalesce(zone,'Asia/Tehran'))::date <= g.deadline
+          from private.finora_company_year_grace g where g.organization_id=v.organization_id
+          and g.company_id=company and g.fiscal_year_id=fy.id order by g.decision_id desc limit 1),false)
+        then raise exception 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED'; end if;
+        official:=fy.data->>'endDate';
+      elsif official < fy.data->>'startDate' then raise exception 'FINORA_DATE_OUT_OF_PERIOD';
+      end if;
     end if;
     select r.* into strict fy from public.records r where r.owner_id=v.owner_id and r.organization_id=v.organization_id
       and r.collection='fiscalYears' and r.data->>'companyId'=company and official between r.data->>'startDate' and r.data->>'endDate' for share;
@@ -199,9 +228,9 @@ begin
     if public.finora_sod_required(v.owner_id,company,'post',dr) and not public.finora_has_valid_approval(v.owner_id,v.id,'post') then
       raise exception 'FINORA_SOD_APPROVAL_REQUIRED';
     end if;
-    modified:=jsonb_build_object('originalDate',v.data->>'date','originalFiscalYearId',v.data->>'fiscalYearId',
+    modified:=jsonb_build_object('finalNumber',public.finora_voucher_next_number_internal(v.owner_id,company,fy.id,'final')::text,'issueDate',v.data->>'date','officialDate',official,'originalDate',v.data->>'date','originalFiscalYearId',v.data->>'fiscalYearId',
       'date',official,'fiscalYearId',fy.id,'finalFiscalYearId',fy.id,'postedAt',now_at,'postedBy',uid,'finalizedBy',uid);
-  elsif p_action='review' then modified:=jsonb_build_object('reviewedBy',uid);
+  elsif p_action='review' then modified:=jsonb_build_object('reviewedBy',uid,'adjustmentApprovedBy',case when v.data->>'isAdjustment'='true' and nullif(btrim(v.data->>'adjustmentReason'),'') is not null then uid end);
   elsif p_action='return_to_draft' then modified:=jsonb_build_object('reviewedBy',null);
   elsif p_action='reverse' then
     perform public.finora_sod_gate_reversal(v.owner_id,v.id);
@@ -235,8 +264,8 @@ begin
      where owner_id=v.owner_id and organization_id=v.organization_id and collection in ('invoices','purchases','cheques','payments','expenses')
       and data->>'journalVoucherId'=v.id and data->>'companyId'=company;
   end if;
-  insert into public.finora_voucher_events(owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
-     values(v.owner_id,company,v.id,st,dest,p_action,p_reason,uid);
+  insert into public.finora_voucher_events(owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id,fiscal_evidence)
+     values(v.owner_id,company,v.id,st,dest,p_action,p_reason,uid,case when p_action='finalize' then jsonb_build_object('issueDate',v.data->>'date','officialDate',official,'finalizedAt',now_at,'finalNumber',result_data->>'finalNumber','preparer',preparer,'reviewer',reviewer,'finalizer',uid) end);
   perform set_config('finora.voucher_transition_key',coalesce(before_key,''),true);
   perform set_config('finora.voucher_inbox_key',coalesce(before_inbox,''),true);
   return jsonb_build_object('ok',true,'voucherId',v.id,'from',st,'to',dest,'finalNumber',result_data->>'finalNumber','voucher',result_data,'reversalVoucherId',rv);
