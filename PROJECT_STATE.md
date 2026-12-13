@@ -497,3 +497,14 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - **وضعیت انتشار:** PR #371 هنوز draft و ادغام‌نشده است؛ اجرای سبز روی SHA شاخه به معنی انتشار Production نیست. پس از ثبت این گزارش‌ها، Quality و Security باید روی SHA نهایی مستندات دوباره اجرا شوند؛ سپس PR آماده و طبق گیت مخزن ادغام شود. بعد از ادغام، Quality/Security روی SHA اصلی، Release gate، Deploy gated Pages و بازخوانی شناسهٔ build عمومی لازم‌اند.
 - **پذیرش مالک همچنان باز است:** R16 و Issue #106 تا مشاهدهٔ ورود واقعی روی دستگاه/شبکهٔ مالک با هویت و شرکت صحیح و نمای کاری قابل‌استفاده، `NOT VERIFIED` می‌مانند. CI ساختگی این پذیرش را نمی‌بندد.
 - **روش اجرا:** مسئولیت‌های معماری، پیاده‌سازی، UX، QA و امنیت/انتشار توسط سرپرست پروژه به‌ترتیب انجام شد؛ زیرایجنت اجرایی در این محیط در دسترس نبود.
+
+
+## ۲۰۲۶-۱۲-۱۳ — وضعیت پس از ادغام PR #371 و مانع انتشار Pages
+
+- PR [#371](https://github.com/davoodmehraban89/Factor-easy/pull/371) با merge commit `52cb711557f2ba720f3157523744b4dee8f26c84` در `main` ادغام شد. اصلاح کد و آزمون‌های موبایل/دسکتاپ روی main قرار دارند.
+- Quality روی main: [49154162451](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49154162451) SUCCESS؛ Security: [49154162468](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49154162468) SUCCESS؛ Release gate: [49155123971](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49155123971) SUCCESS؛ همگی برای SHA `52cb711557f2ba720f3157523744b4dee8f26c84`.
+- **استقرار Pages هنوز موفق نشده است.** اجرای Deploy [49155175143](https://github.com/davoodmehraban89/Factor-easy/actions/runs/49155175143)، attempt 1، پس از build و upload موفق، در وضعیت‌های `deployment_queued` و سپس `syncing_files` ماند و در timeout ده‌دقیقه‌ای لغو شد. attempt 2 با اجرای مجدد همان job به‌علت وجود دو artifact هم‌نام `github-pages` در همان run با خطای `Multiple artifacts named "github-pages"` متوقف شد. این دو خطا پس از گیت Release و خارج از منطق ورود رخ داده‌اند.
+- **وضعیت سایت زنده:** بازخوانی مستقل `https://factoreasy.ir/` هنوز `finora-build=328ba12276ae` را نشان می‌دهد؛ پس SHA `52cb711557f2ba720f3157523744b4dee8f26c84` هنوز روی دامنهٔ عمومی تأیید نشده است. هیچ ادعای انتشار موفق مجاز نیست.
+- **اقدام کنترل‌شدهٔ بعدی:** یک PR مستنداتی مستقل از main ایجاد می‌شود تا SHA جدید و run ID تازه‌ای برای Quality/Security → Release gate → Pages تولید شود. این مسیر از artifactهای تکراری run قبلی استفاده نمی‌کند. هیچ تغییری در کد ورود، Auth، Supabase، RLS یا دادهٔ مالی برای حل صف Pages انجام نمی‌شود.
+- پس از Deploy موفق، باید شناسهٔ `finora-build` دامنهٔ عمومی با build stamp ساخته‌شده از SHA جدید تطبیق داده شود و سپس نتیجه در اسناد وضعیت ثبت شود.
+- **پذیرش مالک همچنان باز است:** R16 و Issue #106 تا مشاهدهٔ ورود واقعی روی دستگاه/شبکهٔ مالک با هویت و شرکت صحیح و نمای کاری قابل‌استفاده، `NOT VERIFIED` می‌مانند. CI ساختگی این پذیرش را نمی‌بندد.
