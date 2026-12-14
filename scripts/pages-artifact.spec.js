@@ -28,9 +28,11 @@ test('hardened Pages artifact loads without script/CSP console errors',async({pa
 
 
 test('Production CSP login and connectivity actions work while a workspace asset is held',async({page})=>{
- let delayedModuleFinished=false,release;
+ let delayedModuleFinished=false,release,markRequested;
  const held=new Promise(resolve=>{release=resolve;});
+ const requested=new Promise(resolve=>{markRequested=resolve;});
  await page.route('**/js/finora-pages-accounting.js*',async route=>{
+   markRequested();
    await held;
    delayedModuleFinished=true;
    await route.continue().catch(()=>{});
@@ -48,6 +50,7 @@ test('Production CSP login and connectivity actions work while a workspace asset
    await expect(page.locator('#auth-connectivity-check')).toBeEnabled({timeout:4000});
    // Diagnostics and login actions are available while workspace assets are still downloading.
    await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:4000});
+   await requested;
    expect(await page.evaluate(()=>window.FinoraLoginActionsBound)).toBe(true);
    expect(delayedModuleFinished,'Login actions must be wired before workspace assets finish').toBe(false);
    await page.locator('#auth-connectivity-check').click();
