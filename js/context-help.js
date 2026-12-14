@@ -14,5 +14,9 @@
  window.finoraShowGuide=function(key){const g=GUIDES[key]||GUIDES.accounts,old=document.getElementById('finora-context-guide');if(old)old.remove();const m=document.createElement('div');m.id='finora-context-guide';m.className='modal-backdrop active';m.innerHTML='<div class="modal-card" style="max-width:720px;line-height:2"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3>'+g.title+'</h3><button type="button" class="btn btn-secondary btn-inline" onclick="this.closest(\'.modal-backdrop\').remove()">بستن</button></div><div style="margin-top:12px">'+g.html+'</div></div>';document.body.appendChild(m)};
  const VIEW_GUIDES={'view-contacts':'contacts','view-journal':'journal','view-payments':'treasury','view-cheques':'treasury','view-projects':'projects','view-settings':'settings','view-data-center':'settings'};
  function installGuideButtons(){for(const [viewId,key] of Object.entries(VIEW_GUIDES)){const view=document.getElementById(viewId);if(!view||view.querySelector('.finora-context-help-btn'))continue;const heading=view.querySelector('h1,h2,h3');if(!heading)continue;const b=document.createElement('button');b.type='button';b.className='btn btn-secondary btn-inline finora-context-help-btn';b.textContent='؟ راهنما';b.style.marginInlineStart='8px';b.onclick=()=>finoraShowGuide(key);heading.insertAdjacentElement('afterend',b);}}
- document.addEventListener('DOMContentLoaded',installGuideButtons);setTimeout(installGuideButtons,0);new MutationObserver(()=>installGuideButtons()).observe(document.documentElement,{childList:true,subtree:true});window.finoraInstallGuideButtons=installGuideButtons;
+ const observeGuideViews=()=>{installGuideButtons();new MutationObserver(()=>installGuideButtons()).observe(document.documentElement,{childList:true,subtree:true});};
+if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(observeGuideViews);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',observeGuideViews,{once:true});
+else observeGuideViews();
+window.finoraInstallGuideButtons=installGuideButtons;
 })();

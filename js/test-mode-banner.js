@@ -52,9 +52,7 @@
   window.finoraToggleTestMode = toggle;
   window.finoraTestModeEnabled = enabled;
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', paint);
-  } else {
-    paint();
-  }
+  if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(paint);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',paint,{once:true});
+else paint();
 })();

@@ -398,5 +398,9 @@ body.finora-theme-dark .form-group[style*="background"]{
  window.downloadAccountsExcelTemplate=()=>finoraDownloadConfiguredTemplate('accounts');window.downloadInvoiceItemsExcelTemplate=()=>finoraDownloadConfiguredTemplate('saleItems');window.purDownloadExcelTemplate=()=>finoraDownloadConfiguredTemplate('purchaseItems');
  function boot(){installSettings();renderExperienceSettings();renderExcelFields(false);enhanceAll();finoraApplyTheme();finoraRefreshDataStats()}
  const oldRefresh=window.refreshAllSurfaces;if(typeof oldRefresh==='function')window.refreshAllSurfaces=function(){const r=oldRefresh.apply(this,arguments);setTimeout(boot,0);return r};
- document.addEventListener('DOMContentLoaded',()=>setTimeout(boot,0));setInterval(()=>{if((getMySettings()?.ui_theme||'auto')==='auto')finoraApplyTheme()},15*60*1000);
+ const scheduleFinoraUxBoot=()=>setTimeout(boot,0);
+if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(scheduleFinoraUxBoot);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scheduleFinoraUxBoot,{once:true});
+else scheduleFinoraUxBoot();
+setInterval(()=>{if((getMySettings()?.ui_theme||'auto')==='auto')finoraApplyTheme()},15*60*1000);
 })();

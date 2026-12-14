@@ -548,6 +548,7 @@
   // اتصال به چرخه‌ی به‌روزرسانی برنامه
   const oldRefresh=window.refreshAllSurfaces;
   window.refreshAllSurfaces=function(){oldRefresh.apply(this,arguments);try{render();}catch(e){console.error('purchases render',e);}};
-  document.addEventListener('DOMContentLoaded',injectUI);
-  injectUI();
+  if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(injectUI);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',injectUI,{once:true});
+else injectUI();
 })();
