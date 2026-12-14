@@ -166,4 +166,6 @@ function renderJournal(){
  const tb=document.getElementById('je-trial'),rows=jeTrialBalance();if(tb)tb.innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.title)+'</td><td>'+x.debit.toLocaleString('fa-IR')+'</td><td>'+x.credit.toLocaleString('fa-IR')+'</td><td>'+x.balance.toLocaleString('fa-IR')+'</td></tr>').join(''):'<tr><td colspan="5" class="af-empty">گردشی وجود ندارد.</td></tr>';
  const d=document.getElementById('je-date');if(d&&!d.value)d.value=getJalaliNumeric();if(!document.querySelector('#je-lines .je-line')){jeAddRow();jeAddRow()}jeUpdateTotals();if(typeof renderDocumentManagement==='function')renderDocumentManagement();
 }
-document.addEventListener('DOMContentLoaded',ensureJournalView);
+if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(ensureJournalView);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureJournalView,{once:true});
+else ensureJournalView();

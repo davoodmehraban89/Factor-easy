@@ -236,8 +236,11 @@ function syncShellForView(viewId){
 }
 document.addEventListener('click',e=>{if(!e.target.closest('.global-search'))closeCommandSearch();if(!e.target.closest('.quick-create'))closeQuickCreateMenu();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeQuickCreateMenu();if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const s=document.getElementById('global-command-search');if(s){s.focus();s.select();}}});
-document.addEventListener('DOMContentLoaded',()=>{
+function initFinoraUiShell(){
   try{if(localStorage.getItem('finora.shell.panelCollapsed')==='1')document.body.classList.add('shell-panel-collapsed');}catch(_){}
   syncModulePanelHandle();
   renderModulePanel('dashboard','view-dashboard','overview');updateShellContext('dashboard','view-dashboard','overview');
-});
+}
+if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(initFinoraUiShell);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initFinoraUiShell,{once:true});
+else initFinoraUiShell();
