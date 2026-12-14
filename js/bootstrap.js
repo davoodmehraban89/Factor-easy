@@ -19,7 +19,7 @@ const FINORA_EXTENSION_SCRIPTS=[
   "js/taxpayer-print.js?v=20261003-reference-v2"
 ];
 const FINORA_EXTENSION_BUNDLE_URL=null;
-const FINORA_ASSET_WAIT_MS=3000;
+const FINORA_ASSET_WAIT_MS=7000;
 const FINORA_ASSET_MAX_ATTEMPTS=2;
 function finoraAssetName(src){return String(src||'').split('/').pop().split('?')[0];}
 function finoraRetryUrl(src,attempt){
