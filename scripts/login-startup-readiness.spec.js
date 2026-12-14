@@ -189,7 +189,7 @@ test('stalled Pages assets expire visibly without late entry and a fresh click r
   await asset.requested;
   await expect(page.locator('#auth-login-button')).toBeEnabled();
   await submitPassword(page);
-  await page.clock.fastForward(46000);
+  await page.clock.fastForward(36000);
   await expect(page.locator('#auth-login-status')).toHaveAttribute('data-state','error');
   await expect(page.locator('#auth-login-status')).toContainText('BOOT_APP_ASSETS');
   expect(await page.evaluate(()=>({user:currentUser,profileReads:window.finoraLoginFixture.profileReads})))
