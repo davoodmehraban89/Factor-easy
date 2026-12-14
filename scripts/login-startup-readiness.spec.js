@@ -64,15 +64,16 @@ async function syntheticLogin(page,{restoreSession=false,holdSessionCheck=false,
 }
 
 async function holdBundle(page,name){
-  let release,arrived;
+  let release,arrived,requestUrl='';
   const held=new Promise(resolve=>{release=resolve;});
   const requested=new Promise(resolve=>{arrived=resolve;});
   await page.route('**/js/finora-pages-'+name+'.js*',async route=>{
+    requestUrl=route.request().url();
     arrived();
     await held;
     await route.continue();
   });
-  return {release,requested};
+  return {release,requested,getUrl:()=>requestUrl};
 }
 
 
@@ -282,6 +283,7 @@ test('cold slow-3G login reports the exact stalled Pages asset before the outer 
   try{
     await page.goto(BASE,{waitUntil:'domcontentloaded'});
     await asset.requested;
+    console.log('CONTROLLED_STALLED_REQUEST',asset.getUrl());
     await expect(page.locator('#auth-login-button')).toBeEnabled();
     await submitPassword(page);
     await expect(page.locator('#auth-login-status')).toContainText('BOOT_APP_ASSETS_TIMEOUT',{timeout:6000});
@@ -316,6 +318,7 @@ test('a stalled Pages bundle is retried once and login continues after the retry
   const firstRequest=new Promise(resolve=>{firstRequested=resolve;});
   await page.route('**/js/finora-pages-business.js*',async route=>{
     attempts++;
+    console.log('RETRY_REQUEST_ATTEMPT_'+attempts,route.request().url());
     if(attempts===1){
       firstRequested();
       await new Promise(resolve=>setTimeout(resolve,7600));
