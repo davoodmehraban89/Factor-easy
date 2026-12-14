@@ -65,57 +65,80 @@ function draftMarker(status){
  return '';
 }
 
-function contactOperationalSummary(contactId){
- const selected=dashboardCompanyId();
- const companyId=getMyCompanies().some(r=>r.id===selected)?selected:'';
- const scoped=r=>!!companyId&&r.companyId===companyId;
- const sales=getMyInvoices().filter(r=>scoped(r)&&r.contactId===contactId);
- const purchases=getMyPurchases().filter(r=>scoped(r)&&r.supplierId===contactId);
- const linkedPosted=r=>{const v=jeSourceVoucher(r);return v?.status==='posted'&&v.companyId===companyId;};
- const postedSales=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&invoiceDocumentStatus(r)==='posted'&&linkedPosted(r));
- const postedPurchases=purchases.filter(r=>purchaseDocumentStatus(r)==='posted'&&linkedPosted(r));
- const cheques=getMyCheques().filter(r=>scoped(r)&&r.contactId===contactId);
- const amount=r=>Number.isFinite(Number(r.amount))&&Number(r.amount)>0?Number(r.amount):0;
- const gross=rows=>rows.filter(r=>r.paymentMethod==='credit').reduce((n,r)=>n+Number(r.grandTotal||0),0);
- let review=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&['posted','legacy_review'].includes(invoiceDocumentStatus(r))&&!postedSales.includes(r)).length+
-  purchases.filter(r=>['posted','legacy_review'].includes(purchaseDocumentStatus(r))&&!postedPurchases.includes(r)).length;
- const payments=paymentVisibleRecords().filter(r=>scoped(r)&&r.contactId===contactId).filter(r=>{
-  const status=paymentPostingStatus(r);
-  if(status==='reversed'||r.accountingStatus==='reversed')return false;
-  if(r.accountingStatus==='draft'||!['inbound','outbound'].includes(r.direction)||!amount(r)){review++;return false;}
-  if(status==='posted'&&!linkedPosted(r)){review++;return false;}
-  if(status!=='posted'){
-   review++;
-   // Preserve historical non-cheque receipts/payments, visibly marked for review.
-   if(status!=='legacy_review'||!['cash','bank','card'].includes(r.method))return false;
-  }
-  if(r.invoiceId||r.invoiceType){
-   const list=r.direction==='outbound'?postedPurchases:postedSales;
-   const type=r.direction==='outbound'?'purchase':'sale';
-   if(r.invoiceType!==type||!list.some(i=>i.id===r.invoiceId&&i.paymentMethod==='credit')){review++;return false;}
-  }
-  return true;
+function contactOperationalSummary(contactId,companyId){
+ companyId=companyId||dashboardCompanyId();
+ const sales=getMyInvoices().filter(r=>r.contactId===contactId&&r.companyId===companyId);
+ const purchases=getMyPurchases().filter(r=>r.supplierId===contactId&&r.companyId===companyId);
+ const cheques=getMyCheques().filter(r=>r.contactId===contactId&&r.companyId===companyId);
+ const payments=paymentVisibleRecords().filter(r=>(r.contactId===contactId||r.supplierId===contactId)&&r.companyId===companyId);
+ const postedSales=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&invoiceDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
+ const postedPurchases=purchases.filter(r=>purchaseDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
+ const effectivePayments=payments.filter(r=>paymentPostingStatus(r)==='posted');
+ const gross=rows=>rows.reduce((n,r)=>n+Number(r.grandTotal||0),0);
+ const inbound=effectivePayments.filter(r=>r.direction==='inbound').reduce((n,r)=>n+Number(r.amount||0),0);
+ const outbound=effectivePayments.filter(r=>r.direction==='outbound').reduce((n,r)=>n+Number(r.amount||0),0);
+ // Derive cheque effects from the same dimensioned journal lines used by the
+ // counterparty ledger. This keeps the operational summary and ledger aligned.
+ const ledgerRows=counterpartyLedgerLines(contactId,companyId);
+ const vouchers=getMyJournalVouchers().filter(v=>v.companyId===companyId);
+ const chequeIds=cheques.map(r=>String(r.id||'')).filter(Boolean);
+ const sourceVouchers=vouchers.filter(v=>v.sourceType==='cheque_event'&&chequeIds.some(id=>String(v.sourceId||'').startsWith(id+':')));
+ const sourceVoucherIds=new Set(sourceVouchers.map(v=>String(v.id)));
+ const reversalVouchers=vouchers.filter(v=>v.sourceType==='reversal'&&sourceVoucherIds.has(String(v.sourceId||'')));
+ const relatedVoucherIds=new Set([...sourceVoucherIds,...reversalVouchers.map(v=>String(v.id))]);
+ const chequeRows=ledgerRows.filter(r=>relatedVoucherIds.has(String(r.voucher?.id||'')));
+ const chequeVoucherToId=new Map();
+ sourceVouchers.forEach(v=>{
+  const id=chequeIds.find(x=>String(v.sourceId||'').startsWith(x+':'));
+  if(id)chequeVoucherToId.set(String(v.id),id);
  });
- const receivable=gross(postedSales)-payments.filter(r=>r.direction==='inbound').reduce((n,r)=>n+amount(r),0);
- const payable=gross(postedPurchases)-payments.filter(r=>r.direction==='outbound').reduce((n,r)=>n+amount(r),0);
- const unpostedCheques=cheques.filter(r=>!['bounced','cancelled'].includes(r.status)&&
-  !(r.journalVoucherId&&jeSourceVoucher(r)?.status==='posted')).length;
- const net=receivable-payable;
- // فاز ۳: عدد دفتری از بُعد طرف‌حساب. عمداً جدا از ماندهٔ عملیاتی نگه داشته
- // می‌شود تا دو مفهوم قاطی نشوند: عملیاتی از فاکتورها، دفتری از آرتیکل‌ها.
- const ledgerWithDrafts=counterpartyLedgerSummary(contactId,true);
- const ledgerFinal=counterpartyLedgerSummary(contactId,false);
- return {sales:postedSales,purchases:postedPurchases,payments,cheques,receivable,payable,net,review,unpostedCheques,
-  ledgerWithDrafts,ledgerFinal,ledgerDifference:ledgerWithDrafts.balance-ledgerFinal.balance};
+ reversalVouchers.forEach(v=>{
+  const id=chequeVoucherToId.get(String(v.sourceId||''));
+  if(id)chequeVoucherToId.set(String(v.id),id);
+ });
+ const receivableAccountId=typeof jeReceivableAccount==='function'?jeReceivableAccount()?.id:null;
+ const payableAccountId=typeof jePayableAccount==='function'?jePayableAccount()?.id:null;
+ const withDraftStates=['draft','submitted','reviewed','posted','reversed'];
+ const finalStates=['posted','reversed'];
+ const impact=(accountId,states)=>accountId?chequeRows
+  .filter(r=>String(r.line?.accountId||'')===String(accountId)&&states.includes(r.voucher?.status))
+  .reduce((n,r)=>n+Number(r.line?.debit||0)-Number(r.line?.credit||0),0):0;
+ const chequeReceivableEffect=impact(receivableAccountId,withDraftStates);
+ const chequePayableEffect=impact(payableAccountId,withDraftStates);
+ const chequeReceivableFinal=impact(receivableAccountId,finalStates);
+ const chequePayableFinal=impact(payableAccountId,finalStates);
+ const receivable=gross(postedSales)-inbound+chequeReceivableEffect;
+ const payable=gross(postedPurchases)-outbound-chequePayableEffect;
+ const receivableFinal=gross(postedSales)-inbound+chequeReceivableFinal;
+ const payableFinal=gross(postedPurchases)-outbound-chequePayableFinal;
+ const draftChequeIds=new Set(chequeRows.filter(r=>['draft','submitted','reviewed'].includes(r.voucher?.status))
+  .map(r=>chequeVoucherToId.get(String(r.voucher?.id||''))).filter(Boolean));
+ const controlAccountIds=[receivableAccountId,payableAccountId].filter(Boolean).map(String);
+ const unpostedCheques=cheques.filter(r=>{
+  if(['bounced','cancelled'].includes(String(r.status||'')))return false;
+  const registration=sourceVouchers.find(v=>String(v.sourceId||'')===String(r.id||'')+':registration');
+  if(!registration)return true;
+  return !chequeRows.some(row=>String(row.voucher?.id||'')===String(registration.id)&&controlAccountIds.includes(String(row.line?.accountId||'')));
+ }).length;
+ const ledgerFinal=counterpartyLedgerSummary(contactId,false,companyId);
+ const ledgerWithDrafts=counterpartyLedgerSummary(contactId,true,companyId);
+ const ledgerDifference=Number(ledgerWithDrafts.balance||0)-Number(ledgerFinal.balance||0);
+ const review=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&invoiceDocumentStatus(r)==='draft').length
+  +purchases.filter(r=>purchaseDocumentStatus(r)==='draft').length
+  +payments.filter(r=>['draft','submitted','reviewed'].includes(paymentDocumentStatus(r))).length;
+ return {sales,purchases,cheques,payments,postedSales,postedPurchases,effectivePayments,
+  receivable,payable,net:receivable-payable,receivableFinal,payableFinal,netFinal:receivableFinal-payableFinal,
+  chequeReceivableEffect,chequePayableEffect,chequeEffect:chequeReceivableEffect+chequePayableEffect,
+  draftChequeEffect:(chequeReceivableEffect-chequeReceivableFinal)+(chequePayableEffect-chequePayableFinal),
+  draftCheques:draftChequeIds.size,unpostedCheques,review,ledgerFinal,ledgerWithDrafts,ledgerDifference};
 }
 function contactSummaryNotice(summary){
- return '<p class="af-hint">ماندهٔ عملیاتی شرکت انتخاب‌شده؛ شامل فاکتورهای قطعی و دریافت/پرداخت‌ها. ماندهٔ افتتاحیه و اسناد دستی را در دفتر حسابداری بررسی کنید.</p>'+
- (summary.review?'<p class="af-hint">'+fmt(summary.review)+' ثبت قدیمی یا نامعتبر نیازمند تطبیق است؛ پرداخت چکی بدون سند و تخصیص نامعتبر در مانده محاسبه نمی‌شود.</p>':'')+
- (summary.unpostedCheques?'<p class="af-hint">'+fmt(summary.unpostedCheques)+' چک بدون سند حسابداری در مانده محاسبه نشده است؛ پیش از ثبت پرداخت دوباره، تطبیق دهید.</p>':'');
+ const parts=[];
+ if(summary.review)parts.push('<div class="af-alert" style="margin-bottom:10px">تعداد '+fmt(summary.review)+' سند عملیاتی هنوز موقت است و در مانده قطعی محاسبه نشده است.</div>');
+ if(summary.unpostedCheques)parts.push('<div class="af-alert" style="margin-bottom:10px">'+fmt(summary.unpostedCheques)+' چک ثبت‌شده فاقد سطر کنترلِ دارای بُعد طرف‌حساب است و در مانده عملیاتی محاسبه نشده است.</div>');
+ if(summary.draftCheques)parts.push('<div class="af-hint" style="margin-bottom:10px">اثر '+fmt(summary.draftCheques)+' چک ثبت‌شده با سند موقت (اثر خالص '+fmt(summary.draftChequeEffect)+') در مانده عملیاتی و ستون «شامل موقت» لحاظ شده است؛ مانده قطعی تا بازبینی و قطعی‌سازی سند تغییر نمی‌کند.</div>');
+ return parts.join('');
 }
-// بلوک «دفتر طرف‌حساب» در مرور حساب — با کلید «شامل موقت / فقط قطعی».
-// پیش‌فرض «شامل موقت» است چون این صفحه برای بازبینی حساب است، نه گزارش رسمی؛
-// و برچسبش صریحاً می‌گوید غیررسمی تا با گزارش رسمی اشتباه نشود.
 function counterpartyLedgerBlock(summary){
  const w=summary.ledgerWithDrafts,f=summary.ledgerFinal;
  if(!w.available){
@@ -125,7 +148,7 @@ function counterpartyLedgerBlock(summary){
  const diff=summary.ledgerDifference;
  const sign=v=>v>0?'بدهکار':v<0?'بستانکار':'تسویه';
  const pending=w.pendingCount;
- return '<div data-cp-ledger="1" data-final="'+f.balance+'" data-with-drafts="'+w.balance+'" data-diff="'+diff+'" '+
+ return '<div data-cp-ledger="1" data-final="'+f.balance+'" data-with-drafts="'+w.balance+'" data-diff="'+diff+'" data-draft-cheques="'+Number(summary.draftCheques||0)+'" data-draft-cheque-effect="'+Number(summary.draftChequeEffect||0)+'" '+
   'style="padding:12px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px">'+
   '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'+
    '<b>دفتر طرف‌حساب (از بُعد حسابداری):</b>'+
@@ -168,7 +191,7 @@ window.openContactLedger=function(contactId){
  show('مرور حساب — '+c.name,contactSummaryNotice(summary)+'<div class="grid-kpi" style="margin-bottom:12px">'+
  kpi('فروش',summary.sales.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
  kpi('خرید',summary.purchases.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
- kpi(receivable<0?'پیش‌دریافت':'مطالبات',receivable)+kpi(payable<0?'پیش‌پرداخت':'بدهی',payable)+
+ kpi((receivable<0?'پیش‌دریافت':'مطالبات')+' عملیاتی',receivable)+kpi((payable<0?'پیش‌پرداخت':'بدهی')+' عملیاتی',payable)+
  '</div><div data-contact-net="'+net+'" style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px"><b>مانده خالص عملیاتی:</b> '+fmt(Math.abs(net))+' — '+(net>0?'مطالبات از طرف حساب':net<0?'بدهی به طرف حساب':'تسویه')+'</div>'+
  counterpartyLedgerBlock(summary)+rowsTable(rows));
 };
@@ -287,8 +310,7 @@ const rc=window.renderContacts;window.renderContacts=function(){
   const c=cs[i];if(!c||!tr.cells||tr.cells.length<7)return;
   tr.cells[0].style.cursor='pointer';tr.cells[0].title='مرور حساب';tr.cells[0].onclick=()=>openContactLedger(c.id);
   const summary=contactOperationalSummary(c.id),net=summary.net;
-  tr.cells[6].innerHTML='<div style="font-weight:bold">'+fmt(Math.abs(net))+'</div><small>مانده عملیاتی'+
-   (summary.review||summary.unpostedCheques?' — نیازمند تطبیق':'')+'</small><br>';
+  tr.cells[6].dataset.contactNet=String(net);tr.cells[6].title=s.draftCheques?'با احتساب چک ثبت‌شده با سند موقت':'';tr.cells[6].innerHTML='<div style="font-weight:bold">'+fmt(Math.abs(net))+'</div><small>مانده عملیاتی'+(s.draftCheques?' (شامل چک موقت)':'')+(s.draftCheques?' — در انتظار بازبینی':s.review||s.unpostedCheques?' — نیازمند تطبیق':'')+'</small><br>';
   const b=document.createElement('button');b.className='btn btn-secondary btn-inline';b.style.cssText='padding:2px 7px;font-size:11px;margin-top:3px';
   b.textContent=(net>0?'مطالبات':net<0?'بدهی':'مرور حساب')+' ↗';b.addEventListener('click',()=>openContactLedger(c.id));tr.cells[6].appendChild(b);
  });
