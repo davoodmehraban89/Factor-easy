@@ -318,7 +318,7 @@ test('a stalled Pages bundle is retried once and login continues after the retry
     attempts++;
     if(attempts===1){
       firstRequested();
-      await new Promise(resolve=>setTimeout(resolve,3600));
+      await new Promise(resolve=>setTimeout(resolve,7600));
       await route.continue().catch(()=>{});
     }else{
       await route.continue();
