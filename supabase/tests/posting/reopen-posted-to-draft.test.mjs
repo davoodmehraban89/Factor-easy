@@ -185,6 +185,13 @@ async function main() {
 
   // ============ ۱) بدون مهاجرت شماره‌گذاری: اجرا رد می‌شود ============
   await boot({withNumbering: false});
+  const reopenFns = (await db.query(`select
+    to_regprocedure('public.finora_reopen_plan(uuid)') is not null as scoped_plan,
+    to_regprocedure('public.finora_reopen_plan()') is null as legacy_plan_removed,
+    to_regprocedure('public.finora_reopen_all_posted(uuid,boolean,text,text)') is not null as scoped_reopen,
+    to_regprocedure('public.finora_reopen_all_posted(boolean,text,text)') is null as legacy_reopen_removed`)).rows[0];
+  check('R4-00', 'فقط توابع بازگشایی با سازمان صریح باقی مانده‌اند',
+    Object.values(reopenFns).every(Boolean), JSON.stringify(reopenFns));
   const noNum = (await db.query(`select public.finora_test_try_all($1,false) e`, [ORG_A])).rows[0].e;
   check('R4-01', 'بدون مهاجرت شماره‌گذاری، تبدیل اجرا نمی‌شود و صریح می‌گوید چرا',
     /FINORA_NUMBERING_MIGRATION_REQUIRED/.test(noNum), noNum);
