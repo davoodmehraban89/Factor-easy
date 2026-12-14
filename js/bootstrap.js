@@ -20,7 +20,7 @@ const FINORA_EXTENSION_SCRIPTS=[
 ];
 const FINORA_EXTENSION_BUNDLE_URL=null;
 const FINORA_ASSET_FIRST_WAIT_MS=7000;
-const FINORA_ASSET_RETRY_WAIT_MS=40000;
+const FINORA_ASSET_RETRY_WAIT_MS=25000;
 const FINORA_ASSET_MAX_ATTEMPTS=2;
 function finoraAssetName(src){return String(src||'').split('/').pop().split('?')[0];}
 function finoraRetryUrl(src,attempt){
@@ -137,10 +137,13 @@ window.addEventListener('DOMContentLoaded',async()=>{
   const extensionFailed=FINORA_EXTENSION_BUNDLE_URL
     ?failed.some(item=>item.src===FINORA_EXTENSION_BUNDLE_URL)
     :failed.filter(item=>FINORA_EXTENSION_SCRIPTS.includes(item.src)).length;
+  const failedExtensionCount=FINORA_EXTENSION_BUNDLE_URL
+    ?(extensionFailed?FINORA_EXTENSION_SCRIPTS.length:0)
+    :Number(extensionFailed);
   state.blockingPagesAssetFailed=failed.some(item=>/^finora-pages-(?:foundation|business|accounting)\.js$/.test(item.name));
   Object.assign(state,{
     extensionCount:FINORA_EXTENSION_SCRIPTS.length,
-    failedExtensionCount:FINORA_EXTENSION_BUNDLE_URL&&extensionFailed?FINORA_EXTENSION_SCRIPTS.length:extensionFailed,
+    failedExtensionCount,
     failedAppAssetCount:failed.length,
     failedAssets:failed.map(item=>item.name),
     extensionBundle:!!FINORA_EXTENSION_BUNDLE_URL,

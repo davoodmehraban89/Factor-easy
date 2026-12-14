@@ -270,6 +270,32 @@ test('Pages keeps DOMContentLoaded free while loading ordered workspace assets',
   expect(requested).toHaveLength(1);
 });
 
+test('deferred Pages initializers run after the full asset chain without dependency errors',async({page})=>{
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await syntheticLogin(page);
+  await page.goto(BASE,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.FinoraStartupStatus?.appAssetsReady===true&&
+    window.FinoraStartupStatus?.extensionsReady===true,{timeout:30000});
+  const result=await page.evaluate(()=>({
+    invoiceRows:document.querySelectorAll('#invoice-items-table-body tr').length,
+    accountingView:!!document.getElementById('view-accounting-foundation'),
+    journalView:!!document.getElementById('view-journal'),
+    paymentsView:!!document.getElementById('view-payments'),
+    purchasesView:!!document.getElementById('view-purchases'),
+    helper:typeof window.finoraWhenAppAssetsReady
+  }));
+  expect(errors).toEqual([]);
+  expect(result).toEqual({
+    invoiceRows:1,
+    accountingView:true,
+    journalView:true,
+    paymentsView:true,
+    purchasesView:true,
+    helper:'function'
+  });
+});
+
 test('cold slow-3G login reports the exact stalled Pages asset before the outer timeout',async({page})=>{
   await syntheticLogin(page,{authDelayMs:1200});
   await page.addInitScript(()=>{window.__FINORA_LOGIN_DEADLINES={enterApp:7000,appAssets:2500};});

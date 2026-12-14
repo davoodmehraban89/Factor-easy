@@ -68,6 +68,24 @@ let authBusy=false;
 let finoraAppAssetsResolve,finoraAppAssetsReject;
 window.FinoraAppAssetsReady=new Promise((resolve,reject)=>{finoraAppAssetsResolve=resolve;finoraAppAssetsReject=reject;});
 window.FinoraAppAssetsReady.catch(()=>{});
+// Defer DOM-ready module setup until every required app asset has executed.
+// This keeps classic-script dependency order intact when Pages loads bundles
+// after DOMContentLoaded, and prevents partial UI initialization on asset failure.
+window.finoraWhenAppAssetsReady=function(callback){
+  if(typeof callback!=='function')return Promise.resolve(false);
+  const ready=window.FinoraAppAssetsReady;
+  if(!ready||typeof ready.then!=='function'){
+    return Promise.resolve().then(callback).catch(error=>{
+      console.error('Finora deferred app initializer failed',error);
+      return false;
+    });
+  }
+  return ready.then(()=>callback()).catch(error=>{
+    if(window.FinoraStartupStatus?.appAssetsReady===true)
+      console.error('Finora deferred app initializer failed',error);
+    return false;
+  });
+};
 // The account entitlement lookup MUST NOT race the organization module's
 // fetchCurrentUser wrapper. Do not stall the separate interactive login form.
 window.FinoraStartupStatus={
