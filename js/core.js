@@ -103,7 +103,6 @@ window.addEventListener('error',event=>{
   const source=String(target.src||'');
   const match=source.match(/\/finora-pages-(?:foundation|business|accounting)\.js(?:\?|$)/);
   if(!match)return;
-  window.FinoraStartupStatus.blockingPagesAssetFailed=true;
   window.FinoraStartupStatus.lastFailedAsset=source.split('/').pop().split('?')[0];
 },true);
 function setAuthLoginStatus(message,state){
