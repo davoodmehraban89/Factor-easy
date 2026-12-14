@@ -1019,7 +1019,7 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
  expect(before.listNet).toBe(-400);expect(before.operationalNet).toBe(-400);
  expect(before.withDrafts).toBe(-400);expect(before.final).toBe(-500);
  expect(before.draftCheques).toBe(1);expect(before.draftChequeEffect).toBe(100);
- assert.match(before.notice,/چک ثبت‌شده با سند موقت/);
+ expect(before.notice).toMatch(/چک ثبت‌شده با سند موقت/);
  await page.evaluate(()=>{
   const voucher=getMyJournalVouchers().find(v=>v.id==='J-CHQ-OUT');voucher.status='posted';
   const cheque=getMyCheques().find(c=>c.id==='CHQ-OUT');cheque.accountingStatus='posted';
@@ -1028,5 +1028,5 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
  const after=await read();
  expect(after.listNet).toBe(-400);expect(after.operationalNet).toBe(-400);
  expect(after.withDrafts).toBe(-400);expect(after.final).toBe(-400);
- assert.equal(after.draftCheques,0);
+ expect(after.draftCheques).toBe(0);
 });
