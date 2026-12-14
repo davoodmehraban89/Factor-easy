@@ -71,6 +71,9 @@ function contactOperationalSummary(contactId,companyId){
  const purchases=getMyPurchases().filter(r=>r.supplierId===contactId&&r.companyId===companyId);
  const cheques=getMyCheques().filter(r=>r.contactId===contactId&&r.companyId===companyId);
  const payments=paymentVisibleRecords().filter(r=>(r.contactId===contactId||r.supplierId===contactId)&&r.companyId===companyId);
+ // A source record is operationally posted only when its linked journal voucher
+ // is posted in this same company. Keep the company boundary explicit.
+ const linkedPosted=r=>{const v=jeSourceVoucher(r);return v?.status==='posted'&&v.companyId===companyId;};
  const postedSales=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&invoiceDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
  const postedPurchases=purchases.filter(r=>purchaseDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
  const effectivePayments=payments.filter(r=>paymentPostingStatus(r)==='posted');
