@@ -116,9 +116,18 @@ window.addEventListener('DOMContentLoaded',async()=>{
   const state=window.FinoraStartupStatus=window.FinoraStartupStatus||{};
   state.pendingStage='APP_ASSETS';
   state.assetCount=sources.length;
-  for(let i=0;i<sources.length;i++){
-    try{await finoraLoadScript(sources[i],i+1,sources.length);}
-    catch(error){failed.push({src:sources[i],name:finoraAssetName(sources[i])});}
+  if(FINORA_EXTENSION_BUNDLE_URL||pageAssets.length){
+    // Production: page chunks and the pinned extension bundle are sequential
+    // because later bundles depend on declarations from earlier ones.
+    for(let i=0;i<sources.length;i++){
+      try{await finoraLoadScript(sources[i],i+1,sources.length);}
+      catch(error){failed.push({src:sources[i],name:finoraAssetName(sources[i])});}
+    }
+  }else{
+    // Development fallback: preserve the original ordered execution while
+    // downloading the 14 independent extension files concurrently.
+    const results=await Promise.allSettled(sources.map((src,i)=>finoraLoadScript(src,i+1,sources.length)));
+    results.forEach((result,i)=>{if(result.status==='rejected')failed.push({src:sources[i],name:finoraAssetName(sources[i])});});
   }
   const extensionFailed=FINORA_EXTENSION_BUNDLE_URL
     ?failed.some(item=>item.src===FINORA_EXTENSION_BUNDLE_URL)
