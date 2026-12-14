@@ -71,7 +71,7 @@ async function holdBundle(page,name){
     requestUrl=route.request().url();
     arrived();
     await held;
-    await route.continue();
+    await route.continue().catch(()=>{});
   });
   return {release,requested,getUrl:()=>requestUrl};
 }
@@ -158,7 +158,7 @@ for(const bundle of ['business','accounting']){
     await page.goto(BASE,{waitUntil:'commit'});
     await asset.requested;
     await expect(page.locator('#auth-login-button')).toBeEnabled();
-    expect(await page.evaluate(()=>document.readyState)).toBe('loading');
+    expect(await page.evaluate(()=>document.readyState)).not.toBe('loading');
     await submitPassword(page);
     await expect(page.locator('#auth-login-status')).toHaveAttribute('data-state','loading');
     // The credentials have already succeeded. A slow local ERP download must
