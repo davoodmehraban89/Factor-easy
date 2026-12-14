@@ -19,7 +19,8 @@ const FINORA_EXTENSION_SCRIPTS=[
   "js/taxpayer-print.js?v=20261003-reference-v2"
 ];
 const FINORA_EXTENSION_BUNDLE_URL=null;
-const FINORA_ASSET_WAIT_MS=7000;
+const FINORA_ASSET_FIRST_WAIT_MS=7000;
+const FINORA_ASSET_RETRY_WAIT_MS=40000;
 const FINORA_ASSET_MAX_ATTEMPTS=2;
 function finoraAssetName(src){return String(src||'').split('/').pop().split('?')[0];}
 function finoraRetryUrl(src,attempt){
@@ -35,15 +36,15 @@ function finoraSetAssetProgress(src,attempt,index,total){
   state.assetIndex=index;
   state.assetCount=total;
   const current=window.finoraLoginAttempts?.current?.();
-  if(!current||current.stage==='ENTER_APP'){
-    const status=document.getElementById('auth-login-status');
+  const status=document.getElementById('auth-login-status');
+  if((current&&current.stage==='ENTER_APP')||(!current&&status?.dataset.state!=='error')){
     if(status){
       status.textContent='در حال دریافت اجزای نرم‌افزار ('+index+'/'+total+'): '+name+' · تلاش '+attempt+'/'+FINORA_ASSET_MAX_ATTEMPTS;
       status.dataset.state='loading';
     }
   }
 }
-function finoraLoadScriptOnce(src){
+function finoraLoadScriptOnce(src,timeoutMs){
   return new Promise((resolve,reject)=>{
     const script=document.createElement('script');
     script.async=false;
@@ -57,7 +58,7 @@ function finoraLoadScriptOnce(src){
       if(error){script.remove();reject(new Error('FINORA_ASSET_LOAD_FAILED'));}
       else resolve(src);
     };
-    const timeout=setTimeout(()=>finish(true),FINORA_ASSET_WAIT_MS);
+    const timeout=setTimeout(()=>finish(true),timeoutMs);
     script.onload=()=>finish(false);
     script.onerror=()=>finish(true);
     document.head.appendChild(script);
@@ -68,7 +69,7 @@ async function finoraLoadScript(src,index,total){
   for(let attempt=1;attempt<=FINORA_ASSET_MAX_ATTEMPTS;attempt++){
     finoraSetAssetProgress(src,attempt,index,total);
     try{
-      const loaded=await finoraLoadScriptOnce(finoraRetryUrl(src,attempt));
+      const loaded=await finoraLoadScriptOnce(finoraRetryUrl(src,attempt),attempt===1?FINORA_ASSET_FIRST_WAIT_MS:FINORA_ASSET_RETRY_WAIT_MS);
       const state=window.FinoraStartupStatus;
       state.lastLoadedAsset=name;
       if(state.lastFailedAsset===name)state.lastFailedAsset=null;
@@ -165,8 +166,8 @@ window.addEventListener('DOMContentLoaded',async()=>{
   // Login controls remain usable even when workspace modules fail.
   if(state.authSessionChecked)state.authChecked=true;
   const current=window.finoraLoginAttempts?.current?.();
-  if(!current&&failed.length===0){
-    const status=document.getElementById('auth-login-status');
+  const status=document.getElementById('auth-login-status');
+  if(!current&&failed.length===0&&status?.dataset.state!=='error'){
     if(status){status.textContent='فرم ورود و اجزای محیط آماده هستند.';status.dataset.state='ready';}
   }
 });
