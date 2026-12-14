@@ -1,10 +1,10 @@
 const {test,expect}=require('@playwright/test');
 const BASE=process.env.FINORA_LOGIN_PAGES_BASE||'http://127.0.0.1:4173/_site/index.html';
 
-async function syntheticLogin(page,{restoreSession=false,holdSessionCheck=false}={}){
+async function syntheticLogin(page,{restoreSession=false,holdSessionCheck=false,authDelayMs=0}={}){
   // Patch transport before core.js calls createClient; initAuthSystem, the CSP
   // handlers, organization hydration and records loading remain the real code.
-  await page.addInitScript(({restoreSession,holdSessionCheck})=>{
+  await page.addInitScript(({restoreSession,holdSessionCheck,authDelayMs})=>{
     const fixture=window.finoraLoginFixture={passwordCalls:0,profileReads:[],recordReads:0,writes:0};
     const sessionCheck=holdSessionCheck?new Promise(resolve=>{window.finoraReleaseSessionCheck=resolve;}):Promise.resolve();
     let sdk;
@@ -22,6 +22,7 @@ async function syntheticLogin(page,{restoreSession=false,holdSessionCheck=false}
           };
           client.auth.signInWithPassword=async()=>{
             fixture.passwordCalls++;
+            if(authDelayMs)await new Promise(resolve=>setTimeout(resolve,authDelayMs));
             return {data:{user:{id:'fixture-password'}},error:null};
           };
           client.rpc=async()=>{fixture.writes++;throw new Error('Unexpected fixture write');};
@@ -54,7 +55,7 @@ async function syntheticLogin(page,{restoreSession=false,holdSessionCheck=false}
         };
       }
     });
-  },{restoreSession,holdSessionCheck});
+  },{restoreSession,holdSessionCheck,authDelayMs});
   // Defense in depth: a fixture must never send credentials or read a real tenant.
   await page.route('https://*.supabase.co/**',route=>route.abort('blockedbyclient'));
   await page.route('https://cdn.jsdelivr.net/**',route=>route.abort('blockedbyclient'));
@@ -237,7 +238,7 @@ test('early password click waits for the pending initial session check then cont
     .toEqual({user:'fixture-password',passwordCalls:1,profileReads:['fixture-password'],recordReads:1,writes:0});
 });
 
-test('Pages downloads its pinned extension bundle before slow accounting finishes and executes it once',async({page})=>{
+test('Pages keeps DOMContentLoaded free while loading ordered workspace assets',async({page})=>{
   await syntheticLogin(page);
   const requested=[];
   page.on('request',request=>{
@@ -251,18 +252,90 @@ test('Pages downloads its pinned extension bundle before slow accounting finishe
   await page.goto(BASE,{waitUntil:'commit'});
   await asset.requested;
   await expect(page.locator('#auth-login-button')).toBeEnabled();
-  expect(await page.evaluate(()=>document.readyState)).toBe('loading');
-  await expect.poll(()=>requested.length,{timeout:1500}).toBe(1);
-  expect(requested[0]).toMatch(/finora-extension-bundle\.js\?v=[0-9a-f]{16}$/);
+  await page.waitForLoadState('domcontentloaded');
+  expect(await page.evaluate(()=>document.readyState)).not.toBe('loading');
+  expect(await page.evaluate(()=>window.FinoraStartupStatus?.pendingAsset)).toBe('finora-pages-accounting.js');
+  expect(requested).toHaveLength(0);
   expect(await page.evaluate(()=>window.finoraFixtureBundleExecutions||0)).toBe(0);
   asset.release();
-  await expect.poll(()=>page.evaluate(()=>window.FinoraStartupStatus?.extensionsReady),{timeout:15000}).toBe(true);
+  await expect.poll(()=>requested.length,{timeout:15000}).toBe(1);
+  expect(requested[0]).toMatch(/finora-extension-bundle\.js\?v=[0-9a-f]{16}$/);
+  await expect.poll(()=>page.evaluate(()=>window.FinoraStartupStatus?.extensionsReady),{timeout:20000}).toBe(true);
   expect(await page.evaluate(()=>({
     executions:window.finoraFixtureBundleExecutions,
     failures:window.FinoraStartupStatus.failedExtensionCount,
     scripts:document.querySelectorAll('script[src*="finora-extension-bundle.js"]').length
   }))).toEqual({executions:1,failures:0,scripts:1});
   expect(requested).toHaveLength(1);
+});
+
+test('cold slow-3G login reports the exact stalled Pages asset before the outer timeout',async({page})=>{
+  await syntheticLogin(page,{authDelayMs:1200});
+  await page.addInitScript(()=>{window.__FINORA_LOGIN_DEADLINES={enterApp:7000,appAssets:2500};});
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await cdp.send('Network.emulateNetworkConditions',{
+    offline:false,latency:400,downloadThroughput:64*1024,uploadThroughput:64*1024,connectionType:'cellular3g'
+  });
+  const asset=await holdBundle(page,'accounting');
+  try{
+    await page.goto(BASE,{waitUntil:'domcontentloaded'});
+    await asset.requested;
+    await expect(page.locator('#auth-login-button')).toBeEnabled();
+    await submitPassword(page);
+    await expect(page.locator('#auth-login-status')).toContainText('BOOT_APP_ASSETS_TIMEOUT',{timeout:6000});
+    const result=await page.evaluate(()=>({
+      status:document.getElementById('auth-login-status')?.textContent||'',
+      report:window.finoraLoginAttempts.report(),
+      reads:window.finoraLoginFixture.profileReads,
+      entered:window.finoraLoginAttempts.history().at(-1)?.entered||null,
+      pendingAsset:window.FinoraStartupStatus?.pendingAsset
+    }));
+    expect(result.status).toContain('BOOT_APP_ASSETS_TIMEOUT');
+    expect(result.report).toContain('finora-pages-accounting.js');
+    expect(result.report).toContain('APP_ASSETS');
+    expect(result.entered?.code).toBe('BOOT_APP_ASSETS_TIMEOUT');
+    expect(result.entered?.pendingAsset).toBe('finora-pages-accounting.js');
+    expect(result.reads).toHaveLength(0);
+  }finally{
+    asset.release();
+    await cdp.detach().catch(()=>{});
+  }
+});
+
+test('a stalled Pages bundle is retried once and login continues after the retry succeeds',async({page})=>{
+  await syntheticLogin(page,{authDelayMs:1200});
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await cdp.send('Network.emulateNetworkConditions',{
+    offline:false,latency:400,downloadThroughput:64*1024,uploadThroughput:64*1024,connectionType:'cellular3g'
+  });
+  let attempts=0,firstRequested;
+  const firstRequest=new Promise(resolve=>{firstRequested=resolve;});
+  await page.route('**/js/finora-pages-business.js*',async route=>{
+    attempts++;
+    if(attempts===1){
+      firstRequested();
+      await new Promise(resolve=>setTimeout(resolve,3600));
+      await route.continue().catch(()=>{});
+    }else{
+      await route.continue();
+    }
+  });
+  try{
+    await page.goto(BASE,{waitUntil:'domcontentloaded'});
+    await firstRequest;
+    await expect(page.locator('#auth-login-button')).toBeEnabled();
+    await submitPassword(page);
+    await expect(page.locator('#auth-screen')).toBeHidden({timeout:30000});
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    expect(await page.evaluate(()=>window.FinoraStartupStatus?.assetRetryCount||0)).toBeGreaterThanOrEqual(1);
+    expect(await page.evaluate(()=>window.finoraLoginFixture.passwordCalls)).toBe(1);
+  }finally{
+    await cdp.detach().catch(()=>{});
+  }
 });
 
 test('early successful credentials cannot open the workspace when a required Pages bundle fails',async({page})=>{
