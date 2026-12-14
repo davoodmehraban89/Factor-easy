@@ -948,7 +948,7 @@ test('registered received cheque reduces receivable in with-drafts before finali
   for(const key of ['contacts','invoices','purchases','cheques','journalVouchers','journalLines','journalLineDimensions','dimensionTypes'])if(!Array.isArray(datastore[key]))datastore[key]=[];
   let contact=getMyContacts().find(x=>x.id===contactId);
   if(!contact){contact={id:contactId,ownerUserId:USER,companyId,name:'Cheque Test Customer',role:'customer'};datastore.contacts.push(contact);}
-  contact.name='Cheque Test Customer';contact.companyId=companyId;
+  contact.name='Cheque Test Customer';contact.companyId=companyId;contact.ownerUserId=USER;
   let cp=getMyDimensionTypes().find(x=>x.code==='COUNTERPARTY');
   if(!cp){cp={id:'DT_CP_CHEQUE_QA',ownerUserId:USER,companyId,code:'COUNTERPARTY',name:'طرف حساب',title:'طرف حساب',sourceEntity:'contact'};datastore.dimensionTypes.push(cp);}
   const ar=jeReceivableAccount();if(!ar)throw new Error('QA fixture has no receivable control account');
@@ -993,7 +993,7 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
   for(const key of ['contacts','invoices','purchases','cheques','journalVouchers','journalLines','journalLineDimensions','dimensionTypes'])if(!Array.isArray(datastore[key]))datastore[key]=[];
   let contact=getMyContacts().find(x=>x.id===contactId);
   if(!contact){contact={id:contactId,ownerUserId:USER,companyId,name:'Cheque Test Supplier',role:'supplier'};datastore.contacts.push(contact);}
-  contact.name='Cheque Test Supplier';contact.companyId=companyId;contact.role='supplier';
+  contact.name='Cheque Test Supplier';contact.companyId=companyId;contact.role='supplier';contact.ownerUserId=USER;
   let cp=getMyDimensionTypes().find(x=>x.code==='COUNTERPARTY');
   if(!cp){cp={id:'DT_CP_CHEQUE_QA',ownerUserId:USER,companyId,code:'COUNTERPARTY',name:'طرف حساب',title:'طرف حساب',sourceEntity:'contact'};datastore.dimensionTypes.push(cp);}
   const ap=jePayableAccount();if(!ap)throw new Error('QA fixture has no payable control account');
