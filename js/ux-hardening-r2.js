@@ -401,6 +401,6 @@ body.finora-theme-dark .form-group[style*="background"]{
  const scheduleFinoraUxBoot=()=>setTimeout(boot,0);
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(scheduleFinoraUxBoot);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scheduleFinoraUxBoot,{once:true});
-else scheduleFinoraUxBoot();
+else document.addEventListener('DOMContentLoaded',scheduleFinoraUxBoot,{once:true});
 setInterval(()=>{if((getMySettings()?.ui_theme||'auto')==='auto')finoraApplyTheme()},15*60*1000);
 })();

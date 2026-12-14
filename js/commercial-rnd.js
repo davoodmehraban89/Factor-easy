@@ -70,5 +70,5 @@
   const initCommercialUi=()=>{installUnifiedInvoiceControls();installTemplateButtons();installFactoryResetCard();};
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(initCommercialUi);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initCommercialUi,{once:true});
-else initCommercialUi();
+else document.addEventListener('DOMContentLoaded',initCommercialUi,{once:true});
 })();

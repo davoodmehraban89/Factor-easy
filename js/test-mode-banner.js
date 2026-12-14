@@ -54,5 +54,5 @@
 
   if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(paint);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',paint,{once:true});
-else paint();
+else document.addEventListener('DOMContentLoaded',paint,{once:true});
 })();

@@ -17,6 +17,6 @@
  const observeGuideViews=()=>{installGuideButtons();new MutationObserver(()=>installGuideButtons()).observe(document.documentElement,{childList:true,subtree:true});};
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(observeGuideViews);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',observeGuideViews,{once:true});
-else observeGuideViews();
+else document.addEventListener('DOMContentLoaded',observeGuideViews,{once:true});
 window.finoraInstallGuideButtons=installGuideButtons;
 })();
