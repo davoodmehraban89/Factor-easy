@@ -301,7 +301,7 @@ function jeRegisterChequeDraft(cheque){
  const notes=inbound?jeChequeNotesReceivableAccount():jeChequeNotesPayableAccount();
  const control=inbound?jeReceivableAccount():jePayableAccount();
  if(!notes||!control)throw new Error('حساب اسناد دریافتنی/پرداختنی یا حساب کنترل طرف‌حساب در کدینگ تعریف نشده است.');
- jeEnsureChequeCounterpartyRule([notes.id,control.id]);
+ jeEnsureChequeCounterpartyRule([control.id]);
  // بُعد طرف‌حساب فقط روی سطر کنترل می‌نشیند، نه روی سطر اسناد.
  // دلیل: دفتر طرف‌حساب از سطرهای دارای بُعد جمع می‌زند؛ اگر بُعد روی هر دو سطر
  // باشد، بدهکار و بستانکارِ همان سند با هم صفر می‌شوند و ماندهٔ طرف‌حساب صفر
@@ -323,12 +323,10 @@ function jeRegisterChequeDraft(cheque){
   voucherType:'cheque',sourceType:'cheque_event',sourceId:cheque.id+':registration',
   sourceVersion:1,lines});
 }
-// بُعد طرف‌حساب برای ثبت چک (فاز ۳): بُعد COUNTERPARTY با مقدارِ خودِ طرف‌حساب.
-// عمداً به «قاعدهٔ بُعد حساب» وابسته نیست، چون آن قاعده برای حساب‌های کنترل
-// تعریف می‌شود و حساب اسناد دریافتنی/پرداختنی معمولاً قاعده ندارد؛ ولی دفتر
-// طرف‌حساب باید هر دو سطر چک را ببیند.
-// اطمینان از اینکه بُعد COUNTERPARTY برای دو حساب چک «مجاز» است. بدون این
-// قاعده، jeValidateDimensions بُعد را «تعریف‌نشده» می‌داند و سند ساخته نمی‌شود.
+// بُعد COUNTERPARTY فقط روی سطر حساب کنترل طرف‌حساب نوشته می‌شود.
+// بنابراین قاعدهٔ optional نیز فقط برای همان حساب کنترل لازم است؛ حساب اسناد
+// دریافتنی/پرداختنی نباید قاعده یا بُعد طرف‌حساب بگیرد.
+// jeValidateDimensions این قاعده را برای پذیرش بُعد روی سطر کنترل لازم دارد.
 // قاعده optional است نه required: چک بدون طرف‌حساب هم نباید سندش بیفتد، ولی
 // وقتی طرف‌حساب هست باید نوشته شود.
 function jeEnsureChequeCounterpartyRule(accountIds){

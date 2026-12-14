@@ -133,6 +133,10 @@ check('CL-REG-03', 'بُعد طرف‌حساب فقط روی سطر کنترل �
   dimsIn.length === 1 && dimsOn(controlLineIn?.id).length === 1 && dimsOn(notesLineIn?.id).length === 0
   && dimsIn[0].dimensionValueId === 'CT1',
   `dims=${dimsIn.length} روی اسناد=${dimsOn(notesLineIn?.id).length}`);
+const chequeDimensionRules = s1.datastore.accountDimensionRules.filter(r => r.dimensionTypeId === 'DT-CP');
+check('CL-REG-03a', 'قاعدهٔ بُعد هم فقط برای حساب کنترل ساخته می‌شود',
+  chequeDimensionRules.length === 1 && chequeDimensionRules[0].accountId === 'A-RC',
+  JSON.stringify(chequeDimensionRules.map(r => r.accountId)));
 
 // ---------- ۲) idempotency ----------
 const again = s1.jeRegisterChequeDraft(chqIn);
