@@ -22,6 +22,10 @@ const FINORA_EXTENSION_BUNDLE_URL=null;
 const FINORA_ASSET_WAIT_MS=3000;
 const FINORA_ASSET_MAX_ATTEMPTS=2;
 function finoraAssetName(src){return String(src||'').split('/').pop().split('?')[0];}
+function finoraRetryUrl(src,attempt){
+  if(attempt===1)return src;
+  return src+(String(src).includes('?')?'&':'?')+'finora_retry='+attempt;
+}
 function finoraSetAssetProgress(src,attempt,index,total){
   const state=window.FinoraStartupStatus=window.FinoraStartupStatus||{};
   const name=finoraAssetName(src);
@@ -64,7 +68,7 @@ async function finoraLoadScript(src,index,total){
   for(let attempt=1;attempt<=FINORA_ASSET_MAX_ATTEMPTS;attempt++){
     finoraSetAssetProgress(src,attempt,index,total);
     try{
-      const loaded=await finoraLoadScriptOnce(src);
+      const loaded=await finoraLoadScriptOnce(finoraRetryUrl(src,attempt));
       const state=window.FinoraStartupStatus;
       state.lastLoadedAsset=name;
       if(state.lastFailedAsset===name)state.lastFailedAsset=null;
