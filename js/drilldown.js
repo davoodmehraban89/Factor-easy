@@ -111,6 +111,7 @@ function contactOperationalSummary(contactId,companyId){
  const payable=gross(postedPurchases)-outbound-chequePayableEffect;
  const receivableFinal=gross(postedSales)-inbound+chequeReceivableFinal;
  const payableFinal=gross(postedPurchases)-outbound-chequePayableFinal;
+ const net=receivable-payable;
  const draftChequeIds=new Set(chequeRows.filter(r=>['draft','submitted','reviewed'].includes(r.voucher?.status))
   .map(r=>chequeVoucherToId.get(String(r.voucher?.id||''))).filter(Boolean));
  const controlAccountIds=[receivableAccountId,payableAccountId].filter(Boolean).map(String);
@@ -127,7 +128,7 @@ function contactOperationalSummary(contactId,companyId){
   +purchases.filter(r=>purchaseDocumentStatus(r)==='draft').length
   +payments.filter(r=>['draft','submitted','reviewed'].includes(paymentDocumentStatus(r))).length;
  return {sales,purchases,cheques,payments,postedSales,postedPurchases,effectivePayments,
-  receivable,payable,net:receivable-payable,receivableFinal,payableFinal,netFinal:receivableFinal-payableFinal,
+  receivable,payable,net,receivableFinal,payableFinal,netFinal:receivableFinal-payableFinal,
   chequeReceivableEffect,chequePayableEffect,chequeEffect:chequeReceivableEffect+chequePayableEffect,
   draftChequeEffect:(chequeReceivableEffect-chequeReceivableFinal)+(chequePayableEffect-chequePayableFinal),
   draftCheques:draftChequeIds.size,unpostedCheques,review,ledgerFinal,ledgerWithDrafts,ledgerDifference};
