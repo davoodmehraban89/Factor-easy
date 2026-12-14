@@ -27,12 +27,13 @@ test('hardened Pages artifact loads without script/CSP console errors',async({pa
 });
 
 
-test('Production CSP login and connectivity actions work while later ERP JS is still downloading',async({page})=>{
- let delayedModuleFinished=false;
+test('Production CSP login and connectivity actions work while a workspace asset is held',async({page})=>{
+ let delayedModuleFinished=false,release;
+ const held=new Promise(resolve=>{release=resolve;});
  await page.route('**/js/finora-pages-accounting.js*',async route=>{
-   await new Promise(resolve=>setTimeout(resolve,5000));
+   await held;
    delayedModuleFinished=true;
-   await route.continue();
+   await route.continue().catch(()=>{});
  });
  await page.route(/\/auth\/v1\/health(?:\?|$)/,route=>route.fulfill({
    status:200,
@@ -41,22 +42,24 @@ test('Production CSP login and connectivity actions work while later ERP JS is s
    body:'{"status":"ok"}'
  }));
  await page.route(/\/rest\/v1\/(?:\?|$)/,route=>route.fulfill({status:200,contentType:'application/json',body:'{}'}));
- // The actual hardened Pages output removes inline onclick attributes.
- await page.goto(base,{waitUntil:'commit'});
- await expect(page.locator('#auth-connectivity-check')).toBeEnabled({timeout:4000});
- // Diagnostics is intentionally independent and can be ready before login handlers.
- await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:4000});
- expect(await page.evaluate(()=>window.FinoraLoginActionsBound)).toBe(true);
- expect(delayedModuleFinished,'Login actions must be wired before slow ERP scripts').toBe(false);
- await page.locator('#auth-connectivity-check').click();
- await expect(page.locator('#auth-connectivity-result')).toContainText('AUTH_OK',{timeout:2500});
- expect(delayedModuleFinished,'Connectivity check must not await unrelated modules').toBe(false);
- const alertHandled=page.waitForEvent('dialog').then(async d=>{
-   expect(d.message()).toContain('ایمیل');
-   await d.dismiss();
- });
- await Promise.all([page.locator('#auth-login-button').click(),alertHandled]);
- expect(delayedModuleFinished).toBe(false);
+ try{
+   // The actual hardened Pages output removes inline onclick attributes.
+   await page.goto(base,{waitUntil:'commit'});
+   await expect(page.locator('#auth-connectivity-check')).toBeEnabled({timeout:4000});
+   // Diagnostics and login actions are available while workspace assets are still downloading.
+   await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:4000});
+   expect(await page.evaluate(()=>window.FinoraLoginActionsBound)).toBe(true);
+   expect(delayedModuleFinished,'Login actions must be wired before workspace assets finish').toBe(false);
+   await page.locator('#auth-connectivity-check').click();
+   await expect(page.locator('#auth-connectivity-result')).toContainText('AUTH_OK',{timeout:2500});
+   expect(delayedModuleFinished,'Connectivity check must not await workspace assets').toBe(false);
+   const alertHandled=page.waitForEvent('dialog').then(async d=>{
+     expect(d.message()).toContain('ایمیل');
+     await d.dismiss();
+   });
+   await Promise.all([page.locator('#auth-login-button').click(),alertHandled]);
+   expect(delayedModuleFinished).toBe(false);
+ }finally{release();}
 });
 
 test('Slow final CSP dispatcher keeps login usable without loading legacy ERP scripts',async({page})=>{
@@ -89,7 +92,7 @@ test('Slow final CSP dispatcher keeps login usable without loading legacy ERP sc
   // The owner's Chrome waterfall showed this bottom-of-body CSP dispatcher
   // unusually slow. A delayed response is used; an HTTP 304 is not treated
   // as a failed script, and no authenticated account or finance data is used.
-  await page.route('**/js/generated-dynamic-handlers.js',async route=>{
+  await page.route('**/js/generated-dynamic-handlers.js*',async route=>{
     await new Promise(resolve=>setTimeout(resolve,4500));
     delayedDispatcherReleased=true;
     await route.continue();
@@ -102,8 +105,8 @@ test('Slow final CSP dispatcher keeps login usable without loading legacy ERP sc
     staticHandlers:window.FinoraLoginActionsBound,
     authVisible:getComputedStyle(document.getElementById('auth-screen')).display!=='none'
   }));
+  expect(early.documentState).not.toBe('loading');
   expect(early).toMatchObject({
-    documentState:'loading',
     authReady:true,
     staticHandlers:true,
     authVisible:true
@@ -166,7 +169,7 @@ test('A blocked production bundle fails closed and never exposes a partial finan
   expect(output.currentUser).toBe(null);
 });
 
-test('Built Pages loads exactly three ordered core groups instead of 38 blocking requests',async({page})=>{
+test('Built Pages loads three ordered workspace bundles through deferred asset templates',async({page,request})=>{
  const names=['foundation','business','accounting'];
  const requests=[];
  page.on('request',r=>{if(new URL(r.url()).pathname.includes('/js/finora-pages-'))requests.push(new URL(r.url()).pathname);});
@@ -187,6 +190,11 @@ test('Built Pages loads exactly three ordered core groups instead of 38 blocking
  for(const legacy of ['js/admin.js','js/patches.js','js/accounting-foundation.js']){
    expect(html).not.toContain('<script src="'+legacy);
  }
+ const response=await request.get(base+'index.html');
+ const sourceHtml=await response.text();
+ expect(sourceHtml).not.toMatch(/<script src="js\/finora-pages-/);
+ expect(sourceHtml).not.toMatch(/<script src="js\/generated-dynamic-handlers\.js/);
+ expect(sourceHtml).toContain('data-finora-pages-asset=');
 });
 
 test('A blocked required core Pages group prevents opening partial financial workspace',async({page})=>{
