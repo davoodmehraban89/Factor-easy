@@ -21,7 +21,8 @@
     formReady: 10000,        // حداکثر انتظار برای آماده‌شدن فرم
     previousSession: 4000,   // انتظار برای نشست قبلی (فقط برای نظم SDK، نه شرط ورود)
     authRequest: 20000,      // درخواست رمز به سرور
-    enterApp: 45000,         // دانلود اجزای نرم‌افزار (مسیر واقعی، بدون شبکهٔ آزمایشی)
+    appAssets: 35000,        // دانلود و آماده‌سازی اجزا؛ کوتاه‌تر از مهلت بیرونی ورود
+    enterApp: 45000,         // مهلت بیرونی ورود؛ نتیجهٔ مرحلهٔ داخلی باید زودتر برگردد
     tenantReads: 25000,      // مشخصات + شرکت + داده نشست (مستقل از دانلود اجزا)
   });
   const STAGE_LABEL = Object.freeze({
@@ -30,6 +31,7 @@
     AUTH_REQUEST: 'درخواست ورود به سرور',
     AUTH_RESPONSE: 'دریافت پاسخ سرور',
     ENTER_APP: 'آماده‌سازی محیط شرکت',
+    APP_ASSETS: 'دریافت اجزای نرم‌افزار',
     TENANT_READS: 'خواندن هویت و اطلاعات شرکت',
     DONE: 'پایان',
   });
@@ -84,6 +86,12 @@
       } else if (last.entered && last.entered.ok === true) {
         lines.push('محیط شرکت: باز شد (هویت و شرکت خوانده شد)');
       }
+      const startup = window.FinoraStartupStatus || {};
+      const stalledAsset = (last.entered && last.entered.pendingAsset) || startup.pendingAsset || startup.lastFailedAsset || '';
+      const pendingStage = (last.entered && last.entered.pendingStage) || startup.pendingStage || '';
+      if (stalledAsset) lines.push('منبع معطل: ' + stalledAsset + (startup.pendingAssetAttempt ? ' · تلاش ' + startup.pendingAssetAttempt : ''));
+      else if (pendingStage) lines.push('مرحلهٔ معطل: ' + (STAGE_LABEL[pendingStage] || pendingStage));
+      if (startup.lastFailedAsset && startup.lastFailedAsset !== stalledAsset) lines.push('آخرین منبع ناموفق: ' + startup.lastFailedAsset);
       const per = {};
       history.forEach(h => { if (h.stageTimings) Object.keys(h.stageTimings).forEach(k => {
         (per[k] = per[k] || []).push(h.stageTimings[k]); }); });
