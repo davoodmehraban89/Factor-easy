@@ -132,7 +132,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   const extensionFailed=FINORA_EXTENSION_BUNDLE_URL
     ?failed.some(item=>item.src===FINORA_EXTENSION_BUNDLE_URL)
     :failed.filter(item=>FINORA_EXTENSION_SCRIPTS.includes(item.src)).length;
-  state.blockingPagesAssetFailed=failed.some(item=>/^finora-pages-(?:foundation|business|accounting)\\.js$/.test(item.name));
+  state.blockingPagesAssetFailed=failed.some(item=>/^finora-pages-(?:foundation|business|accounting)\.js$/.test(item.name));
   Object.assign(state,{
     extensionCount:FINORA_EXTENSION_SCRIPTS.length,
     failedExtensionCount:FINORA_EXTENSION_BUNDLE_URL&&extensionFailed?FINORA_EXTENSION_SCRIPTS.length:extensionFailed,
