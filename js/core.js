@@ -70,22 +70,42 @@ window.FinoraAppAssetsReady=new Promise((resolve,reject)=>{finoraAppAssetsResolv
 window.FinoraAppAssetsReady.catch(()=>{});
 // The account entitlement lookup MUST NOT race the organization module's
 // fetchCurrentUser wrapper. Do not stall the separate interactive login form.
+window.FinoraStartupStatus={
+  authFormReady:false,authSessionChecked:false,authChecked:false,extensionsReady:false,
+  pendingStage:null,pendingAsset:null,pendingAssetAttempt:0,assetRetryCount:0,
+  lastFailedAsset:null,lastLoadedAsset:null,appAssetsReady:false,organizationContextReady:false
+};
 let finoraOrganizationContextResolve;
 window.FinoraOrganizationContextReady=new Promise(resolve=>{finoraOrganizationContextResolve=resolve;});
-window.finoraMarkOrganizationContextReady=()=>finoraOrganizationContextResolve();
-window.finoraMarkAppAssetsReady=()=>finoraAppAssetsResolve();
-window.finoraMarkAppAssetsFailed=()=>finoraAppAssetsReject(new Error('FINORA_APP_ASSETS_UNAVAILABLE'));
+window.finoraMarkOrganizationContextReady=()=>{
+  const state=window.FinoraStartupStatus;
+  state.organizationContextReady=true;
+  if(state.appAssetsReady)state.pendingStage=null;
+  finoraOrganizationContextResolve();
+};
+window.finoraMarkAppAssetsReady=()=>{
+  const state=window.FinoraStartupStatus;
+  state.appAssetsReady=true;
+  if(state.organizationContextReady)state.pendingStage=null;
+  finoraAppAssetsResolve();
+};
+window.finoraMarkAppAssetsFailed=()=>{
+  window.FinoraStartupStatus.appAssetsReady=false;
+  window.FinoraStartupStatus.pendingStage='APP_ASSETS';
+  finoraAppAssetsReject(new Error('FINORA_APP_ASSETS_UNAVAILABLE'));
+};
 
+// Failed attempts are recorded here, but the asset loader owns the retry policy.
+// A first network error must not reject readiness before the retry is attempted.
 window.addEventListener('error',event=>{
   const target=event.target;
   if(target?.tagName!=='SCRIPT')return;
   const source=String(target.src||'');
-  if(!/\/finora-pages-(?:foundation|business|accounting)\.js(?:\?|$)/.test(source))return;
+  const match=source.match(/\/finora-pages-(?:foundation|business|accounting)\.js(?:\?|$)/);
+  if(!match)return;
   window.FinoraStartupStatus.blockingPagesAssetFailed=true;
-  window.finoraMarkAppAssetsFailed();
+  window.FinoraStartupStatus.lastFailedAsset=source.split('/').pop().split('?')[0];
 },true);
-
-window.FinoraStartupStatus={authFormReady:false,authSessionChecked:false,authChecked:false,extensionsReady:false};
 function setAuthLoginStatus(message,state){
   const el=document.getElementById('auth-login-status');
   if(el){el.textContent=message;el.dataset.state=state||'ready';}
@@ -409,7 +429,7 @@ window.handleLogin=async function handleLogin(){
     // پس از آماده‌شدن اجزا باز می‌شود.
     L.enterStage(tool,'AUTH_RESPONSE',L.deadline('authRequest'));
     L.enterStage(tool,'ENTER_APP',L.deadline('enterApp'));
-    const entered=await L.bounded(enterApp(authResult.data.user,{timeoutMs:L.deadline('enterApp')}),L.deadline('enterApp'),'ENTER_APP');
+    const entered=await L.bounded(enterApp(authResult.data.user,{timeoutMs:L.deadline('enterApp'),assetTimeoutMs:L.deadline('appAssets')}),L.deadline('enterApp'),'ENTER_APP');
     if(!L.isCurrent(tool))return;
     if(typeof L.recordEntered==='function')L.recordEntered(tool,entered);
     // «موفق» فقط وقتی که هویت، شرکت و پوسته واقعاً آماده باشند (نقص موفقیت کاذب).
@@ -651,7 +671,7 @@ function finoraEntryStale(attempt){
     return !!(L&&typeof L.isCurrent==='function'&&!L.isCurrent(attempt));
   }catch(_){return false;}
 }
-async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
+async function enterAppInner(authUser,{timeoutMs=25000,assetTimeoutMs=35000,autoRestore=false}={}){
   // استقرار خودکار در برابر تلاش کاربر عقب می‌نشیند: اگر کاربر خودش خواسته
   // وارد شود، بازیابی پس‌زمینه هویت را نمی‌سازد (نه دو هویت، نه دو بار خواندن).
   const userAttemptWaiting=()=>{
@@ -667,16 +687,28 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
   const ownerAttempt=window.finoraLoginAttempts?.current?.()||null;
   const controller=new AbortController();
   let timeoutStageCodes=[];
+  let timeoutAsset='';
+  let timeoutPendingStage='APP_ASSETS';
   const abortLogin=()=>{
     timeoutStageCodes=finoraPendingLoginStages(); // capture before aborted promises clear
+    const startup=window.FinoraStartupStatus||{};
+    timeoutAsset=startup.pendingAsset||startup.lastFailedAsset||'';
+    timeoutPendingStage=startup.pendingStage||(timeoutStageCodes.includes('APP_ASSETS')?'APP_ASSETS':'TENANT_READS');
     controller.abort();
   };
-  let timer=setTimeout(abortLogin,45000);
+  // Asset readiness has its own shorter deadline. The outer handleLogin guard
+  // remains 45s, so this stage-specific result always wins the timeout race.
+  let timer=setTimeout(abortLogin,assetTimeoutMs);
   // مهلت مرحله باید کار را واقعاً متوقف کند، نه فقط «ناموفق» بنویسد؛ وگرنه
   // محیط بعد از پایان تلاش ساخته می‌شود و گزارش با واقعیت می‌جنگد.
   try{window.__finoraAbortActiveEntry=abortLogin;}catch(_){}
   try{
+    const startup=window.FinoraStartupStatus=window.FinoraStartupStatus||{};
+    startup.pendingStage='APP_ASSETS';
     setAuthLoginStatus('در حال دریافت اجزای نرم‌افزار؛ درخواست ورود شما در حال انجام است...','loading');
+    if(startup.pendingAsset){
+      setAuthLoginStatus('در حال دریافت اجزای نرم‌افزار: '+startup.pendingAsset+' · تلاش '+(startup.pendingAssetAttempt||1)+' از 2','loading');
+    }
     // Slow workspace downloads must not consume the server-read deadline or
     // hydrate a profile before the organization entitlement adapter exists.
     await finoraTrackLoginRead('APP_ASSETS',finoraAbortableRead(Promise.all([
@@ -686,6 +718,10 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     if(controller.signal.aborted)throw new Error('FINORA_LOGIN_READ_TIMEOUT');
     if(window.FinoraPasswordRecovery?.active)return;
     if(autoRestore&&userAttemptWaiting())return finoraEnterAppResult(false,{stage:'RESTORE',code:'BOOT_RESTORE_SUPERSEDED'});
+    startup.pendingStage='TENANT_READS';
+    startup.pendingAsset=null;
+    startup.pendingAssetAttempt=0;
+    timeoutPendingStage='TENANT_READS';
     timer=setTimeout(abortLogin,timeoutMs);
     // پنجرهٔ خواندن هویت/شرکت همین‌جا و پس از اجزا شروع می‌شود (نه هم‌زمان با
     // دانلود اجزا)، وگرنه یک دانلود کند، خواندن‌های سالم را «تایم‌اوت» می‌کرد.
@@ -714,6 +750,7 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
       return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
     }
     const prefs=typeof getMySettings==='function'?getMySettings():null;if(prefs?.user_display_name&&!currentUser.fullName)currentUser.fullName=prefs.user_display_name;if(prefs?.professional_role)currentUser.professionalRole=prefs.professional_role;
+    if(window.FinoraStartupStatus)window.FinoraStartupStatus.pendingStage=null;
   }catch(err){
     currentUser=null;
     // خطای پاسخ دیررس: پیام باید همان‌جایی که کاربر می‌بیند نوشته شود، ولی
@@ -733,7 +770,8 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
       const stages=timeoutStageCodes.length?timeoutStageCodes:finoraPendingLoginStages();
       const safeCodes=stages.length?stages.join(','):'UNKNOWN';
       const subject=stages.includes('APP_ASSETS')?'دریافت اجزای نرم‌افزار':'دریافت اطلاعات حساب';
-      setAuthLoginStatus(subject+' بیش از حد طول کشید. مرحله معطل: '+finoraLoginStageDescription(stages)+' (BOOT_'+safeCodes+'). اتصال را بررسی کنید و دوباره تلاش کنید.','error');
+      const stalledAsset=timeoutAsset||window.FinoraStartupStatus?.pendingAsset||window.FinoraStartupStatus?.lastFailedAsset||'';
+      setAuthLoginStatus(subject+' بیش از حد طول کشید. مرحله معطل: '+finoraLoginStageDescription(stages)+(stalledAsset?' · فایل معطل: '+stalledAsset:'')+' (BOOT_'+safeCodes+'). اتصال را بررسی کنید و دوباره تلاش کنید.','error');
     }else if(err?.message==='FINORA_APP_ASSETS_UNAVAILABLE'){
       setAuthLoginStatus('برخی اجزای نرم‌افزار از این شبکه دریافت نشدند (BOOT_APP_ASSETS_FAILED). برای جلوگیری از نمایش اطلاعات ناقص، محیط کار باز نشد. اتصال را تغییر دهید و صفحه را دوباره بارگذاری کنید.','error');
     }else{
@@ -744,7 +782,7 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     finoraRollbackPartialBoot();
     if(typeof window.finoraRecordLoginStage==='function')window.finoraRecordLoginStage(failedStage+'_FAILED');
     if(lateResponse)return finoraEnterAppResult(false,{stage:'LATE_RESPONSE',code:'BOOT_STALE_ATTEMPT'});
-    return finoraEnterAppResult(false,{stage:failedStage,code,message:code});
+    return finoraEnterAppResult(false,{stage:failedStage,code,message:code,pendingAsset:timeoutAsset||window.FinoraStartupStatus?.pendingAsset||window.FinoraStartupStatus?.lastFailedAsset||'',pendingStage:timeoutPendingStage||failedStage});
   }finally{
     clearTimeout(timer);
     try{if(window.__finoraAbortActiveEntry===abortLogin)window.__finoraAbortActiveEntry=null;}catch(_){}
