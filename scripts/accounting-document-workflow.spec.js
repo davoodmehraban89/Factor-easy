@@ -932,11 +932,11 @@ test('contact operational balance reflects a saved unallocated supplier payment 
  await page.evaluate(id=>finalizePaymentDocument(id),remotePayments(server)[0].id);
  await expect.poll(()=>remotePayments(server)[0]?.accountingStatus,{timeout:13000}).toBe('posted');
  await page.evaluate(()=>{switchView('view-contacts');renderContacts();openContactLedger('QA_CONTACT')});
- await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');
+ await expect(page.locator('#finora-drill-body [data-contact-net]')).toHaveAttribute('data-contact-net','-550');
  await expect(page.locator('#finora-drill-body')).toContainText('پرداخت — بدون تخصیص');
  await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>openContactLedger('QA_CONTACT'));
- await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');
+ await expect(page.locator('#finora-drill-body [data-contact-net]')).toHaveAttribute('data-contact-net','-550');
  expect(remotePayments(server)).toHaveLength(1);
 });
 
@@ -971,19 +971,19 @@ test('registered received cheque reduces receivable in with-drafts before finali
   return {listNet:Number(listCell?.dataset.contactNet),operationalNet:Number(summary?.dataset.contactNet),withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),draftCheques:Number(ledger?.dataset.draftCheques),draftChequeEffect:Number(ledger?.dataset.draftChequeEffect),notice:document.querySelector('#finora-drill-body')?.textContent||''};
  });
  const before=await read();
- assert.equal(before.listNet,400);assert.equal(before.operationalNet,400);
- assert.equal(before.withDrafts,400);assert.equal(before.final,500);
- assert.equal(before.draftCheques,1);assert.equal(before.draftChequeEffect,-100);
- assert.match(before.notice,/چک ثبت‌شده با سند موقت/);
+ expect(before.listNet).toBe(400);expect(before.operationalNet).toBe(400);
+ expect(before.withDrafts).toBe(400);expect(before.final).toBe(500);
+ expect(before.draftCheques).toBe(1);expect(before.draftChequeEffect).toBe(-100);
+ expect(before.notice).toMatch(/چک ثبت‌شده با سند موقت/);
  await page.evaluate(()=>{
   const voucher=getMyJournalVouchers().find(v=>v.id==='J-CHQ-REC');voucher.status='posted';
   const cheque=getMyCheques().find(c=>c.id==='CHQ-REC');cheque.accountingStatus='posted';
   renderContacts();openContactLedger('QA_CONTACT');
  });
  const after=await read();
- assert.equal(after.listNet,400);assert.equal(after.operationalNet,400);
- assert.equal(after.withDrafts,400);assert.equal(after.final,400);
- assert.equal(after.draftCheques,0);
+ expect(after.listNet).toBe(400);expect(after.operationalNet).toBe(400);
+ expect(after.withDrafts).toBe(400);expect(after.final).toBe(400);
+ expect(after.draftCheques).toBe(0);
 });
 
 test('registered issued cheque reduces payable in with-drafts before finalization, then in both balances', async ({page}) => {
@@ -1016,9 +1016,9 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
   return {listNet:Number(listCell?.dataset.contactNet),operationalNet:Number(summary?.dataset.contactNet),withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),draftCheques:Number(ledger?.dataset.draftCheques),draftChequeEffect:Number(ledger?.dataset.draftChequeEffect),notice:document.querySelector('#finora-drill-body')?.textContent||''};
  });
  const before=await read();
- assert.equal(before.listNet,-400);assert.equal(before.operationalNet,-400);
- assert.equal(before.withDrafts,-400);assert.equal(before.final,-500);
- assert.equal(before.draftCheques,1);assert.equal(before.draftChequeEffect,100);
+ expect(before.listNet).toBe(-400);expect(before.operationalNet).toBe(-400);
+ expect(before.withDrafts).toBe(-400);expect(before.final).toBe(-500);
+ expect(before.draftCheques).toBe(1);expect(before.draftChequeEffect).toBe(100);
  assert.match(before.notice,/چک ثبت‌شده با سند موقت/);
  await page.evaluate(()=>{
   const voucher=getMyJournalVouchers().find(v=>v.id==='J-CHQ-OUT');voucher.status='posted';
@@ -1026,7 +1026,7 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
   renderContacts();openContactLedger('QA_CONTACT');
  });
  const after=await read();
- assert.equal(after.listNet,-400);assert.equal(after.operationalNet,-400);
- assert.equal(after.withDrafts,-400);assert.equal(after.final,-400);
+ expect(after.listNet).toBe(-400);expect(after.operationalNet).toBe(-400);
+ expect(after.withDrafts).toBe(-400);expect(after.final).toBe(-400);
  assert.equal(after.draftCheques,0);
 });
