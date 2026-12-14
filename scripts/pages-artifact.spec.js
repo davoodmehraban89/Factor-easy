@@ -98,7 +98,7 @@ test('Slow final CSP dispatcher keeps login usable without loading legacy ERP sc
   await page.route('**/js/generated-dynamic-handlers.js*',async route=>{
     await new Promise(resolve=>setTimeout(resolve,4500));
     delayedDispatcherReleased=true;
-    await route.continue();
+    await route.continue().catch(()=>{});
   });
   await page.goto(base,{waitUntil:'commit'});
   await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:3500});
