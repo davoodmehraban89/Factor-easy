@@ -2,8 +2,10 @@
 // آزمون فاز ۴ (اسکریپت تبدیل) و فاز ۵ (حالت آزمون).
 // اجرا: node scripts/phase5-test-mode.spec.mjs
 // ============================================================================
-import {isTestModeEnabled, setTestMode, testModeBanner, planConversion,
-        convertToDraft, verifyNoLeftovers, TEST_MODE_BANNER_HTML} from './phase5-test-mode.mjs';
+// حالت آزمون حالا سمت سرور است؛ این فایل فقط خروجی خالص تبدیل را می‌سنجد.
+// آزمونِ دروازهٔ سرور در supabase/tests/posting/company-test-mode.test.mjs است.
+import {planConversion, convertToDraft, verifyNoLeftovers,
+        SERVER_TEST_MODE_API} from './phase5-test-mode.mjs';
 
 let pass = 0, fail = 0;
 const check = (id, label, ok, detail = '') => {
@@ -20,28 +22,37 @@ const sample = () => [
   {id: 'V6', companyId: 'C2', status: 'submitted'},
 ];
 
-// ---- TM-01: پیش‌فرض خاموش ----
-check('TM-01', 'حالت آزمون به‌صورت پیش‌فرض خاموش است',
-  isTestModeEnabled({}) === false && isTestModeEnabled(null) === false
-  && isTestModeEnabled({'FINORA_TEST_MODE': 'true'}) === false,
-  'رشتهٔ "true" هم روشن‌کننده نیست — فقط boolean');
+// ---- TM-01: پرچم محلی حذف شده است ----
+import {readFileSync as readSrc} from 'node:fs';
+const bannerSrc = readSrc('js/test-mode-banner.js', 'utf8');
+const engineSrc = readSrc('js/journal-ui.js', 'utf8');
+// توضیح‌های تاریخچه‌ای («قبلاً localStorage بود») نباید سنجه را قرمز کنند؛
+// فقط کد اجرایی مهم است. پس کامنت‌ها حذف می‌شوند.
+const stripComments = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '')
+  .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+const bannerCode = stripComments(bannerSrc);
+const engineCode = stripComments(engineSrc);
+check('TM-01', 'هیچ پرچم حالت آزمون در حافظهٔ مرورگر نمی‌ماند',
+  !/localStorage/.test(bannerCode) && !/FINORA_TEST_MODE\b(?!_)/.test(bannerCode)
+  && !/isTestModeEnabled/.test(engineCode) && !/FINORA_TEST_MODE/.test(engineCode),
+  'پرچم فقط در سرور است');
 
-// ---- TM-02: روشن‌کردن صریح ----
-const s1 = setTestMode({}, true, {now: '2026-01-01T00:00:00Z', by: 'u1'});
-check('TM-02', 'روشن‌کردن پرچم، زمان و کاربر را ثبت می‌کند',
-  isTestModeEnabled(s1) === true && s1.FINORA_TEST_MODE_ENABLED_AT === '2026-01-01T00:00:00Z'
-  && s1.FINORA_TEST_MODE_ENABLED_BY === 'u1', s1.FINORA_TEST_MODE_ENABLED_AT);
+// ---- TM-02: بنر از سرور می‌خواند ----
+check('TM-02', 'بنر وضعیت را از سرور می‌خواند، نه از تنظیمات محلی',
+  /finora_test_mode_enabled/.test(bannerSrc) && /afRpc|finoraRpc/.test(bannerSrc),
+  'منبع وضعیت: سرور');
 
-// ---- TM-03: خاموش‌کردن، همهٔ اثرها را پاک می‌کند ----
-const s2 = setTestMode(s1, false);
-check('TM-03', 'خاموش‌کردن هیچ رد پرچمی باقی نمی‌گذارد',
-  isTestModeEnabled(s2) === false && !('FINORA_TEST_MODE' in s2)
-  && !('FINORA_TEST_MODE_ENABLED_AT' in s2), Object.keys(s2).join(',') || 'خالی');
+// ---- TM-03: ندانستن با خاموش‌بودن یکی نیست ----
+check('TM-03', 'اگر سرور پاسخ ندهد، «نامعلوم» اعلام می‌شود نه «خاموش»',
+  /وضعیت حالت آزمون نامعلوم است/.test(bannerSrc) && /known/.test(bannerSrc),
+  'بنر نامعلوم');
 
-// ---- TM-04: بنر ----
-check('TM-04', 'بنر فقط در حالت روشن تولید می‌شود و قرمز است',
-  testModeBanner({}) === '' && testModeBanner(s1).includes('#b91c1c')
-  && testModeBanner(s1).includes('حالت آزمون'), 'بدون پرچم خالی است');
+// ---- TM-04: روشن‌کردن فقط از راه سرور ----
+check('TM-04', 'روشن/خاموش‌کردن فقط با فراخوانی سرور انجام می‌شود',
+  SERVER_TEST_MODE_API.set === 'finora_test_mode_set'
+  && /finora_test_mode_set/.test(bannerSrc)
+  && SERVER_TEST_MODE_API.migration === '20261213130000_finora_company_test_mode.sql',
+  SERVER_TEST_MODE_API.migration);
 
 // ---- TM-05: dry-run هیچ نوشتنی نمی‌کند ----
 const v0 = sample();

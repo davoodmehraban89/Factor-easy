@@ -1,5 +1,27 @@
 // ============================================================================
-// فاز ۵ — حالت آزمون (test mode) و ابزار آماده‌سازی داده.
+// ⛔ غیرفعال — این ابزار روی دادهٔ واقعی کار نمی‌کند.
+//
+// این ماژول فقط یک آرایهٔ JSON را در حافظه تغییر می‌دهد. روی دادهٔ واقعی:
+//   * شمارندهٔ سرور را نمی‌شناسد، پس پس از تبدیل، سند تازه ممکن است شمارهٔ
+//     قطعی تکراری بگیرد.
+//   * بازگشایی از بالاترین شماره را انجام نمی‌دهد.
+//   * پیوند برگشت، سند منبع و ممیزی را نمی‌داند.
+//   * هیچ تراکنشی ندارد؛ شکست در میانه، داده را نیمه‌تبدیل رها می‌کند.
+//
+// جایگزین واقعی سمت سرور:
+//   20261213120000_finora_reopen_posted_to_draft.sql  +  20261213170000_finora_reopen_org_scope.sql
+//   select public.finora_reopen_plan('<organization-id>');               -- شمارش، بی نوشتن
+//   select public.finora_reopen_all_posted('<organization-id>', true);   -- dry-run
+//   select public.finora_reopen_all_posted('<organization-id>', false);  -- اجرا
+//   select public.finora_reopen_verify('<organization-id>');             -- صفر سند قطعی؟
+//
+// هر چهار فراخوان دامنهٔ سازمان می‌خواهند و فقط مالک فعال همان سازمان مجاز است.
+//
+// توابع convertToDraft/planConversion فقط برای آزمونِ همان ماژول مانده‌اند و
+// CLI آن عمداً کار نمی‌کند تا کسی به‌اشتباه روی دادهٔ واقعی اجرا نکند.
+//
+// ============================================================================
+// (تاریخچه) فاز ۵ — حالت آزمون و ابزار آماده‌سازی داده.
 //
 // دو چیز که یک تیم واقعی قبل از اعتماد به گزارش‌ها لازم دارد:
 //
@@ -19,44 +41,21 @@
 // ============================================================================
 import {readFileSync} from 'node:fs';
 
-export const TEST_MODE_FLAG = 'FINORA_TEST_MODE';
+// ⛔ پرچم محلی حذف شد. حالت آزمون حالا در سرور است:
+//     public.finora_company_test_mode  (هر سازمان × شرکت)
+//     public.finora_test_mode_set(company, enabled, note)  ← فقط مالک سازمان
+//     public.finora_test_mode_enabled(organization, company)
+//     public.finora_require_test_mode(organization, company, action)
+// مهاجرت: 20261213130000_finora_company_test_mode.sql
+// آزمون:  supabase/tests/posting/company-test-mode.test.mjs  (۱۹ سنجه)
 
-// ── حالت آزمون: خواندن و نوشتن پرچم ────────────────────────────────────────
-// پیش‌فرض **خاموش** است. پرچم در حافظهٔ مرورگر (localStorage) نگه داشته
-// می‌شود نه در datastore، چون نباید با دادهٔ کسب‌وکار backup/restore شود.
-export function isTestModeEnabled(settings = {}) {
-  // عمداً `=== true` و نه truthy: رشتهٔ "true" یا عدد ۱ نباید حالت آزمون را
-  // روشن کند. روشن‌شدن ناخواستهٔ حالت آزمون یعنی دادهٔ آزمایشی با دادهٔ واقعی
-  // قاطی می‌شود و این بدترین خطای ممکن در این بخش است.
-  return Boolean(settings) && settings[TEST_MODE_FLAG] === true;
-}
-
-export function setTestMode(settings, enabled, meta = {}) {
-  const next = {...settings};
-  if (enabled) {
-    next[TEST_MODE_FLAG] = true;
-    next[TEST_MODE_FLAG + '_ENABLED_AT'] = meta.now || new Date().toISOString();
-    next[TEST_MODE_FLAG + '_ENABLED_BY'] = meta.by || '';
-  } else {
-    delete next[TEST_MODE_FLAG];
-    delete next[TEST_MODE_FLAG + '_ENABLED_AT'];
-    delete next[TEST_MODE_FLAG + '_ENABLED_BY'];
-  }
-  return next;
-}
-
-// بنر قرمز. عمداً inline style است تا در هر پوسته‌ای که باشد قرمز بماند —
-// اگر به کلاس تم وابسته شود، تم روشن می‌تواند آن را بی‌رنگ کند.
-export const TEST_MODE_BANNER_HTML =
-  '<div id="finora-test-mode-banner" dir="rtl" role="alert" ' +
-  'style="position:sticky;top:0;z-index:9999;background:#b91c1c;color:#fff;' +
-  'padding:10px 14px;font-weight:700;text-align:center;font-family:Tahoma,sans-serif">' +
-  '⚠️ حالت آزمون روشن است — داده‌های این نشست آزمایشی‌اند و برای گزارش رسمی معتبر نیستند.' +
-  '</div>';
-
-export function testModeBanner(settings) {
-  return isTestModeEnabled(settings) ? TEST_MODE_BANNER_HTML : '';
-}
+export const SERVER_TEST_MODE_API = {
+  table: 'finora_company_test_mode',
+  set: 'finora_test_mode_set',
+  read: 'finora_test_mode_enabled',
+  gate: 'finora_require_test_mode',
+  migration: '20261213130000_finora_company_test_mode.sql',
+};
 
 // ── ابزار تبدیل: سند قطعی/برگشتی ← موقت ────────────────────────────────────
 // قواعد:
@@ -124,6 +123,19 @@ function loadVouchersFromFile(path) {
 }
 
 export function runCli(argv = process.argv.slice(2)) {
+  // عمداً قبل از هر کاری متوقف می‌شود. اجرای این ابزار روی دادهٔ واقعی خطرناک
+  // است و «غیرفعال بودن» باید در خود کد باشد، نه فقط در یک کامنت.
+  console.error('⛔ این ابزار غیرفعال است و روی دادهٔ واقعی کار نمی‌کند.');
+  console.error('   جایگزین سمت سرور:');
+  console.error("     select public.finora_reopen_plan('<organization-id>');");
+  console.error("     select public.finora_reopen_all_posted('<organization-id>', true);   -- dry-run");
+  console.error("     select public.finora_reopen_all_posted('<organization-id>', false);  -- اجرا");
+  console.error("     select public.finora_reopen_verify('<organization-id>');");
+  console.error('   مهاجرت: 20261213120000 + 20261213170000 (دامنهٔ سازمان و فقط مالک)');
+  return 2;
+}
+
+function runCliLegacy(argv = process.argv.slice(2)) {
   const apply = argv.includes('--apply');
   const dryRun = !apply;                       // پیش‌فرض: خشک
   const fileArg = argv.find((a) => a.startsWith('--file='));

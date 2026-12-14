@@ -41,8 +41,12 @@ const expenseV=src('expense',expense);
 const incomeV=src('income',{id:'I1',date:'1405/07/06',amount:7,accountingVersion:1});
 // فاز ۲: منابع خودکار موقت می‌سازند، پس برای برگشت ابتدا از دروازهٔ مجاز
 // قطعی می‌شوند. (پیش از فاز ۲ خودِ ساخت منبع، سند را posted می‌کرد.)
+// شمارهٔ قطعی از سرور می‌آید، نه از max+1 محلی. این هارنس سرور ندارد، پس
+// پیش‌نمایش را همان‌جوری که سرور می‌داد تأمین می‌کند.
+let goldenFinal = 100;
 for(const v of [saleV,receiptV,purchaseV,paymentV,expenseV,incomeV]){
   assert(v.status==='draft','source '+v.id+' must give birth to a draft, not a posted voucher');
+  ctx.datastore.voucherFinalPreview=String(++goldenFinal);
   ctx.jePost(v.id);
 }
 ctx.jeReverse(expenseV.id,'1405/07/07','golden journey reversal');

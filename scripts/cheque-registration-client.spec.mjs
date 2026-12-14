@@ -126,9 +126,17 @@ check('CL-REG-02', 'دریافتنی: اسناد دریافتنی بدهکار �
   `1114 debit=${dr?.debit} 1102 credit=${cr?.credit}`);
 
 const dimsIn = s1.datastore.journalLineDimensions.filter(d => d.voucherId === vIn?.id);
-check('CL-REG-03', 'هر دو سطر سند ثبت چک بُعد طرف‌حساب دارند',
-  dimsIn.length === 2 && dimsIn.every(d => d.dimensionValueId === 'CT1'),
-  `dims=${dimsIn.length} values=${dimsIn.map(d => d.dimensionValueId).join(',')}`);
+const notesLineIn = s1.datastore.journalLines.find(l => l.voucherId === vIn?.id && l.accountId === 'A-NR');
+const controlLineIn = s1.datastore.journalLines.find(l => l.voucherId === vIn?.id && l.accountId === 'A-RC');
+const dimsOn = (lineId) => dimsIn.filter(d => d.journalLineId === lineId);
+check('CL-REG-03', 'بُعد طرف‌حساب فقط روی سطر کنترل است، نه روی سطر اسناد دریافتنی',
+  dimsIn.length === 1 && dimsOn(controlLineIn?.id).length === 1 && dimsOn(notesLineIn?.id).length === 0
+  && dimsIn[0].dimensionValueId === 'CT1',
+  `dims=${dimsIn.length} روی اسناد=${dimsOn(notesLineIn?.id).length}`);
+const chequeDimensionRules = s1.datastore.accountDimensionRules.filter(r => r.dimensionTypeId === 'DT-CP');
+check('CL-REG-03a', 'قاعدهٔ بُعد هم فقط برای حساب کنترل ساخته می‌شود',
+  chequeDimensionRules.length === 1 && chequeDimensionRules[0].accountId === 'A-RC',
+  JSON.stringify(chequeDimensionRules.map(r => r.accountId)));
 
 // ---------- ۲) idempotency ----------
 const again = s1.jeRegisterChequeDraft(chqIn);
@@ -149,25 +157,26 @@ check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار �
 // ---------- ۴) دفتر طرف‌حساب: شامل موقت / فقط قطعی / اختلاف ----------
 const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true);
 const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false);
-check('CL-LED-01', 'ماندهٔ «شامل موقت» سطرهای سند موقت را می‌شمارد',
-  withDrafts.lineCount === 4 && withDrafts.totalDebit === 2400000,
-  `lines=${withDrafts.lineCount} debit=${withDrafts.totalDebit}`);
+check('CL-LED-01', 'ماندهٔ «شامل موقت» غیرصفر است: ثبت چک در دفتر طرف‌حساب اثر دارد',
+  withDrafts.lineCount === 2 && withDrafts.totalDebit !== withDrafts.totalCredit
+  && withDrafts.balance !== 0,
+  `lines=${withDrafts.lineCount} debit=${withDrafts.totalDebit} credit=${withDrafts.totalCredit} balance=${withDrafts.balance}`);
 check('CL-LED-02', 'ماندهٔ «فقط قطعی» تا قطعی‌سازی صفر است',
   finalOnly.lineCount === 0 && finalOnly.balance === 0,
   `lines=${finalOnly.lineCount} balance=${finalOnly.balance}`);
-check('CL-LED-03', 'اختلاف دو مانده اثر اسناد موقت است، نه صفر پنهان',
-  withDrafts.balance - finalOnly.balance === 0 && withDrafts.totalDebit === 2400000
-  && withDrafts.totalCredit === 2400000,
-  `withDrafts=${withDrafts.balance} final=${finalOnly.balance} (debit=credit، خالص صفر)`);
+check('CL-LED-03', 'اختلاف دو مانده اثر اسناد موقت است و صفر نیست',
+  withDrafts.balance !== 0 && finalOnly.balance === 0
+  && withDrafts.balance - finalOnly.balance === withDrafts.balance,
+  `withDrafts=${withDrafts.balance} final=${finalOnly.balance}`);
 
 // ---------- ۵) پس از قطعی‌سازی، «فقط قطعی» حرکت می‌کند ----------
 s1.datastore.journalVouchers.forEach(v => { v.status = 'posted'; });
 const finalAfter = s1.FinoraCounterpartyLedger.summary('CT1', false);
 const withAfter = s1.FinoraCounterpartyLedger.summary('CT1', true);
-check('CL-LED-04', 'پس از قطعی‌سازی، هر دو وجهِ مانده یکی می‌شوند',
-  finalAfter.lineCount === 4 && finalAfter.balance === withAfter.balance
-  && finalAfter.totalDebit === 2400000,
-  `final lines=${finalAfter.lineCount} debit=${finalAfter.totalDebit}`);
+check('CL-LED-04', 'پس از قطعی‌سازی، ماندهٔ فقط‌قطعی همان ماندهٔ قبلیِ شامل‌موقت است',
+  finalAfter.lineCount === 2 && finalAfter.balance === withDrafts.balance
+  && finalAfter.balance !== 0,
+  `final lines=${finalAfter.lineCount} balance=${finalAfter.balance}`);
 
 // ---------- ۶) صف سندهای منتظر ----------
 const s2 = makeSandbox();
@@ -228,7 +237,21 @@ check('CL-QUEUE-05', 'اقدام صف از گراف محلی درست عبور �
   && s5.datastore.journalVouchers.find(v=>v.id==='Q2').status === 'reviewed',
   'submitted → reviewed');
 
-// ---------- ۱۱) ثبت چک بدون کدینگ: خطای صریح ----------
+// ---------- ۱۱) نمایش هر دو تاریخ ----------
+// تصمیم مالک: تاریخ رسمی = روز قطعی‌سازی، تاریخ صدور حفظ و نمایش داده می‌شود.
+const dateCellDiff = s5.jeDateCell({date: '1405/09/15', officialDate: '1405/09/15',
+  issueDate: '1405/09/01'});
+const dateCellSame = s5.jeDateCell({date: '1405/09/20', officialDate: '1405/09/20',
+  issueDate: '1405/09/20'});
+check('CL-DATE-01', 'وقتی تاریخ صدور با تاریخ رسمی فرق دارد، هر دو نشان داده می‌شوند',
+  /1405\/09\/15/.test(dateCellDiff) && /1405\/09\/01/.test(dateCellDiff)
+  && /صدور/.test(dateCellDiff),
+  'رسمی + صدور');
+check('CL-DATE-02', 'وقتی تاریخ‌ها یکی‌اند، فقط یک تاریخ نشان داده می‌شود (بدون شلوغی)',
+  /1405\/09\/20/.test(dateCellSame) && !/صدور/.test(dateCellSame),
+  'یک تاریخ');
+
+// ---------- ۱۲) ثبت چک بدون کدینگ: خطای صریح ----------
 const s4 = makeSandbox();
 s4.datastore.accounts = s4.datastore.accounts.filter(a => a.id !== 'A-NR' && a.id !== 'A-RC');
 let noAcct = '';

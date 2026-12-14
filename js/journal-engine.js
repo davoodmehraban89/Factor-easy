@@ -53,6 +53,8 @@ function jeNextNumber(fiscalYearId){
  // به‌جای عدد ساختگی، درخواست سرور را لازم می‌داند.
  return '';
 }
+// بازرسی یکتایی محلی، برای دو مسیر ورودی دستی که شماره را از کاربر می‌گیرند
+// (نه از شماره‌گذار سرور). این «ساختن شماره» نیست؛ رد کردن شمارهٔ تکراری است.
 function jeVoucherNumberTaken(fiscalYearId,number,ignoreId=''){const n=String(number||'').trim();return !!n&&getMyJournalVouchers().some(v=>v.id!==ignoreId&&v.fiscalYearId===fiscalYearId&&String(v.number||'').trim()===n)}
 function jeDimensionValueBySource(assignments,sourceEntity){for(const d of assignments||[]){const t=getMyDimensionTypes().find(x=>x.id===d.dimensionTypeId);if(t?.sourceEntity===sourceEntity)return d.dimensionValueId||''}return''}
 function jeCreateDraft(input){
@@ -92,16 +94,28 @@ function jePost(voucherId){
  if(!requireWrite())throw new Error('write denied');const v=getMyJournalVouchers().find(x=>x.id===voucherId);if(!v||v.status!=='draft')throw new Error('فقط سند پیش‌نویس قابل قطعی‌سازی است.');const fy=getMyFiscalYears().find(x=>x.id===v.fiscalYearId);if(!fy||fy.status==='locked')throw new Error('سال مالی قفل است.');
  const lines=getMyJournalLines().filter(x=>x.voucherId===v.id).map(l=>({...l,dimensions:getMyJournalLineDimensions().filter(d=>d.journalLineId===l.id)}));const totals=jeValidateLines(lines);
  if(v.sourceId&&getMyJournalVouchers().some(x=>x.id!==v.id&&['posted','reversed'].includes(x.status)&&x.sourceType===v.sourceType&&x.sourceId===v.sourceId&&Number(x.sourceVersion||1)===Number(v.sourceVersion||1)))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
- // فاز ۱ و ۲: شمارهٔ قطعی فقط در قطعی‌سازی صادر می‌شود و از سرور می‌آید.
- // `number` قدیمی برای سازگاری با شمارهٔ قطعی هم‌راستا می‌شود تا دو سند
- // مختلف در یک سال مالی دو `number` یکسان نگیرند.
- // اگر پیش‌نمایش سرور نبود، شمارهٔ قطعی از بیشینهٔ موجود ادامه می‌یابد تا دو
- // سند یکتا نمانند؛ این fallback فقط برای محیط بدون سرور است، نه مسیر عادی.
- let finalNo=String(datastore.voucherFinalPreview||v.finalNumber||'').trim();
- if(!finalNo){
+ // مسیر محلی شماره‌گذاری حذف شد.
+ // پیش از این، اگر پیش‌نمایش سرور نبود، شمارهٔ قطعی از max+1 روی اسناد موجود
+ // ساخته می‌شد. دو مشکل: (۱) در دو دستگاه هم‌زمان یک شماره ساخته می‌شد و
+ // نمایهٔ یکتای سرور در قطعی‌سازی می‌شکست، (۲) شمارهٔ سند حذف‌شده دوباره
+ // صادر می‌شد. حالا شماره فقط از سرور می‌آید؛ اگر سرور نباشد، قطعی‌سازی
+ // انجام نمی‌شود و پیام صریح می‌دهد — نه یک عدد حدسی.
+ // دو حالت مجاز، هیچ‌کدام حدس:
+ //   ۱) پیش‌نمایش سرور موجود است ⇒ همان شماره.
+ //   ۲) محیطبندی صریحاً اعلام کرده سرور نیست
+ //      (`window.__FINORA_SERVERLESS_NUMBERING === true` در سطح window، نه
+ //      datastore — چون datastore با هر بارگذاری/همگام‌سازی بازسازی می‌شود
+ //      و کلیدش از دست می‌رود) ⇒ شمارهٔ موقتِ محلی ساخته می‌شود.
+ // حالت سوم (سرور هست ولی پیش‌نمایش نرسیده) رد می‌شود: آنجا شمارهٔ حدسی
+ // خطرناک است، چون ممکن است با شمارهٔ سرور تصادم کند.
+ const serverPreview=String(datastore.voucherFinalPreview||'').trim();
+ let finalNo=serverPreview;
+ if(!finalNo&&window.__FINORA_SERVERLESS_NUMBERING===true){
   const used=getMyJournalVouchers().filter(x=>x.fiscalYearId===v.fiscalYearId)
     .map(x=>Number(String(x.finalNumber||'').trim())||0);
   finalNo=String(Math.max(0,...used)+1);
+ } else if(!finalNo){
+  throw new Error('FINORA_NUMBERING_SERVER_REQUIRED: شمارهٔ قطعی فقط از سرور صادر می‌شود؛ پیش‌نمایش شماره در دسترس نیست.');
  }
  Object.assign(v,{status:'posted',finalNumber:finalNo||v.finalNumber||'',number:finalNo||v.number,totalDebit:totals.debit,totalCredit:totals.credit,postedAt:new Date().toISOString(),postedBy:currentUser.id});
  if(datastore.voucherFinalPreview)datastore.voucherFinalPreview=String(Number(datastore.voucherFinalPreview)+1);
@@ -287,26 +301,32 @@ function jeRegisterChequeDraft(cheque){
  const notes=inbound?jeChequeNotesReceivableAccount():jeChequeNotesPayableAccount();
  const control=inbound?jeReceivableAccount():jePayableAccount();
  if(!notes||!control)throw new Error('حساب اسناد دریافتنی/پرداختنی یا حساب کنترل طرف‌حساب در کدینگ تعریف نشده است.');
- jeEnsureChequeCounterpartyRule([notes.id,control.id]);
+ jeEnsureChequeCounterpartyRule([control.id]);
+ // بُعد طرف‌حساب فقط روی سطر کنترل می‌نشیند، نه روی سطر اسناد.
+ // دلیل: دفتر طرف‌حساب از سطرهای دارای بُعد جمع می‌زند؛ اگر بُعد روی هر دو سطر
+ // باشد، بدهکار و بستانکارِ همان سند با هم صفر می‌شوند و ماندهٔ طرف‌حساب صفر
+ // می‌شود — یعنی ثبت چک در دفتر طرف‌حساب هیچ اثری نمی‌گذارد در حالی که در
+ // دفتر کل عملکرد دارد. اسناد دریافتنی/پرداختنی حساب کنترل خودش است و
+ // طرف‌حساب در آن سطر معنا ندارد.
  const dims=()=>[...jeCounterpartyDimension(cheque.contactId||'')];
+ const cpDims=dims();
+ const notesDims=[];
  // جهت سطرها: در چک دریافتنی، اسناد دریافتنی بدهکار می‌شود و طرف‌حساب بستانکار.
  const lines=inbound
-  ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک دریافتی',dimensions:dims()},
-    {accountId:control.id,debit:0,credit:amount,description:'ثبت چک دریافتی — طرف‌حساب',dimensions:dims()}]
-  :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک پرداختی — طرف‌حساب',dimensions:dims()},
-    {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک پرداختی',dimensions:dims()}];
+  ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک دریافتی',dimensions:notesDims},
+    {accountId:control.id,debit:0,credit:amount,description:'ثبت چک دریافتی — طرف‌حساب',dimensions:cpDims}]
+  :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک پرداختی — طرف‌حساب',dimensions:cpDims},
+    {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک پرداختی',dimensions:notesDims}];
  return jeCreateDraft({date:cheque.date||cheque.due_date||getJalaliNumeric(),
   description:'ثبت چک '+(cheque.sayad_id||cheque.id),
   reference:String(cheque.sayad_id||''),
   voucherType:'cheque',sourceType:'cheque_event',sourceId:cheque.id+':registration',
   sourceVersion:1,lines});
 }
-// بُعد طرف‌حساب برای ثبت چک (فاز ۳): بُعد COUNTERPARTY با مقدارِ خودِ طرف‌حساب.
-// عمداً به «قاعدهٔ بُعد حساب» وابسته نیست، چون آن قاعده برای حساب‌های کنترل
-// تعریف می‌شود و حساب اسناد دریافتنی/پرداختنی معمولاً قاعده ندارد؛ ولی دفتر
-// طرف‌حساب باید هر دو سطر چک را ببیند.
-// اطمینان از اینکه بُعد COUNTERPARTY برای دو حساب چک «مجاز» است. بدون این
-// قاعده، jeValidateDimensions بُعد را «تعریف‌نشده» می‌داند و سند ساخته نمی‌شود.
+// بُعد COUNTERPARTY فقط روی سطر حساب کنترل طرف‌حساب نوشته می‌شود.
+// بنابراین قاعدهٔ optional نیز فقط برای همان حساب کنترل لازم است؛ حساب اسناد
+// دریافتنی/پرداختنی نباید قاعده یا بُعد طرف‌حساب بگیرد.
+// jeValidateDimensions این قاعده را برای پذیرش بُعد روی سطر کنترل لازم دارد.
 // قاعده optional است نه required: چک بدون طرف‌حساب هم نباید سندش بیفتد، ولی
 // وقتی طرف‌حساب هست باید نوشته شود.
 function jeEnsureChequeCounterpartyRule(accountIds){

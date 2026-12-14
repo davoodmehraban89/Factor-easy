@@ -184,6 +184,21 @@ async function authenticatedMockBrowser(page){
  await expect(page.locator('#invoice-company-id option[value="QA_CO"]')).toHaveCount(1);
  await expect(page.locator('#invoice-items-table-body .row-product-select').first().locator('option[value="QA_PROD"]')).toHaveCount(1);
 }
+
+// این هارنس سرور شماره‌گذاری ندارد. jePost در حالت «سرور هست ولی پیش‌نمایش
+// نرسیده» عمداً خطا می‌دهد؛ برای اینکه آزمون همان مسیر واقعی را بپیماید بی‌آنکه
+// شمارهٔ حدسی ساخته شود، محیط صریحاً «بی‌سرور» اعلام می‌شود. گارد برداشته
+// نمی‌شود — آزمون وضعیت محیط خودش را می‌گوید.
+// کلید در سطح window است، نه datastore، چون datastore با هر بارگذاری مجدد
+// بازسازی می‌شود.
+async function declareServerlessNumbering(page){
+ await page.evaluate(()=>{window.__FINORA_SERVERLESS_NUMBERING=true;});
+}
+// و پیش از *هر* بارگذاری صفحه نصب می‌شود، چون addInitScript بعد از goto
+// صفحهٔ بارگذاری‌شده را پوشش نمی‌دهد.
+async function installServerlessInit(page){
+ await page.addInitScript(()=>{window.__FINORA_SERVERLESS_NUMBERING=true;});
+}
 async function fillInvoice(page,number,qty){
  // The native invoice-kind/contact selectors are hidden by the unified commercial combobox.
  // Drive their real DOM change handlers, not Playwright visibility on replaced native selects.
@@ -217,7 +232,7 @@ test('invoice and purchase registers isolate companies selected in Settings; no 
   ['purchases','PUR_SCOPE_A',purchase('PUR_SCOPE_A','QA_CO','PUR-COMPANY-A')],
   ['purchases','PUR_SCOPE_B',purchase('PUR_SCOPE_B','QA_CO_B','PUR-COMPANY-B')]
  ])server.records.set(collection+'|'+id,{collection,id,data});
- await installHarness(page,server);await authenticatedMockBrowser(page);
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const archive=page.locator('#invoice-archive-table-body');
  const purchases=page.locator('#pur-list-body');
  await expect(archive).toContainText('INV-COMPANY-A');
@@ -263,13 +278,13 @@ test('invoice and purchase registers isolate companies selected in Settings; no 
  expect(await page.evaluate(()=>getMyInvoices().filter(x=>x.id.startsWith('INV_SCOPE_')).length)).toBe(2);
  expect(await page.evaluate(()=>getMyPurchases().filter(x=>x.id.startsWith('PUR_SCOPE_')).length)).toBe(2);
  await page.waitForFunction(()=>!syncPending&&!syncRunning);
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await expect(page.locator('#invoice-company-id')).toHaveValue('QA_CO');
  await expect(page.locator('#invoice-archive-table-body')).toContainText('INV-COMPANY-A');
  await expect(page.locator('#invoice-archive-table-body')).not.toContainText('INV-COMPANY-B');
 });
 test('formal invoice remains editable draft across server reload; explicit posting creates exactly one balanced voucher',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'FIN-DRAFT-001',2);
  await page.evaluate(()=>commitSaveInvoice());
  await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
@@ -288,7 +303,7 @@ test('formal invoice remains editable draft across server reload; explicit posti
  await expect(isolatedPrint).not.toContainText('پیش‌نویس — غیرقطعی');
  expect(remoteInvoices(server)[0].accountingStatus).toBe('draft');
  expect([...server.records.values()].filter(x=>x.collection==='journalVouchers')).toHaveLength(0);
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(x=>editInvoice(x),id);
  await expect(page.locator('#edit-invoice-id')).toHaveValue(id);
  await page.locator('#invoice-items-table-body .row-quantity').first().fill('3');
@@ -318,14 +333,14 @@ test('formal invoice remains editable draft across server reload; explicit posti
  expect([...server.records.values()].filter(x=>x.collection==='journalVouchers')).toHaveLength(1);
  await page.evaluate(x=>editInvoice(x),id);
  await expect(page.locator('#edit-invoice-id')).toHaveValue('');
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const saved=await page.evaluate(x=>getMyInvoices().find(i=>i.id===x),id);
  expect(saved.documentStatus).toBe('posted');
  expect(saved.grandTotal).toBe(4500);
  expect(saved.documentVersion).toBe(2);
 });
 test('posted sale can be returned to an editable corrective draft; original voucher stays immutable and balances',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'PILOT-SALE-001',2);await page.evaluate(()=>commitSaveInvoice());
  await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
  const originalId=remoteInvoices(server)[0].id;
@@ -370,18 +385,21 @@ test('posted sale can be returned to an editable corrective draft; original vouc
  // Reopening the same historical voucher again is blocked.
  const retry=await page.evaluate(async id=>{try{await reopenPostedInvoiceAsDraft(id,'تکرار');return 'unexpected'}catch(e){return String(e.message)}},originalId);
  expect(retry).not.toBe('unexpected');
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const persisted=await page.evaluate(id=>({old:invoiceDocumentStatus(getMyInvoices().find(x=>x.id===id)),drafts:getMyInvoices().filter(i=>i.correctsInvoiceId===id).map(i=>i.accountingStatus)}),originalId);
  expect(persisted.old).toBe('reversed');
  expect(persisted.drafts).toEqual(['posted']);
 });
 
 test('pilot manual journal correction permits draft edits, balanced repost and auditable cancellation',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const first=await page.evaluate(()=>{
   // فاز ۱: ساخت سند نیازمند عطف/موقت از سرور است؛ آزمون هر سه را صریح می‌دهد.
   const v=jeCreateDraft({number:'8801',refNumber:'8801',draftNumber:'8801',date:'1405/07/19',description:'ثبت آزمایشی',sourceType:'manual',
    lines:[{accountId:'A_CASH',debit:1000,credit:0},{accountId:'A_REV',debit:0,credit:1000}]});
+  // شمارهٔ قطعی از سرور می‌آید، نه از max+1 محلی (آن مسیر برداشته شد).
+  // هارنس، پاسخ سرور را همان‌جوری که سرور می‌داد فراهم می‌کند.
+  datastore.voucherFinalPreview='9001';
   jePost(v.id);return v.id;
  });
  await expect.poll(()=>[...server.records.values()].filter(r=>r.collection==='journalVouchers').length,{timeout:13000}).toBe(1);
@@ -393,6 +411,7 @@ test('pilot manual journal correction permits draft edits, balanced repost and a
  await page.evaluate(id=>jeUpdateDraft(id,{date:'1405/07/19',description:'اصلاح مبلغ به ۲۰۰۰',
   lines:[{accountId:'A_CASH',debit:2000,credit:0},{accountId:'A_REV',debit:0,credit:2000}]}),ids.draft);
  const details=await page.evaluate(({draft,old})=>{
+  datastore.voucherFinalPreview='9002';
   jePost(draft);return {old:getMyJournalVouchers().find(x=>x.id===old).status,new:getMyJournalVouchers().find(x=>x.id===draft).status,trial:jeTrialBalance()};
  },ids);
  expect(details.old).toBe('reversed');expect(details.new).toBe('posted');
@@ -406,12 +425,12 @@ test('pilot manual journal correction permits draft edits, balanced repost and a
  const rows=[...server.records.values()].filter(x=>x.collection==='journalVouchers');
  expect(rows.find(x=>x.id===first).data.status).toBe('reversed');
  expect(rows.find(x=>x.id===ids.draft).data.status).toBe('reversed');
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  expect(await page.evaluate(()=>jeTrialBalance().find(x=>x.accountId==='A_CASH').balance)).toBe(0);
 });
 
 test('pilot cancellation preserves posted invoice record while only unposted drafts can be deleted',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'PILOT-CANCEL-001',2);await page.evaluate(()=>commitSaveInvoice());
  await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
  const invoiceId=remoteInvoices(server)[0].id;
@@ -448,6 +467,7 @@ async function createPostedPurchase(page,server,number='PILOT-PUR-001',qty=2){
  // وضعیت منبع هم پس از قطعی‌سازی هم‌راستا می‌شود (سرور همین را برمی‌گرداند).
  const pv=jePostSourceRecord('purchase',p);
  if(pv && pv.status==='draft'){
+  datastore.voucherFinalPreview='9003';
   jePost(pv.id);
   p.accountingStatus='posted';
   p.journalVoucherId=pv.id;
@@ -458,7 +478,7 @@ async function createPostedPurchase(page,server,number='PILOT-PUR-001',qty=2){
  return id;
 }
 test('pilot purchase: posted to corrective draft to edited balanced repost via document manager',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const originalId=await createPostedPurchase(page,server);
  const first=remotePurchases(server).find(x=>x.id===originalId);
  expect(first.accountingStatus).toBe('posted');
@@ -507,12 +527,12 @@ test('pilot purchase: posted to corrective draft to edited balanced repost via d
  }
  const retry=await page.evaluate(async id=>{try{await returnPostedPurchaseAsDraft(id,'تکرار');return 'unsafe'}catch(e){return String(e.message)}},originalId);
  expect(retry).not.toBe('unsafe');
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  expect(await page.evaluate(()=>productMovement('QA_PROD').available)).toBe(3);
 });
 
 test('pilot purchase denies paid/consumed source; cancels unallocated posting without erasing old voucher',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const purchaseId=await createPostedPurchase(page,server,'PILOT-PUR-GUARDS');
  // A payment allocation blocks both corrective reopen and cancellation.
  const blockedPayment=await page.evaluate(async id=>{
@@ -539,7 +559,7 @@ test('pilot purchase denies paid/consumed source; cancels unallocated posting wi
  expect(await page.evaluate(id=>{try{deletePurchasePilotDraft(id);return 'unsafe'}catch(e){return String(e.message)}},purchaseId)).not.toBe('unsafe');
 });
 test('seamless sale correction: opening and cancelling leaves ledger unchanged; saving retains visible identity, printing and audit',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'SAME-SALE-001',2);await page.evaluate(()=>commitSaveInvoice());
  await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
  const id=remoteInvoices(server)[0].id;await page.evaluate(x=>finalizeInvoiceDocument(x),id);
@@ -576,14 +596,14 @@ test('seamless sale correction: opening and cancelling leaves ledger unchanged; 
  expect(initialLines).toEqual([...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===original.journalVoucherId).map(copy));
  const vouchers=[...server.records.values()].filter(x=>x.collection==='journalVouchers');
  expect(vouchers).toHaveLength(3);expect(vouchers.find(v=>v.id===original.journalVoucherId).data.status).toBe('reversed');
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>navigateShell('accounting','view-journal','documents'));
  await expect(page.locator('#finora-document-management-body tr')).toHaveCount(1);
  await expect(page.locator('#finora-document-management-body')).toContainText('SAME-SALE-001');
 });
 
 test('seamless purchase correction: same visible number, no write on opening, save and print corrected purchase',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const id=await createPostedPurchase(page,server,'SAME-PURCHASE-001',2);
  const initial=copy(remotePurchases(server).find(x=>x.id===id));const before=[...server.records.values()].filter(x=>x.collection==='journalVouchers');
  await page.evaluate(()=>navigateShell('accounting','view-journal','documents'));
@@ -611,7 +631,7 @@ test('seamless purchase correction: same visible number, no write on opening, sa
  await page.evaluate(x=>purPrint(x),id);
  await expect(page.locator('#finora-purchase-document-management-body')).toContainText('SAME-PURCHASE-001');
  expect(await page.evaluate(()=>productMovement('QA_PROD').available)).toBe(3);
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>navigateShell('accounting','view-journal','documents'));
  await expect(page.locator('#finora-purchase-document-management-body tr')).toHaveCount(1);
 });
@@ -635,7 +655,7 @@ async function createUiPayment(page,server,amount=1000,direction='inbound'){
 }
 
 test('treasury amendment in the same form preserves one record and same reference without on-open ledger writes',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const firstId=await createUiPayment(page,server);
  await page.waitForFunction(()=>!syncPending&&!syncRunning);
  const first=copy(remotePayments(server)[0]);
@@ -683,14 +703,14 @@ test('treasury amendment in the same form preserves one record and same referenc
  await expect(page.locator('#payments-ledger tr')).toHaveCount(1);
  await expect(page.locator('#payments-ledger')).toContainText('۱٬۲۵۰');
  await expect(page.locator('#payments-ledger')).toContainText('REF-ORIGINAL-001');
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>{switchView('view-payments');renderPayments()});
  await expect(page.locator('#payments-ledger tr')).toHaveCount(1);
  expect(await page.evaluate(()=>paymentEffectiveRecords().map(x=>x.amount))).toEqual([1250]);
 });
 
 test('treasury correction excludes cheque, linked settlements and locked periods; cancellation retains immutable history',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const id=await createUiPayment(page,server,450,'outbound');
  const noCheck=await page.evaluate(async id=>{
   const p=getMyPayments().find(x=>x.id===id);
@@ -729,7 +749,7 @@ test('treasury correction excludes cheque, linked settlements and locked periods
 });
 
 test('treasury amend rejection on lost RPC keeps protected original on server and no partial correction payload',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const id=await createUiPayment(page,server);
  await page.waitForFunction(()=>!syncPending&&!syncRunning);
  const before=copy(remotePayments(server)[0]);
@@ -746,7 +766,7 @@ test('treasury amend rejection on lost RPC keeps protected original on server an
  // After uncertain acknowledgment, do not call the amend API again blindly.
 });
 test('cannot finalize draft if fiscal posting chart has no required account; draft remains intact',async({page})=>{
- const server=fakeServer();server.records.delete('accounts|A_REV');await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();server.records.delete('accounts|A_REV');await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'FIN-NO-REVENUE-ACCOUNT',2);await page.evaluate(()=>commitSaveInvoice());
  await expect.poll(()=>remoteInvoices(server).length,{timeout:13000}).toBe(1);
  const id=remoteInvoices(server)[0].id;
@@ -758,7 +778,7 @@ test('cannot finalize draft if fiscal posting chart has no required account; dra
 
 
 test('F2 validates formal invoice then saves a draft without posting any financial journal',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.keyboard.press('F2');
  expect(remoteInvoices(server)).toHaveLength(0);
  expect(await page.evaluate(()=>window.__f0Alerts.at(-1))).toMatch(/حداقل یک کالا|خدمت معتبر/);
@@ -789,7 +809,7 @@ for(const [script,typed,pasted] of [
  ['Arabic','١٢٣٤٥٦٧','١٬٢٣٤٬٥٦٧'],
 ]){
  test(`treasury amount groups ${script} typing and clipboard paste without changing numeric saved value`,async({page})=>{
-  const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+  const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
   await page.evaluate(()=>{switchView('view-payments');renderPayments()});
   const amount=page.locator('#pay-amount');
   await amount.pressSequentially(typed);
@@ -806,7 +826,7 @@ for(const [script,typed,pasted] of [
 }
 
 test('treasury amount editing groups an existing value and preserves numeric correction payload and original history',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const id=await createUiPayment(page,server,1234567.5);
  const original=copy(remotePayments(server)[0]);
  await page.locator('#payments-ledger button').first().click();
@@ -824,7 +844,7 @@ test('treasury amount editing groups an existing value and preserves numeric cor
 });
 
 test('treasury amount keeps negative and invalid pasted input rejectable with no payment or journal write',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>{switchView('view-payments');renderPayments()});
  await page.locator('#pay-contact').selectOption('QA_CONTACT');
  for(const value of ['-1,234','−۱٬۲۳۴','1,234oops','1.2.3','Infinity','1e6','']){
@@ -839,7 +859,7 @@ test('treasury amount keeps negative and invalid pasted input rejectable with no
 });
 
 test('treasury amount grouping keeps the insertion caret while editing digits in the middle',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>{switchView('view-payments');renderPayments()});
  const amount=page.locator('#pay-amount');
  await amount.pressSequentially('1234567');
@@ -851,7 +871,7 @@ test('treasury amount grouping keeps the insertion caret while editing digits in
 });
 
 for(const direction of ['outbound','inbound'])test('contact operational balance includes effective '+direction+' settlements once and isolates company',async({page})=>{
- const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(({direction,USER})=>{
   const base={ownerUserId:USER,companyId:'QA_CO',contactId:'QA_CONTACT'};
   datastore.companies.push({id:'QA_OTHER',ownerUserId:USER,name:'Other company'});
@@ -899,7 +919,7 @@ test('contact operational balance reflects a saved unallocated supplier payment 
  const server=fakeServer();
  server.records.set('journalVouchers|J_PUR',{collection:'journalVouchers',id:'J_PUR',data:{companyId:'QA_CO',status:'posted'}});
  server.records.set('purchases|P_BAL',{collection:'purchases',id:'P_BAL',data:{companyId:'QA_CO',supplierId:'QA_CONTACT',number:'PUR-BAL',grandTotal:1000,paymentMethod:'credit',journalVoucherId:'J_PUR'}});
- await installHarness(page,server);await authenticatedMockBrowser(page);
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>{switchView('view-payments');renderPayments()});
  await page.locator('#pay-direction').selectOption('outbound');
  await page.locator('#pay-contact').selectOption('QA_CONTACT');
@@ -914,7 +934,7 @@ test('contact operational balance reflects a saved unallocated supplier payment 
  await page.evaluate(()=>{switchView('view-contacts');renderContacts();openContactLedger('QA_CONTACT')});
  await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');
  await expect(page.locator('#finora-drill-body')).toContainText('پرداخت — بدون تخصیص');
- await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);
+ await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>openContactLedger('QA_CONTACT'));
  await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');
  expect(remotePayments(server)).toHaveLength(1);

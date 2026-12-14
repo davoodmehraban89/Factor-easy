@@ -131,6 +131,31 @@
      "kind": "test",
      "cmd": "node --test supabase/tests/posting/subsystem-error-codes.test.mjs",
      "minGates": 12
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/reopen-posted-to-draft.test.mjs",
+     "minGates": 34
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/cheque-zero-sum.test.mjs",
+     "minGates": 29
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/company-test-mode.test.mjs",
+     "minGates": 29
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/company-boundary.test.mjs",
+     "minGates": 15
+    },
+    {
+     "kind": "test",
+     "cmd": "node --test supabase/tests/posting/official-date.test.mjs",
+     "minGates": 15
     }
    ]
   }

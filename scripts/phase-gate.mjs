@@ -38,8 +38,14 @@ function evalGate(gate, reasons) {
     } else {
       const r = spawnSync('node', ['--test', file], {cwd: ROOT, encoding: 'utf8', timeout: 300000});
       const out = (r.stdout || '') + (r.stderr || '');
+      // دو خانوادهٔ آزمون در این مخزن هست و هر دو باید شمرده شوند:
+      //   ۱) آزمون‌هایی که خودشان «PASS  ID» چاپ می‌کنند.
+      //   ۲) آزمون‌هایی که با node:test نوشته شده‌اند و در TAP «ok N - ...» می‌دهند.
+      // نسخهٔ اول فقط خانوادهٔ اول را می‌شناخت؛ نتیجه این بود که یک آزمون
+      // واقعاً سبز، «۰ gate» شمرده می‌شد و دروازه دروغین قرمز می‌شد.
       const gates = (out.match(/^# (PASS|FAIL)\s/gm) || []).length ||
-                    (out.match(/^(PASS|FAIL)\s/gm) || []).length;
+                    (out.match(/^(PASS|FAIL)\s/gm) || []).length ||
+                    (out.match(/^ok \d+/gm) || []).length + (out.match(/^not ok \d+/gm) || []).length;
 
       // تفکیک «محیط ناقص» از «آزمون قرمز».
       // چرا: یک‌بار در همین پروژه، نبودن node_modules باعث شد دروازه ۱/۱۰ بدهد و
