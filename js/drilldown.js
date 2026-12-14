@@ -311,7 +311,7 @@ const rc=window.renderContacts;window.renderContacts=function(){
   const c=cs[i];if(!c||!tr.cells||tr.cells.length<7)return;
   tr.cells[0].style.cursor='pointer';tr.cells[0].title='مرور حساب';tr.cells[0].onclick=()=>openContactLedger(c.id);
   const summary=contactOperationalSummary(c.id),net=summary.net;
-  tr.cells[6].dataset.contactNet=String(net);tr.cells[6].title=s.draftCheques?'با احتساب چک ثبت‌شده با سند موقت':'';tr.cells[6].innerHTML='<div style="font-weight:bold">'+fmt(Math.abs(net))+'</div><small>مانده عملیاتی'+(s.draftCheques?' (شامل چک موقت)':'')+(s.draftCheques?' — در انتظار بازبینی':s.review||s.unpostedCheques?' — نیازمند تطبیق':'')+'</small><br>';
+  tr.cells[6].dataset.contactNet=String(net);tr.cells[6].title=summary.draftCheques?'با احتساب چک ثبت‌شده با سند موقت':'';tr.cells[6].innerHTML='<div style="font-weight:bold">'+fmt(Math.abs(net))+'</div><small>مانده عملیاتی'+(summary.draftCheques?' (شامل چک موقت)':'')+(summary.draftCheques?' — در انتظار بازبینی':summary.review||summary.unpostedCheques?' — نیازمند تطبیق':'')+'</small><br>';
   const b=document.createElement('button');b.className='btn btn-secondary btn-inline';b.style.cssText='padding:2px 7px;font-size:11px;margin-top:3px';
   b.textContent=(net>0?'مطالبات':net<0?'بدهی':'مرور حساب')+' ↗';b.addEventListener('click',()=>openContactLedger(c.id));tr.cells[6].appendChild(b);
  });
