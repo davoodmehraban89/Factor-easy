@@ -76,7 +76,27 @@ function contactOperationalSummary(contactId,companyId){
  const linkedPosted=r=>{const v=jeSourceVoucher(r);return v?.status==='posted'&&v.companyId===companyId;};
  const postedSales=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&invoiceDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
  const postedPurchases=purchases.filter(r=>purchaseDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
- const effectivePayments=payments.filter(r=>paymentPostingStatus(r)==='posted');
+ // A legacy payment without a journal voucher may still be a valid invoice allocation.
+ // Count it only when the target credit invoice is posted in this same company/contact;
+ // unallocated legacy payments and cross-company/bad allocations stay out.
+ const validInvoiceAllocation=r=>{
+  const amount=Number(r.amount||0);
+  if(!Number.isFinite(amount)||amount<=0||!r.invoiceId)return false;
+  if(r.direction==='inbound'&&r.invoiceType==='sale'){
+   const inv=sales.find(x=>x.id===r.invoiceId&&x.companyId===companyId&&x.contactId===contactId);
+   return !!inv&&inv.paymentMethod==='credit'&&invoiceCreatesAccountingEntry(inv.kind)&&
+    invoiceDocumentStatus(inv)==='posted'&&linkedPosted(inv,companyId);
+  }
+  if(r.direction==='outbound'&&r.invoiceType==='purchase'){
+   const inv=purchases.find(x=>x.id===r.invoiceId&&x.companyId===companyId&&x.supplierId===contactId);
+   return !!inv&&inv.paymentMethod==='credit'&&purchaseDocumentStatus(inv)==='posted'&&linkedPosted(inv,companyId);
+  }
+  return false;
+ };
+ const effectivePayments=payments.filter(r=>{
+  const state=paymentPostingStatus(r);
+  return state==='posted'?linkedPosted(r,companyId):state==='legacy_review'&&validInvoiceAllocation(r);
+ });
  const gross=rows=>rows.reduce((n,r)=>n+Number(r.grandTotal||0),0);
  const inbound=effectivePayments.filter(r=>r.direction==='inbound').reduce((n,r)=>n+Number(r.amount||0),0);
  const outbound=effectivePayments.filter(r=>r.direction==='outbound').reduce((n,r)=>n+Number(r.amount||0),0);
