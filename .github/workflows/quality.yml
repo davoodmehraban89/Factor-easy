@@ -129,6 +129,8 @@ jobs:
         run: node supabase/tests/posting/cheque-direction-vocabulary.test.mjs
       - name: Cheque registration creates a linked draft (phase 3 - idempotent, counterparty dimension)
         run: node supabase/tests/posting/cheque-registration-ledger.test.mjs
+      - name: Counterparty balance reads one line, never two (zero-sum)
+        run: node supabase/tests/posting/cheque-zero-sum.test.mjs
       - name: Organization-scoped reopening and audited test-mode operations
         run: |
           node supabase/tests/posting/reopen-posted-to-draft.test.mjs
