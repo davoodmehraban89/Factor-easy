@@ -111,9 +111,8 @@ const bundle='// Bundled local Finora extensions, original dependency order.\n'+
 new vm.Script(bundle,{filename:'finora-extension-bundle.js'});
 const bundleHash=createHash('sha256').update(bundle).digest('hex').slice(0,16);
 fs.writeFileSync(path.join(out,'js','finora-extension-bundle.js'),bundle);
-// Fetch while the parser loads core groups; bootstrap still executes the
-// extensions in dependency order after the workspace sources are available.
-html=html.replace('</head>','<link rel="preload" as="script" href="js/finora-extension-bundle.js?v='+bundleHash+'" />\n</head>');
+// Workspace bundles are intentionally not preloaded: the bounded bootstrap
+// loader owns their requests, progress, retries, and dependency order.
 const marker='const FINORA_EXTENSION_BUNDLE_URL=null;';
 if(!originalBootstrap.includes(marker))throw new Error('Missing bundle loader feature flag');
 fs.writeFileSync(bootstrapPath,originalBootstrap.replace(marker,
@@ -122,11 +121,11 @@ fs.writeFileSync(bootstrapPath,originalBootstrap.replace(marker,
 const bootstrapHash=createHash('sha256').update(fs.readFileSync(bootstrapPath)).digest('hex').slice(0,16);
 html=html.replace(/src="js\/bootstrap\.js\?v=[^"]+"/,'src="js/bootstrap.js?v='+bootstrapHash+'"');
 
-html=bundleFinoraPagesBlockingScripts(html,out);
 // این دو فایل باید **پیش از** محاسبهٔ شناسه نوشته شوند؛ وگرنه شناسه از محتوایی
 // ساخته می‌شود که هنوز کامل نیست و بازتولیدپذیر نخواهد بود.
 fs.writeFileSync(path.join(out,'js','generated-event-handlers.js'),generated);
 fs.writeFileSync(path.join(out,'js','generated-dynamic-handlers.js'),dynamic);
+html=bundleFinoraPagesBlockingScripts(html,out);
 
 // شناسهٔ ساخت: «گزارش ورود» باید بتواند بگوید کاربر کدام نسخه را دیده است.
 // از خود هش بایل‌های ساخته‌شده ساخته می‌شود و در دو جا می‌نشیند:
