@@ -354,6 +354,36 @@ async function main() {
     !!rs && !!rs.numbers?.finalNumber && Number(ret.snapshotBytes) > 50,
     rs ? `final=${rs.numbers.finalNumber} bytes=${ret.snapshotBytes}` : 'snapshot نیست');
 
+  // snapshot فقط تابع داخلی است؛ اعطای EXECUTE مستقیم به authenticated
+  // می‌توانست دادهٔ سند سازمان دیگر را از مسیر SECURITY DEFINER افشا کند.
+  const snapshotExposed = (await db.query(
+    `select has_function_privilege('authenticated',
+      'public.finora_voucher_snapshot(text,uuid,uuid)','execute') allowed`)).rows[0].allowed;
+  check('TM-30', 'snapshot برای فراخوان مستقیم authenticated مجاز نیست',
+    snapshotExposed === false, `allowed=${snapshotExposed}`);
+
+  // بازگشت سند ثبت چک باید accountingStatus را reset کند، اما وضعیت بیرونی چک
+  // (ثبت‌شده/وصول‌شده/برگشتی) را دست‌کاری نکند.
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'cheques','CHQ-D','{"id":"CHQ-D","companyId":"CO-TM1","status":"registered","accountingStatus":"posted"}'::jsonb)`,
+    [OWNER, ORG]);
+  await db.exec('set session_replication_role = origin;');
+  await seedPosted('SD4', {co: CO1});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records set data=data || '{"sourceType":"cheque_event","sourceId":"CHQ-D:registration"}'::jsonb
+    where collection='journalVouchers' and id='SD4'`);
+  await db.exec('set session_replication_role = origin;');
+  const chequeReset = (await db.query(
+    `select public.finora_voucher_return_to_draft('SD4','آزمون بازگشت چک') r`)).rows[0].r;
+  const chequeAfter = (await db.query(
+    `select data from public.records where collection='cheques' and id='CHQ-D'`)).rows[0].data;
+  check('TM-31', 'بازگشت سند چک، accountingStatus را draft می‌کند ولی status بیرونی را حفظ می‌کند',
+    chequeReset.sourceReset === true && chequeAfter.status === 'registered'
+      && chequeAfter.accountingStatus === 'draft',
+    JSON.stringify({sourceReset:chequeReset.sourceReset,status:chequeAfter.status,
+      accountingStatus:chequeAfter.accountingStatus}));
+
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
   console.log(`\nTOTAL ${results.length} | PASS ${pass} | FAIL ${fail}`);

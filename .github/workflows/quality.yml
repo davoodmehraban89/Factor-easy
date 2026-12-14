@@ -15,7 +15,7 @@ jobs:
     # این job همان چیزی را می‌سنجد که PGlite نمی‌بیند: امتیازها، RLS و مسیر کامل
     # فروش/دفتر/انبار. باگ «organization_id تهی» فقط این‌جا دیده شد.
     # الگوی سرویس، همان الگوی jobهای دیتابیس موجود است (بدون نصب بستهٔ سرور).
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -313,7 +313,7 @@ jobs:
           FINORA_TEST_BASE_URL=http://127.0.0.1:4173/_site/index.html npx playwright test scripts/reporting-financial-position.spec.js scripts/about-support.spec.js --reporter=line --workers=1
 
   identity-wave5a-database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -352,7 +352,7 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/identity_bootstrap_seat_guard_behavior.sql
 
   c8-policy-database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -398,7 +398,7 @@ jobs:
     # گیت «مهاجرتی که اجرا نمی‌شود، وجود ندارد»: همهٔ مهاجرت‌ها به ترتیب روی یک
     # پایگاه‌دادهٔ خالی و دوریختنی PostgreSQL 17 اجرا می‌شوند. گیت قبلی فقط SQL را
     # پارس می‌کرد و یک مهاجرت شکسته (خواندن ستونی که ساخته نمی‌شد) از آن رد شده بود.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -433,7 +433,7 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/approval_inbox_real_pg.sql
 
   d1-request-database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
