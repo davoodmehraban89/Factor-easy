@@ -25,7 +25,7 @@ function ensureJournalView(){
  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>شرکت</th><th>طرف حساب</th><th>مبلغ</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody id="finora-document-management-body"></tbody></table></div><h4 style="margin:16px 0 8px">فاکتورهای خرید — مدیریت وضعیت حسابداری</h4><div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>تأمین‌کننده</th><th>مبلغ</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody id="finora-purchase-document-management-body"></tbody></table></div>
  <h4 style="margin:16px 0 8px">دریافت و پرداخت — مدیریت ثبت‌های حسابداری</h4>
  <div class="table-responsive"><table><thead><tr><th>تاریخ</th><th>نوع</th><th>طرف حساب</th><th>مبلغ</th><th>مرجع</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody id="finora-treasury-document-management-body"></tbody></table></div></div>
- <div class="card" data-finora-task="trial"><h3>تراز آزمایشی</h3><div class="table-responsive"><table><thead><tr><th>کد</th><th>حساب</th><th>بدهکار</th><th>بستانکار</th><th>مانده</th></tr></thead><tbody id="je-trial"></tbody></table></div></div>`;const main=document.querySelector('.main-surface'),p=document.getElementById('printable-invoice');p?main.insertBefore(s,p):main.appendChild(s);
+ <div class="card" data-finora-task="trial"><h3>تراز آزمایشی</h3><div class="table-responsive"><table><thead><tr><th>کد</th><th>حساب</th><th>بدهکار</th><th>بستانکار</th><th>مانده</th></tr></thead><tbody id="je-trial"></tbody></table></div></div>`;const main=document.querySelector('.main-surface');if(!main)return;const p=document.getElementById('printable-invoice');p?main.insertBefore(s,p):main.appendChild(s);
 }
 function jeAccountOptions(){return getMyAccounts().filter(x=>x.postingAllowed&&x.active!==false).map(x=>'<option value="'+x.id+'">'+esc(x.code)+' — '+esc(x.title)+'</option>').join('')}
 function jeAddRow(seed={}){
@@ -168,4 +168,4 @@ function renderJournal(){
 }
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(ensureJournalView);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureJournalView,{once:true});
-else ensureJournalView();
+else document.addEventListener('DOMContentLoaded',ensureJournalView,{once:true});

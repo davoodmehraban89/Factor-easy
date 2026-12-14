@@ -42,5 +42,5 @@
   const runFinoraSelfCheck=()=>{const r=run();if(!r.ok)console.warn('Finora self-check',r);};
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(runFinoraSelfCheck);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',runFinoraSelfCheck,{once:true});
-else runFinoraSelfCheck();
+else document.addEventListener('DOMContentLoaded',runFinoraSelfCheck,{once:true});
 })();

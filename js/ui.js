@@ -243,4 +243,4 @@ function initFinoraUiShell(){
 }
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(initFinoraUiShell);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initFinoraUiShell,{once:true});
-else initFinoraUiShell();
+else document.addEventListener('DOMContentLoaded',initFinoraUiShell,{once:true});

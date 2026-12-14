@@ -34,4 +34,4 @@ function afApplyChartUpgradeFromUi(){
 function afParents(){const l=document.getElementById('af-account-level')?.value,p=document.getElementById('af-account-parent');if(!p)return;const n=l==='subsidiary'?'gl':l==='detail'?'subsidiary':'';p.disabled=!n;p.innerHTML='<option value="">— بدون والد —</option>'+getMyAccounts().filter(x=>x.level===n).map(x=>'<option value="'+x.id+'">'+esc(x.code)+' — '+esc(x.title)+'</option>').join('')}
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(ensureAccountingFoundationView);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureAccountingFoundationView,{once:true});
-else ensureAccountingFoundationView();
+else document.addEventListener('DOMContentLoaded',ensureAccountingFoundationView,{once:true});
