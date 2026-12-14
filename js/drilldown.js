@@ -76,9 +76,8 @@ function contactOperationalSummary(contactId,companyId){
  const linkedPosted=r=>{const v=jeSourceVoucher(r);return v?.status==='posted'&&v.companyId===companyId;};
  const postedSales=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&invoiceDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
  const postedPurchases=purchases.filter(r=>purchaseDocumentStatus(r)==='posted'&&linkedPosted(r,companyId));
- // A legacy payment without a journal voucher may still be a valid invoice allocation.
- // Count it only when the target credit invoice is posted in this same company/contact;
- // unallocated legacy payments and cross-company/bad allocations stay out.
+ // Preserve historical non-cheque settlements for operational balances, but do not
+ // trust an unlinked cheque or an allocation whose target is outside this company/contact.
  const validInvoiceAllocation=r=>{
   const amount=Number(r.amount||0);
   if(!Number.isFinite(amount)||amount<=0||!r.invoiceId)return false;
@@ -94,10 +93,15 @@ function contactOperationalSummary(contactId,companyId){
   return false;
  };
  const effectivePayments=payments.filter(r=>{
-  const state=paymentPostingStatus(r);
-  return state==='posted'?linkedPosted(r,companyId):state==='legacy_review'&&validInvoiceAllocation(r);
+  const state=paymentPostingStatus(r),amount=Number(r.amount||0);
+  if(state==='reversed'||r.accountingStatus==='reversed'||r.accountingStatus==='draft')return false;
+  if(!['inbound','outbound'].includes(r.direction)||!Number.isFinite(amount)||amount<=0)return false;
+  if(state==='posted'&&!linkedPosted(r,companyId))return false;
+  if(state!=='posted'&&(state!=='legacy_review'||!['cash','bank','card'].includes(r.method)))return false;
+  if(r.invoiceId||r.invoiceType)return validInvoiceAllocation(r);
+  return true;
  });
- const gross=rows=>rows.reduce((n,r)=>n+Number(r.grandTotal||0),0);
+ const gross=rows=>rows.filter(r=>r.paymentMethod==='credit').reduce((n,r)=>n+Number(r.grandTotal||0),0);
  const inbound=effectivePayments.filter(r=>r.direction==='inbound').reduce((n,r)=>n+Number(r.amount||0),0);
  const outbound=effectivePayments.filter(r=>r.direction==='outbound').reduce((n,r)=>n+Number(r.amount||0),0);
  // Derive cheque effects from the same dimensioned journal lines used by the
@@ -147,9 +151,16 @@ function contactOperationalSummary(contactId,companyId){
  const ledgerFinal=counterpartyLedgerSummary(contactId,false,companyId);
  const ledgerWithDrafts=counterpartyLedgerSummary(contactId,true,companyId);
  const ledgerDifference=Number(ledgerWithDrafts.balance||0)-Number(ledgerFinal.balance||0);
- const review=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&invoiceDocumentStatus(r)==='draft').length
-  +purchases.filter(r=>purchaseDocumentStatus(r)==='draft').length
-  +payments.filter(r=>['draft','submitted','reviewed'].includes(paymentDocumentStatus(r))).length;
+ const review=sales.filter(r=>invoiceCreatesAccountingEntry(r.kind)&&
+  (invoiceDocumentStatus(r)!=='posted'||!linkedPosted(r,companyId))).length
+  +purchases.filter(r=>purchaseDocumentStatus(r)!=='posted'||!linkedPosted(r,companyId)).length
+  +payments.filter(r=>{
+   const state=paymentPostingStatus(r),amount=Number(r.amount||0);
+   if(state==='reversed'||r.accountingStatus==='reversed')return false;
+   if(r.accountingStatus==='draft'||!['inbound','outbound'].includes(r.direction)||!Number.isFinite(amount)||amount<=0)return true;
+   if(state!=='posted'||!linkedPosted(r,companyId))return true;
+   return !!(r.invoiceId||r.invoiceType)&&!validInvoiceAllocation(r);
+  }).length;
  return {sales,purchases,cheques,payments,postedSales,postedPurchases,effectivePayments,
   receivable,payable,net,receivableFinal,payableFinal,netFinal:receivableFinal-payableFinal,
   chequeReceivableEffect,chequePayableEffect,chequeEffect:chequeReceivableEffect+chequePayableEffect,
