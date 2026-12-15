@@ -48,7 +48,7 @@
 **اولویت اول — بازیابی مسیر Release gate → Pages برای main.**
 
 - آخرین main: `887c4791bf0158c670158e0bb35ec956eb64c5e1`. Quality و Security روی همین SHA موفق‌اند.
-- با وجود آن، Release gate runهای `49437455943` و `49437477782` (و چند run مجاور) به‌صورت `skipped` پایان یافته‌اند؛ Deploy gated Pages run `49437464727` نیز `skipped` است. این شکست تست محصول نیست؛ promotion/deploy اصلاً اجرا نشده است.
+- با وجود آن، Release gate runهای `49437455943` (و چند run مجاور) به‌صورت `skipped` پایان یافته‌اند؛ Deploy gated Pages run `49437464727` نیز `skipped` است. این شکست تست محصول نیست؛ promotion/deploy اصلاً اجرا نشده است.
 - PR #375 مستنداتی، روی SHA `fba1592566c4f56b92d51e8704be2148caa4327e` و هر دو CI آن سبز است. هدف آن ایجاد SHA تازهٔ main و run ID جدید برای مسیر gated deployment است. پیش از ادغام، فقط diff مستندات و mergeability همین head را بازبینی کن؛ هیچ کد اجرایی یا Supabase را تغییر نده.
 - پس از ادغام کنترل‌شدهٔ #375، Quality و Security را روی SHA جدید بخوان؛ Release gate باید یک Job موفق با artifact همان SHA تولید کند؛ سپس Deploy باید از همان run دقیق عبور کند.
 - پس از Deploy، build stamp عمومی `finora-build` را از دامنهٔ عمومی بخوان و با SHA/build خروجی Pages تطبیق بده. اگر gate دوباره skipped شد، به‌جای تکرار بی‌هدف PR، شرط و event payload workflow را تشخیص بده و اصلاح مستقل workflow را با CI بساز.
