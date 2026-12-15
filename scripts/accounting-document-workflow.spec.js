@@ -490,15 +490,20 @@ test('posted sale can be returned to an editable corrective draft; original vouc
 
 test('pilot manual journal correction uses server transitions, balanced repost and auditable cancellation',async({page})=>{
  const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
- const first=await page.evaluate(async()=>{
+ const first=await page.evaluate(()=>{
   const v=jeCreateDraft({number:'8801',refNumber:'8801',draftNumber:'8801',date:'1405/07/19',description:'ثبت آزمایشی',sourceType:'manual',
    lines:[{accountId:'A_CASH',debit:1000,credit:0},{accountId:'A_REV',debit:0,credit:1000}]});
-  if(!await jePostUi(v.id))throw new Error('submit RPC failed');
-  if(!await jeReviewUi(v.id))throw new Error('review RPC failed');
-  if(!await jeFinalizeUi(v.id))throw new Error('finalize RPC failed');
   return v.id;
  });
- await expect.poll(()=>[...server.records.values()].filter(r=>r.collection==='journalVouchers').length,{timeout:13000}).toBe(1);
+ // saveDatastore is deliberately debounced; wait for the real server fixture
+ // before invoking a server-authoritative lifecycle transition.
+ await expect.poll(()=>server.records.has('journalVouchers|'+first),{timeout:13000}).toBe(true);
+ await expect.poll(()=>[...server.records.values()].filter(r=>r.collection==='journalLines'&&r.data.voucherId===first).length,{timeout:13000}).toBe(2);
+ await page.evaluate(async id=>{
+  if(!await jePostUi(id))throw new Error('submit RPC failed');
+  if(!await jeReviewUi(id))throw new Error('review RPC failed');
+  if(!await jeFinalizeUi(id))throw new Error('finalize RPC failed');
+ },first);
  const oldLineData=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===first).map(copy);
  const ids=await page.evaluate(async id=>{
   if(!await jeTransitionUi(id,'reverse','اشتباه مبلغ آزمایشی'))throw new Error('reverse RPC failed');
@@ -509,8 +514,15 @@ test('pilot manual journal correction uses server transitions, balanced repost a
   saveDatastore();
   return {draft:draft.id,reversal:reversal.id,old:id};
  },first);
+ await expect.poll(()=>server.records.has('journalVouchers|'+ids.draft),{timeout:13000}).toBe(true);
  await page.evaluate(id=>jeUpdateDraft(id,{date:'1405/07/19',description:'اصلاح مبلغ به ۲۰۰۰',
   lines:[{accountId:'A_CASH',debit:2000,credit:0},{accountId:'A_REV',debit:0,credit:2000}]}),ids.draft);
+ await expect.poll(()=>{
+  const v=server.records.get('journalVouchers|'+ids.draft);
+  const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===ids.draft);
+  return v?.data.description==='اصلاح مبلغ به ۲۰۰۰'&&lines.length===2
+    &&lines.find(x=>x.data.accountId==='A_CASH')?.data.debit===2000;
+ },{timeout:13000}).toBe(true);
  const details=await page.evaluate(async({draft,old})=>{
   if(!await jePostUi(draft))throw new Error('corrective draft submit RPC failed');
   if(!await jeReviewUi(draft))throw new Error('corrective draft review RPC failed');
