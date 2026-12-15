@@ -169,7 +169,7 @@
   const VOUCHER_ACTION_CAPABILITIES={
     submit:['create'],
     review:['review','approve'],
-    reject:['review','approve'],
+    reject:['review','approve','finalize','configure'],
     finalize:['finalize','configure'],
     reverse:['finalize','configure'],
     return_to_draft:['create','configure']
