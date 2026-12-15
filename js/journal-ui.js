@@ -179,6 +179,23 @@ function renderJournalQueues(){
  if(xc)xc.textContent=Number(rejected.count).toLocaleString('fa-IR');
 }
 // اقدام‌های صف. اگر مسیر سرور در دسترس نباشد، صریح خطا می‌دهد — نه نوشتن محلی.
+// قبل از انتقال وضعیت، هر ذخیرهٔ debounce‌شده باید روی سرور تأیید شود؛
+// وگرنه کلیک سریع پس از «ثبت پیش‌نویس» می‌تواند RPC را پیش از رسیدن سند اجرا کند.
+async function jeFlushPendingWrites(timeoutMs=15000){
+ if(typeof runSync!=='function'||typeof syncPending==='undefined'||typeof syncRunning==='undefined')
+  throw new Error('دروازهٔ همگام‌سازی سرور آماده نیست؛ وضعیت سند تغییر نکرد.');
+ const deadline=Date.now()+timeoutMs;
+ const pause=()=>new Promise(resolve=>setTimeout(resolve,25));
+ while(syncRunning&&Date.now()<deadline)await pause();
+ if(syncPending&&!syncRunning){
+  if(typeof syncTimer!=='undefined')clearTimeout(syncTimer);
+  await runSync();
+ }
+ while((syncRunning||syncPending)&&Date.now()<deadline)await pause();
+ if(syncRunning||syncPending)
+  throw new Error('ذخیرهٔ پیش‌نویس روی سرور تأیید نشد؛ انتقال وضعیت انجام نشد.');
+ return true;
+}
 async function jeTransitionUi(voucherId,action,reason){
  if(!voucherId){alert('شناسهٔ سند نامعتبر است.');return false;}
  if(typeof jeServerTransition!=='function'){
@@ -187,6 +204,7 @@ async function jeTransitionUi(voucherId,action,reason){
  }
  let result;
  try{
+  await jeFlushPendingWrites();
   result=await jeServerTransition(voucherId,action,reason);
   if(!result||result.ok!==true)throw new Error('سرور انتقال وضعیت را تأیید نکرد.');
  }catch(e){
