@@ -484,7 +484,7 @@ async function main() {
       captured = { fn, args };
       return { data: { ok: true, deleted: 'JV-WF-8', sourceReset: true, snapshotBytes: 100 }, error: null };
     });
-    const out = await w.FinoraPostingEngine.deleteVoucher('JV-WF-8', 'حذف پیش‌نویس آزمایشی');
+    const out = await w.FinoraPostingEngine.deleteVoucherDirect('JV-WF-8', 'حذف پیش‌نویس آزمایشی');
     check('CLI-54', 'حذف مستقیم فقط از RPC اختصاصی و با دلیل انجام می‌شود',
       captured.fn === 'finora_voucher_direct_delete'
         && captured.args.p_voucher_id === 'JV-WF-8'
@@ -497,12 +497,34 @@ async function main() {
       code: 'PGRST202'
     }}));
     let err = null;
-    try { await w.FinoraPostingEngine.deleteVoucher('JV-WF-9', 'حذف آزمایشی'); } catch (e) { err = e; }
+    try { await w.FinoraPostingEngine.deleteVoucherDirect('JV-WF-9', 'حذف آزمایشی'); } catch (e) { err = e; }
     check('CLI-55', 'نبود RPC حذف، صریح گزارش می‌شود',
       err && err.code === 'FINORA_VOUCHER_DELETE_NOT_APPLIED', err && err.code);
   }
 
 
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, deleted: 'JV-WF-11', from: 'draft', linesDeleted: 2 }, error: null };
+    });
+    const out = await w.FinoraPostingEngine.deleteVoucher('JV-WF-11', 'حذف پیش‌نویس');
+    check('CLI-57', 'حذف عادی پیش‌نویس به RPC ممیزی‌شده و مستقل از test mode متصل است',
+      captured.fn === 'finora_voucher_delete'
+        && captured.args.p_voucher_id === 'JV-WF-11'
+        && captured.args.p_reason === 'حذف پیش‌نویس'
+        && out.deleted === 'JV-WF-11');
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: {
+      message: 'Could not find the function public.finora_voucher_delete(p_reason) in the schema cache',
+      code: 'PGRST202'
+    }}));
+    let err = null;
+    try { await w.FinoraPostingEngine.deleteVoucher('JV-WF-12', 'حذف پیش‌نویس'); } catch (e) { err = e; }
+    check('CLI-58', 'نبود RPC حذف عادی fail-closed است', err && err.code === 'FINORA_VOUCHER_DELETE_NOT_APPLIED');
+  }
   {
     let captured = null;
     const w = makeWindow(async (fn, args) => {
