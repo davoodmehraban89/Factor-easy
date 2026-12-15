@@ -546,6 +546,21 @@ test('journal lifecycle fails closed when the server transition bridge is absent
  expect(await page.evaluate(()=>getMyJournalVouchers().find(x=>x.id==='JV-FAIL-CLOSED').status)).toBe('draft');
 });
 
+test('rejected voucher returns to draft through the transition RPC',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-WITHDRAW',{collection:'journalVouchers',id:'JV-WITHDRAW',data:{
+  id:'JV-WITHDRAW',companyId:'QA_CO',status:'rejected',sourceType:'manual',sourceId:'',
+  ownerUserId:'FINORA_F0_FIXTURE_ONLY',statusReason:'نیازمند اصلاح'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{window.prompt=()=>'اصلاح مورد درخواست بازبین';});
+ const result=await page.evaluate(async()=>await jeReturnRejectedToDraftUi('JV-WITHDRAW'));
+ expect(result).toBe(true);
+ expect(server.records.get('journalVouchers|JV-WITHDRAW').data.status).toBe('draft');
+ expect(server.voucherEvents.map(x=>x.action)).toEqual(['return_to_draft']);
+ expect(await page.evaluate(()=>getMyJournalVouchers().find(x=>x.id==='JV-WITHDRAW').status)).toBe('draft');
+});
+
 test('test-mode voucher reopen uses the server snapshot and resets the linked source status',async({page})=>{
  const server=fakeServer();server.testMode=true;
  server.records.set('journalVouchers|JV-REOPEN',{collection:'journalVouchers',id:'JV-REOPEN',data:{
