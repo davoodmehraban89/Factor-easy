@@ -189,11 +189,15 @@ async function jeFlushPendingWrites(timeoutMs=15000){
  while(syncRunning&&Date.now()<deadline)await pause();
  if(syncPending&&!syncRunning){
   if(typeof syncTimer!=='undefined')clearTimeout(syncTimer);
-  await runSync();
+  const flushed=await runSync();
+  if(flushed!==true||syncLastError)throw new Error('ذخیرهٔ پیش‌نویس روی سرور ناموفق بود؛ انتقال وضعیت انجام نشد.');
  }
  while((syncRunning||syncPending)&&Date.now()<deadline)await pause();
- if(syncRunning||syncPending)
+ if(syncRunning||syncPending||syncLastError)
   throw new Error('ذخیرهٔ پیش‌نویس روی سرور تأیید نشد؛ انتقال وضعیت انجام نشد.');
+ const remaining=computeDiff();
+ if(remaining.up.length||remaining.del.length)
+  throw new Error('همهٔ تغییرات پیش‌نویس روی سرور تأیید نشد؛ انتقال وضعیت انجام نشد.');
  return true;
 }
 async function jeTransitionUi(voucherId,action,reason){
