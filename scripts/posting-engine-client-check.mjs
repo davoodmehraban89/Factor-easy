@@ -502,6 +502,20 @@ async function main() {
       err && err.code === 'FINORA_VOUCHER_DELETE_NOT_APPLIED', err && err.code);
   }
 
+
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, from: 'rejected', to: 'draft' }, error: null };
+    });
+    const out = await w.FinoraPostingEngine.transitionVoucher('JV-WF-10', 'return_to_draft', 'برای اصلاح');
+    check('CLI-56', 'پس‌گرفتن سند ردشده از دروازهٔ انتقال و با اختیار create/configure انجام می‌شود',
+      captured.fn === 'finora_voucher_transition'
+        && captured.args.p_voucher_id === 'JV-WF-10'
+        && captured.args.p_action === 'return_to_draft'
+        && out.to === 'draft');
+  }
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {
