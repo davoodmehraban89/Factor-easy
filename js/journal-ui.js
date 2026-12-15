@@ -90,22 +90,18 @@ function jePostUi(id){return jeTransitionUi(id,'submit','برای بازبینی
 function jeReverseUi(id){const why=prompt('علت برگشت سند:','اصلاح ثبت');if(why===null)return false;if(!String(why).trim()){alert('دلیل برگشت الزامی است.');return false;}return jeTransitionUi(id,'reverse',why)}
 function jeCopyVoucherUi(id){try{const v=jeCopyVoucherToDraft(id,getJalaliNumeric());alert('کپی سند به پیش‌نویس '+v.number+' ایجاد شد.');renderJournal()}catch(e){alert(e.message)}}
 async function jeDeleteUi(id){
- const why=prompt('دلیل حذف پیش‌نویس (حذف فقط در حالت آزمون):');
+ const why=prompt('دلیل حذف پیش‌نویس:');
  if(why===null)return false;
  if(!String(why).trim()){alert('دلیل حذف الزامی است.');return false;}
- if(!confirm('حذف از طریق سرور انجام و snapshot ممیزی نگهداری می‌شود. ادامه؟'))return false;
+ if(!confirm('فقط سند پیش از قطعی‌سازی حذف می‌شود؛ رویداد حذف در ممیزی ثبت خواهد شد. ادامه؟'))return false;
  try{
-  if(typeof window.finoraTestModeState!=='function')throw new Error('وضعیت حالت آزمون از سرور قابل خواندن نیست.');
-  const testMode=await window.finoraTestModeState();
-  if(!testMode||testMode.known!==true)throw new Error('وضعیت حالت آزمون نامعلوم است؛ حذف انجام نشد.');
-  if(testMode.enabled!==true)throw new Error('حذف مستقیم پیش‌نویس فقط در حالت آزمون مجاز است.');
   const engine=window.FinoraPostingEngine;
-  if(!engine||typeof engine.deleteVoucher!=='function')throw new Error('دروازهٔ سرور برای حذف سند در دسترس نیست.');
+  if(!engine||typeof engine.deleteVoucher!=='function')throw new Error('دروازهٔ سرور برای حذف ممیزی‌شده در دسترس نیست.');
   const out=await engine.deleteVoucher(id,why);
   if(!out||out.ok!==true||out.deleted!==id)throw new Error('سرور حذف سند را تأیید نکرد.');
   if(typeof pullAll==='function')await pullAll();
   refreshAllSurfaces();
-  alert('پیش‌نویس حذف شد و snapshot ممیزی حفظ شد.');
+  alert('پیش‌نویس حذف شد؛ رویداد حذف در ممیزی حفظ شد.');
   return true;
  }catch(e){alert('حذف انجام نشد: '+String(e.persian||e.message||e));return false;}
 }
