@@ -487,32 +487,38 @@ test('posted sale can be returned to an editable corrective draft; original vouc
  expect(persisted.drafts).toEqual(['posted']);
 });
 
-test('pilot manual journal correction permits draft edits, balanced repost and auditable cancellation',async({page})=>{
+test('pilot manual journal correction uses server transitions, balanced repost and auditable cancellation',async({page})=>{
  const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
- const first=await page.evaluate(()=>{
-  // فاز ۱: ساخت سند نیازمند عطف/موقت از سرور است؛ آزمون هر سه را صریح می‌دهد.
+ const first=await page.evaluate(async()=>{
   const v=jeCreateDraft({number:'8801',refNumber:'8801',draftNumber:'8801',date:'1405/07/19',description:'ثبت آزمایشی',sourceType:'manual',
    lines:[{accountId:'A_CASH',debit:1000,credit:0},{accountId:'A_REV',debit:0,credit:1000}]});
-  // شمارهٔ قطعی از سرور می‌آید، نه از max+1 محلی (آن مسیر برداشته شد).
-  // هارنس، پاسخ سرور را همان‌جوری که سرور می‌داد فراهم می‌کند.
-  datastore.voucherFinalPreview='9001';
-  jePost(v.id);return v.id;
+  if(!await jePostUi(v.id))throw new Error('submit RPC failed');
+  if(!await jeReviewUi(v.id))throw new Error('review RPC failed');
+  if(!await jeFinalizeUi(v.id))throw new Error('finalize RPC failed');
+  return v.id;
  });
  await expect.poll(()=>[...server.records.values()].filter(r=>r.collection==='journalVouchers').length,{timeout:13000}).toBe(1);
  const oldLineData=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===first).map(copy);
- const ids=await page.evaluate(id=>{
-  const out=jeReturnPostedToDraft(id,'اشتباه مبلغ آزمایشی','1405/07/19');
-  return {draft:out.draft.id,reversal:out.reversal.id,old:out.original.id};
+ const ids=await page.evaluate(async id=>{
+  if(!await jeTransitionUi(id,'reverse','اشتباه مبلغ آزمایشی'))throw new Error('reverse RPC failed');
+  const reversal=getMyJournalVouchers().find(x=>x.reversalOf===id);
+  if(!reversal)throw new Error('server reversal voucher missing after refresh');
+  const draft=jeCopyVoucherToDraft(id);
+  draft.correctionOfVoucherId=id;draft.correctionReversalId=reversal.id;draft.correctionReason='اشتباه مبلغ آزمایشی';
+  saveDatastore();
+  return {draft:draft.id,reversal:reversal.id,old:id};
  },first);
  await page.evaluate(id=>jeUpdateDraft(id,{date:'1405/07/19',description:'اصلاح مبلغ به ۲۰۰۰',
   lines:[{accountId:'A_CASH',debit:2000,credit:0},{accountId:'A_REV',debit:0,credit:2000}]}),ids.draft);
- const details=await page.evaluate(({draft,old})=>{
-  datastore.voucherFinalPreview='9002';
-  jePost(draft);return {old:getMyJournalVouchers().find(x=>x.id===old).status,new:getMyJournalVouchers().find(x=>x.id===draft).status,trial:jeTrialBalance()};
+ const details=await page.evaluate(async({draft,old})=>{
+  if(!await jePostUi(draft))throw new Error('corrective draft submit RPC failed');
+  if(!await jeReviewUi(draft))throw new Error('corrective draft review RPC failed');
+  if(!await jeFinalizeUi(draft))throw new Error('corrective draft finalize RPC failed');
+  return {old:getMyJournalVouchers().find(x=>x.id===old).status,new:getMyJournalVouchers().find(x=>x.id===draft).status,trial:jeTrialBalance()};
  },ids);
  expect(details.old).toBe('reversed');expect(details.new).toBe('posted');
  expect(details.trial.find(x=>x.accountId==='A_CASH').balance).toBe(2000);
- await page.evaluate(id=>jeCancelPostedManual(id,'ابطال بعد از تست','1405/07/19'),ids.draft);
+ await page.evaluate(async id=>{if(!await jeTransitionUi(id,'reverse','ابطال پس از آزمون'))throw new Error('cancellation RPC failed');},ids.draft);
  await expect.poll(()=>[...server.records.values()].filter(x=>x.collection==='journalVouchers').length,{timeout:13000}).toBe(4);
  const final=await page.evaluate(()=>jeTrialBalance());
  expect(final.reduce((sum,row)=>sum+row.debit-row.credit,0)).toBe(0);
@@ -521,10 +527,10 @@ test('pilot manual journal correction permits draft edits, balanced repost and a
  const rows=[...server.records.values()].filter(x=>x.collection==='journalVouchers');
  expect(rows.find(x=>x.id===first).data.status).toBe('reversed');
  expect(rows.find(x=>x.id===ids.draft).data.status).toBe('reversed');
+ expect(server.voucherEvents.map(x=>x.action)).toEqual(['submit','review','finalize','reverse','submit','review','finalize','reverse']);
  await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  expect(await page.evaluate(()=>jeTrialBalance().find(x=>x.accountId==='A_CASH').balance)).toBe(0);
 });
-
 test('pilot cancellation preserves posted invoice record while only unposted drafts can be deleted',async({page})=>{
  const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'PILOT-CANCEL-001',2);await page.evaluate(()=>commitSaveInvoice());
