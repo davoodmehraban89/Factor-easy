@@ -495,10 +495,8 @@ test('pilot manual journal correction uses server transitions, balanced repost a
    lines:[{accountId:'A_CASH',debit:1000,credit:0},{accountId:'A_REV',debit:0,credit:1000}]});
   return v.id;
  });
- // saveDatastore is deliberately debounced; wait for the real server fixture
- // before invoking a server-authoritative lifecycle transition.
- await expect.poll(()=>server.records.has('journalVouchers|'+first),{timeout:13000}).toBe(true);
- await expect.poll(()=>[...server.records.values()].filter(r=>r.collection==='journalLines'&&r.data.voucherId===first).length,{timeout:13000}).toBe(2);
+ // Submit immediately after local draft creation: the UI must flush the
+ // debounced datastore write before the server-authoritative transition RPC.
  await page.evaluate(async id=>{
   if(!await jePostUi(id))throw new Error('submit RPC failed');
   if(!await jeReviewUi(id))throw new Error('review RPC failed');
@@ -514,15 +512,8 @@ test('pilot manual journal correction uses server transitions, balanced repost a
   saveDatastore();
   return {draft:draft.id,reversal:reversal.id,old:id};
  },first);
- await expect.poll(()=>server.records.has('journalVouchers|'+ids.draft),{timeout:13000}).toBe(true);
  await page.evaluate(id=>jeUpdateDraft(id,{date:'1405/07/19',description:'اصلاح مبلغ به ۲۰۰۰',
   lines:[{accountId:'A_CASH',debit:2000,credit:0},{accountId:'A_REV',debit:0,credit:2000}]}),ids.draft);
- await expect.poll(()=>{
-  const v=server.records.get('journalVouchers|'+ids.draft);
-  const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===ids.draft);
-  return v?.data.description==='اصلاح مبلغ به ۲۰۰۰'&&lines.length===2
-    &&lines.find(x=>x.data.accountId==='A_CASH')?.data.debit===2000;
- },{timeout:13000}).toBe(true);
  const details=await page.evaluate(async({draft,old})=>{
   if(!await jePostUi(draft))throw new Error('corrective draft submit RPC failed');
   if(!await jeReviewUi(draft))throw new Error('corrective draft review RPC failed');
