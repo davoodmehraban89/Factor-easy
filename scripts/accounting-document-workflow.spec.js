@@ -600,11 +600,11 @@ test('test-mode voucher reopen uses the server snapshot and resets the linked so
  expect(server.voucherEvents[0].snapshotBytes).toBeGreaterThan(0);
 });
 
-test('test-mode draft deletion is server-backed and preserves an audit snapshot',async({page})=>{
- const server=fakeServer();server.testMode=true;
+test('ordinary draft deletion uses the audited pre-posting RPC without requiring test mode',async({page})=>{
+ const server=fakeServer();
  server.records.set('journalVouchers|JV-DELETE',{collection:'journalVouchers',id:'JV-DELETE',data:{
-  id:'JV-DELETE',companyId:'QA_CO',status:'draft',sourceType:'payment',sourceId:'PAY-DELETE',
-  ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+  id:'JV-DELETE',companyId:'QA_CO',status:'draft',sourceType:'manual',sourceId:'',
+  createdBy:USER,ownerUserId:USER
  }});
  server.records.set('journalLines|JL-DELETE',{collection:'journalLines',id:'JL-DELETE',data:{
   id:'JL-DELETE',voucherId:'JV-DELETE',accountId:'A_CASH',debit:100,credit:0
@@ -612,20 +612,16 @@ test('test-mode draft deletion is server-backed and preserves an audit snapshot'
  server.records.set('journalLineDimensions|JD-DELETE',{collection:'journalLineDimensions',id:'JD-DELETE',data:{
   id:'JD-DELETE',voucherId:'JV-DELETE',journalLineId:'JL-DELETE',dimensionType:'counterparty',dimensionId:'QA_CONTACT'
  }});
- server.records.set('payments|PAY-DELETE',{collection:'payments',id:'PAY-DELETE',data:{
-  id:'PAY-DELETE',companyId:'QA_CO',accountingStatus:'draft',documentStatus:'draft',journalVoucherId:'JV-DELETE'
- }});
  await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
- await page.evaluate(()=>{window.finoraTestModeState=async()=>({known:true,enabled:true});window.prompt=()=>'حذف پیش‌نویس آزمایشی';window.confirm=()=>true;});
+ await page.evaluate(()=>{window.prompt=()=>'حذف پیش‌نویس';window.confirm=()=>true;});
  const result=await page.evaluate(async()=>await jeDeleteUi('JV-DELETE'));
  expect(result).toBe(true);
  expect(server.records.has('journalVouchers|JV-DELETE')).toBe(false);
  expect(server.records.has('journalLines|JL-DELETE')).toBe(false);
  expect(server.records.has('journalLineDimensions|JD-DELETE')).toBe(false);
- expect(server.records.get('payments|PAY-DELETE').data.accountingStatus).toBe('draft');
- expect(server.records.get('payments|PAY-DELETE').data.journalVoucherId).toBeNull();
  expect(server.voucherEvents).toHaveLength(1);
- expect(server.voucherEvents[0].snapshotBytes).toBeGreaterThan(0);
+ expect(server.voucherEvents[0].action).toBe('delete');
+ expect(server.voucherEvents[0].reason).toBe('حذف پیش‌نویس');
 });
 
 test('pilot cancellation preserves posted invoice record while only unposted drafts can be deleted',async({page})=>{
