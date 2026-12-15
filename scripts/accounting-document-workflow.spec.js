@@ -531,6 +531,68 @@ test('pilot manual journal correction uses server transitions, balanced repost a
  await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  expect(await page.evaluate(()=>jeTrialBalance().find(x=>x.accountId==='A_CASH').balance)).toBe(0);
 });
+test('journal lifecycle fails closed when the server transition bridge is absent',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-FAIL-CLOSED',{collection:'journalVouchers',id:'JV-FAIL-CLOSED',data:{
+  id:'JV-FAIL-CLOSED',companyId:'QA_CO',status:'draft',sourceType:'manual',sourceId:'',ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
+ await page.evaluate(()=>{window.jeServerTransition=undefined;});
+ const result=await page.evaluate(async()=>await jeSubmitUi('JV-FAIL-CLOSED'));
+ expect(result).toBe(false);
+ expect(server.records.get('journalVouchers|JV-FAIL-CLOSED').data.status).toBe('draft');
+ expect(server.rpcCount).toBe(0);
+ expect(await page.evaluate(()=>getMyJournalVouchers().find(x=>x.id==='JV-FAIL-CLOSED').status)).toBe('draft');
+});
+
+test('test-mode voucher reopen uses the server snapshot and resets the linked source status',async({page})=>{
+ const server=fakeServer();server.testMode=true;
+ server.records.set('journalVouchers|JV-REOPEN',{collection:'journalVouchers',id:'JV-REOPEN',data:{
+  id:'JV-REOPEN',companyId:'QA_CO',status:'posted',sourceType:'payment',sourceId:'PAY-REOPEN',
+  finalNumber:'F-REOPEN',ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ server.records.set('payments|PAY-REOPEN',{collection:'payments',id:'PAY-REOPEN',data:{
+  id:'PAY-REOPEN',companyId:'QA_CO',accountingStatus:'posted',documentStatus:'posted',journalVoucherId:'JV-REOPEN'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{window.finoraTestModeState=async()=>({known:true,enabled:true});window.prompt=()=>'بازگشایی آزمایشی';window.confirm=()=>true;});
+ const result=await page.evaluate(async()=>await jeReturnToDraftUi('JV-REOPEN'));
+ expect(result).toBe(true);
+ expect(server.records.get('journalVouchers|JV-REOPEN').data.status).toBe('draft');
+ expect(server.records.get('payments|PAY-REOPEN').data.accountingStatus).toBe('draft');
+ expect(server.records.get('payments|PAY-REOPEN').data.documentStatus).toBe('draft');
+ expect(server.voucherEvents).toHaveLength(1);
+ expect(server.voucherEvents[0].snapshotBytes).toBeGreaterThan(0);
+});
+
+test('test-mode draft deletion is server-backed and preserves an audit snapshot',async({page})=>{
+ const server=fakeServer();server.testMode=true;
+ server.records.set('journalVouchers|JV-DELETE',{collection:'journalVouchers',id:'JV-DELETE',data:{
+  id:'JV-DELETE',companyId:'QA_CO',status:'draft',sourceType:'payment',sourceId:'PAY-DELETE',
+  ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ server.records.set('journalLines|JL-DELETE',{collection:'journalLines',id:'JL-DELETE',data:{
+  id:'JL-DELETE',voucherId:'JV-DELETE',accountId:'A_CASH',debit:100,credit:0
+ }});
+ server.records.set('journalLineDimensions|JD-DELETE',{collection:'journalLineDimensions',id:'JD-DELETE',data:{
+  id:'JD-DELETE',voucherId:'JV-DELETE',journalLineId:'JL-DELETE',dimensionType:'counterparty',dimensionId:'QA_CONTACT'
+ }});
+ server.records.set('payments|PAY-DELETE',{collection:'payments',id:'PAY-DELETE',data:{
+  id:'PAY-DELETE',companyId:'QA_CO',accountingStatus:'draft',documentStatus:'draft',journalVoucherId:'JV-DELETE'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{window.finoraTestModeState=async()=>({known:true,enabled:true});window.prompt=()=>'حذف پیش‌نویس آزمایشی';window.confirm=()=>true;});
+ const result=await page.evaluate(async()=>await jeDeleteUi('JV-DELETE'));
+ expect(result).toBe(true);
+ expect(server.records.has('journalVouchers|JV-DELETE')).toBe(false);
+ expect(server.records.has('journalLines|JL-DELETE')).toBe(false);
+ expect(server.records.has('journalLineDimensions|JD-DELETE')).toBe(false);
+ expect(server.records.get('payments|PAY-DELETE').data.accountingStatus).toBe('draft');
+ expect(server.records.get('payments|PAY-DELETE').data.journalVoucherId).toBeNull();
+ expect(server.voucherEvents).toHaveLength(1);
+ expect(server.voucherEvents[0].snapshotBytes).toBeGreaterThan(0);
+});
+
 test('pilot cancellation preserves posted invoice record while only unposted drafts can be deleted',async({page})=>{
  const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'PILOT-CANCEL-001',2);await page.evaluate(()=>commitSaveInvoice());
