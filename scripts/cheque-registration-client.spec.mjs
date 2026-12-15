@@ -232,10 +232,13 @@ check('CL-QUEUE-03', 'صف بازبینی فقط سندهای ارسال‌شد�
   `count=${reviewQueue.count}`);
 check('CL-QUEUE-04', 'صف قطعی‌سازی فقط سندهای بازبینی‌شده را می‌شمارد',
   finalQueue.count === 1 && /Q4/.test(finalQueue.html), `count=${finalQueue.count}`);
-check('CL-QUEUE-05', 'اقدام صف از گراف محلی درست عبور می‌کند',
-  s5.jeTransitionUi('Q2','review','بازبینی شد') === true
-  && s5.datastore.journalVouchers.find(v=>v.id==='Q2').status === 'reviewed',
-  'submitted → reviewed');
+const queueTransitionWithoutServer = await s5.jeTransitionUi('Q2','review','بازبینی شد');
+check('CL-QUEUE-05', 'در نبود دروازهٔ سرور، اقدام صف fail-closed است و وضعیت محلی تغییر نمی‌کند',
+  queueTransitionWithoutServer === false
+  && s5.datastore.journalVouchers.find(v=>v.id==='Q2').status === 'submitted'
+  && s5.__saved.n === 0
+  && s5.__alerts.some(message=>message.includes('دروازهٔ سرور')),
+  'submitted remains submitted; no local save');
 
 // ---------- ۱۱) نمایش هر دو تاریخ ----------
 // تصمیم مالک: تاریخ رسمی = روز قطعی‌سازی، تاریخ صدور حفظ و نمایش داده می‌شود.
