@@ -217,15 +217,18 @@ window.toggleCounterpartyLedgerMode=function(){
 window.openContactLedger=function(contactId){
  const c=getMyContacts().find(x=>x.id===contactId);if(!c)return;
  const summary=contactOperationalSummary(contactId),rows=[];
- summary.sales.forEach(i=>rows.push({date:i.date,type:'فروش '+(i.paymentMethod==='credit'?'نسیه':'نقدی'),ref:i.number,name:(i.projectName?i.projectName+' — ':'')+(i.description||c.name),amount:i.grandTotal,action:invAction(i)}));
- summary.purchases.forEach(p=>rows.push({date:p.date,type:'خرید '+(p.paymentMethod==='credit'?'نسیه':'نقدی'),ref:p.number,name:(p.costCenterLabel?p.costCenterLabel+' — ':'')+(p.description||c.name),amount:p.grandTotal,action:purAction(p)}));
+ // Only accounting-effective source documents belong in the operational ledger.
+ // Drafts, unlinked records and non-accounting proformas remain in the review count,
+ // but must not appear as posted trade activity.
+ summary.postedSales.forEach(i=>rows.push({date:i.date,type:'فروش '+(i.paymentMethod==='credit'?'نسیه':'نقدی'),ref:i.number,name:(i.projectName?i.projectName+' — ':'')+(i.description||c.name),amount:i.grandTotal,action:invAction(i)}));
+ summary.postedPurchases.forEach(p=>rows.push({date:p.date,type:'خرید '+(p.paymentMethod==='credit'?'نسیه':'نقدی'),ref:p.number,name:(p.costCenterLabel?p.costCenterLabel+' — ':'')+(p.description||c.name),amount:p.grandTotal,action:purAction(p)}));
  summary.payments.forEach(p=>rows.push({date:p.date,type:(p.direction==='outbound'?'پرداخت':'دریافت')+(p.invoiceId?' — تخصیص به فاکتور':' — بدون تخصیص'),ref:p.reference,name:c.name,amount:p.amount,action:''}));
  summary.cheques.forEach(q=>rows.push({date:q.due_date,type:(q.direction==='inbound'?'چک دریافتی':'چک پرداختی')+' — '+(q.status==='cleared'?'وصول/پرداخت شده':q.status==='bounced'?'برگشتی':q.status==='cancelled'?'باطل':'در جریان'),ref:q.sayad_id,name:q.bank||c.name,amount:q.amount,action:chqAction(q)}));
  const kpi=(label,value)=>'<div class="kpi-unit"><div><div class="kpi-lbl">'+label+'</div><div class="kpi-val">'+fmt(Math.abs(value))+'</div></div></div>';
  const {receivable,payable,net}=summary;
  show('مرور حساب — '+c.name,contactSummaryNotice(summary)+'<div class="grid-kpi" style="margin-bottom:12px">'+
- kpi('فروش',summary.sales.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
- kpi('خرید',summary.purchases.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
+ kpi('فروش',summary.postedSales.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
+ kpi('خرید',summary.postedPurchases.reduce((n,r)=>n+Number(r.grandTotal||0),0))+
  kpi((receivable<0?'پیش‌دریافت':'مطالبات')+' عملیاتی',receivable)+kpi((payable<0?'پیش‌پرداخت':'بدهی')+' عملیاتی',payable)+
  '</div><div data-contact-net="'+net+'" style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px"><b>مانده خالص عملیاتی:</b> '+fmt(Math.abs(net))+' — '+(net>0?'مطالبات از طرف حساب':net<0?'بدهی به طرف حساب':'تسویه')+'</div>'+
  counterpartyLedgerBlock(summary)+rowsTable(rows));
