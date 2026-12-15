@@ -266,6 +266,9 @@ async function authenticatedMockBrowser(page){
        if(r.error)return {data:null,error:r.error};
        return {data:Object.assign({},r,{ok:true,movements}),error:null};
      }
+     if(name==='finora_voucher_transition'){const r=await window.qaF0VoucherTransition(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_voucher_return_to_draft'){const r=await window.qaF0ReturnVoucherToDraft(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_voucher_direct_delete'){const r=await window.qaF0DeleteVoucher(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name!=='finora_sync_records')throw Error('Unexpected RPC '+name);
      const w=await window.qaF0Write(args);return {data:null,error:w.error||null};
    };
