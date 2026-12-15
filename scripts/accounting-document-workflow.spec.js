@@ -890,7 +890,8 @@ for(const direction of ['outbound','inbound'])test('contact operational balance 
    {...base,id:'RAW-CHEQUE',direction,method:'cheque',amount:900},
    {...base,id:'OTHER',direction,method:'bank',amount:9000,companyId:'QA_OTHER'},
    {...base,id:'UNSCOPED',direction,method:'bank',amount:5555,companyId:''},
-   {...base,id:'BADALLOC',direction,method:'bank',amount:6666,invoiceType:direction==='outbound'?'purchase':'sale',invoiceId:'FOREIGN'}
+   {...base,id:'BADALLOC',direction,method:'bank',amount:6666,reference:'BADALLOC-EXCLUDED',invoiceType:direction==='outbound'?'purchase':'sale',invoiceId:'FOREIGN'},
+   {...base,id:'DRAFT-PAYMENT',direction,method:'bank',amount:7777,reference:'DRAFT-PAYMENT-EXCLUDED',accountingStatus:'draft'}
   ];
   datastore.cheques=[{...base,id:'CHQ',direction,amount:9999,status:'registered',contactName:'خریدار آزمایشی'}];
   window.__contactBefore=JSON.stringify([datastore.invoices,datastore.purchases,datastore.payments,datastore.journalVouchers,datastore.cheques]);
@@ -902,6 +903,7 @@ for(const direction of ['outbound','inbound'])test('contact operational balance 
  const body=page.locator('#finora-drill-body');
  await expect(body.locator('[data-contact-net]')).toHaveAttribute('data-contact-net',direction==='outbound'?'-500':'500');
  await expect(body).not.toContainText('DRAFT-EXCLUDED');await expect(body).not.toContainText('FOREIGN-EXCLUDED');await expect(body).not.toContainText('PROFORMA-EXCLUDED');
+ await expect(body).not.toContainText('BADALLOC-EXCLUDED');await expect(body).not.toContainText('DRAFT-PAYMENT-EXCLUDED');
  expect(await page.evaluate(()=>JSON.stringify([datastore.invoices,datastore.purchases,datastore.payments,datastore.journalVouchers,datastore.cheques])===window.__contactBefore)).toBe(true);
  await page.evaluate(({direction,USER})=>{
   datastore.journalVouchers.push({id:'J_CHEQUE',ownerUserId:USER,companyId:'QA_CO',status:'posted'});
