@@ -54,26 +54,50 @@ function jeLoadDraftUi(id){
   jeUpdateTotals();document.getElementById('je-lines')?.scrollIntoView({block:'nearest'});
  }catch(e){alert(e.message)}
 }
-function jeReturnToDraftUi(id){
- const why=prompt('دلیل بازگردانی سند قطعی به موقت:','اصلاح سند در دوره پایلوت');
- if(why===null)return;
- if(!String(why).trim())return alert('دلیل اصلاح الزامی است.');
- if(!confirm('سند قدیمی و آرتیکل‌های آن حذف نمی‌شوند. سند برگشتی ثبت و نسخه موقتِ قابل‌ویرایش ساخته می‌شود. ادامه؟'))return;
- try{const out=jeReturnPostedToDraft(id,why,getJalaliNumeric());renderJournal();jeLoadDraftUi(out.draft.id);alert('سند اصلاحی موقت '+out.draft.number+' ایجاد شد؛ پس از اصلاح، مجدداً قطعی کنید.');}catch(e){alert(e.message)}
+async function jeReturnToDraftUi(id){
+ const why=prompt('دلیل بازگردانی سند قطعی به پیش‌نویس (فقط حالت آزمون):','اصلاح سند در دوره پایلوت');
+ if(why===null)return false;
+ if(!String(why).trim()){alert('دلیل اصلاح الزامی است.');return false;}
+ if(!confirm('در حالت آزمون، وضعیت همین سند با snapshot ممیزی به پیش‌نویس بازمی‌گردد و وضعیت سند مبدأ نیز بازنشانی می‌شود. ادامه؟'))return false;
+ try{
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.returnVoucherToDraft!=='function')throw new Error('دروازهٔ سرور برای بازگشایی سند در دسترس نیست.');
+  const out=await engine.returnVoucherToDraft(id,why);
+  if(!out||out.ok!==true||out.to!=='draft')throw new Error('سرور بازگشایی سند را تأیید نکرد.');
+  if(typeof pullAll==='function')await pullAll();
+  refreshAllSurfaces();
+  alert('سند در حالت آزمون به پیش‌نویس بازگشت؛ snapshot ممیزی حفظ شد.');
+  return true;
+ }catch(e){alert('بازگشایی انجام نشد: '+String(e.persian||e.message||e));return false;}
 }
 function jeCancelPostedUi(id){
  const why=prompt('دلیل ابطال سند قطعی:','ابطال سند در دوره پایلوت');
- if(why===null)return;
- if(!String(why).trim())return alert('دلیل ابطال الزامی است.');
- if(!confirm('سند قطعی بدون حذف سابقه، با سند برگشتی خنثی شود؟'))return;
- try{jeCancelPostedManual(id,why,getJalaliNumeric());renderJournal()}catch(e){alert(e.message)}
+ if(why===null)return false;
+ if(!String(why).trim()){alert('دلیل ابطال الزامی است.');return false;}
+ if(!confirm('درخواست برگشت به سرور ارسال شود و سابقهٔ سند حفظ گردد؟'))return false;
+ return jeTransitionUi(id,'reverse',why);
 }
 function jeSaveManual(){try{const input={number:document.getElementById('je-number').value,date:document.getElementById('je-date').value||getJalaliNumeric(),voucherType:document.getElementById('je-voucher-type').value,reference:document.getElementById('je-reference').value,description:document.getElementById('je-desc').value,lines:jeCollectRows()};const editId=document.getElementById('je-edit-voucher-id')?.value;const v=editId?jeUpdateDraft(editId,input):jeCreateDraft(input);alert('پیش‌نویس سند '+v.number+' ذخیره شد.');jeClearManualForm();renderJournal()}catch(e){alert(e.message)}}
-function jePostUi(id){try{jePost(id);renderJournal()}catch(e){alert(e.message)}}
-function jeReverseUi(id){const why=prompt('علت برگشت سند:','اصلاح ثبت');if(why===null)return;try{jeReverse(id,getJalaliNumeric(),why);renderJournal()}catch(e){alert(e.message)}}
+function jePostUi(id){return jeTransitionUi(id,'submit','برای بازبینی')}
+function jeReverseUi(id){const why=prompt('علت برگشت سند:','اصلاح ثبت');if(why===null)return false;if(!String(why).trim()){alert('دلیل برگشت الزامی است.');return false;}return jeTransitionUi(id,'reverse',why)}
 function jeCopyVoucherUi(id){try{const v=jeCopyVoucherToDraft(id,getJalaliNumeric());alert('کپی سند به پیش‌نویس '+v.number+' ایجاد شد.');renderJournal()}catch(e){alert(e.message)}}
-function jeDeleteUi(id){if(!confirm('پیش‌نویس حذف شود؟'))return;try{jeDeleteDraft(id);renderJournal()}catch(e){alert(e.message)}}
-function jeStatusLabel(v){return v==='draft'?'پیش‌نویس':v==='posted'?'قطعی':v==='reversed'?'برگشت‌شده':v}
+async function jeDeleteUi(id){
+ const why=prompt('دلیل حذف پیش‌نویس (حذف فقط در حالت آزمون):');
+ if(why===null)return false;
+ if(!String(why).trim()){alert('دلیل حذف الزامی است.');return false;}
+ if(!confirm('حذف از طریق سرور انجام و snapshot ممیزی نگهداری می‌شود. ادامه؟'))return false;
+ try{
+  const engine=window.FinoraPostingEngine;
+  if(!engine||typeof engine.deleteVoucher!=='function')throw new Error('دروازهٔ سرور برای حذف سند در دسترس نیست.');
+  const out=await engine.deleteVoucher(id,why);
+  if(!out||out.ok!==true||out.deleted!==id)throw new Error('سرور حذف سند را تأیید نکرد.');
+  if(typeof pullAll==='function')await pullAll();
+  refreshAllSurfaces();
+  alert('پیش‌نویس حذف شد و snapshot ممیزی حفظ شد.');
+  return true;
+ }catch(e){alert('حذف انجام نشد: '+String(e.persian||e.message||e));return false;}
+}
+function jeStatusLabel(v){return({draft:'پیش‌نویس',submitted:'در انتظار بازبینی',reviewed:'بازبینی‌شده',rejected:'ردشده',posted:'قطعی',reversed:'برگشت‌شده'})[v]||v}
 function jeTypeLabel(v){return({manual:'عادی',adjustment:'اصلاحی',opening:'افتتاحیه',closing:'اختتامیه',copy:'کپی',reversal:'برگشت'})[v]||v||'عادی'}
 // ── صف‌های بازبینی و قطعی‌سازی (فاز ۲ ادامه) ────────────────────────────────
 // صف از وضعیت سند پاسخ می‌دهد: submitted ⇒ منتظر بازبینی، reviewed ⇒ منتظر
@@ -139,28 +163,33 @@ function renderJournalQueues(){
  if(fc)fc.textContent=Number(finalize.count).toLocaleString('fa-IR');
 }
 // اقدام‌های صف. اگر مسیر سرور در دسترس نباشد، صریح خطا می‌دهد — نه نوشتن محلی.
-function jeTransitionUi(voucherId,action,reason){
- if(!requireWrite())return false;
- const v=getMyJournalVouchers().find(x=>x.id===voucherId);
- if(!v){alert('سند پیدا نشد.');return false;}
+async function jeTransitionUi(voucherId,action,reason){
+ if(!voucherId){alert('شناسهٔ سند نامعتبر است.');return false;}
+ if(typeof jeServerTransition!=='function'){
+  alert('دروازهٔ سرور گردش سند در دسترس نیست؛ وضعیت محلی تغییر داده نشد.');
+  return false;
+ }
+ let result;
  try{
-  if(typeof jeServerTransition==='function'){jeServerTransition(voucherId,action,reason);}
-  else{
-   // مسیر بدون سرور: همان گراف محلی، فقط برای محیط آزمون/آفلاین.
-   if(action==='submit'&&v.status!=='draft')throw new Error('فقط سند موقت قابل ارجاع است.');
-   if(action==='review'&&v.status!=='submitted')throw new Error('فقط سند ارسال‌شده قابل بازبینی است.');
-   if(action==='finalize'&&!['submitted','reviewed'].includes(v.status))throw new Error('این سند قابل قطعی‌سازی نیست.');
-   v.status=action==='submit'?'submitted':action==='review'?'reviewed':action==='finalize'?'posted':'draft';
-   v.statusChangedAt=new Date().toISOString();
-   if(reason)v.statusReason=reason;
-  }
-  saveDatastore();refreshAllSurfaces();return true;
- }catch(e){alert('اقدام انجام نشد: '+String(e.message||e));return false;}
+  result=await jeServerTransition(voucherId,action,reason);
+  if(!result||result.ok!==true)throw new Error('سرور انتقال وضعیت را تأیید نکرد.');
+ }catch(e){
+  alert('اقدام توسط سرور انجام نشد: '+String(e.persian||e.message||e));
+  return false;
+ }
+ try{
+  if(typeof pullAll==='function')await pullAll();
+  refreshAllSurfaces();
+  return true;
+ }catch(e){
+  alert('سرور اقدام را تأیید کرد، اما تازه‌سازی داده‌ها ناموفق بود. پیش از تکرار، صفحه را تازه‌سازی کنید.');
+  return false;
+ }
 }
 window.jeSubmitUi=function(id){return jeTransitionUi(id,'submit','برای بازبینی')};
 window.jeReviewUi=function(id){return jeTransitionUi(id,'review','بازبینی شد')};
 window.jeFinalizeUi=function(id){return jeTransitionUi(id,'finalize','')};
-window.jeRejectUi=function(id){const r=prompt('دلیل رد سند:');if(r===null)return false;return jeTransitionUi(id,'reject',r)};
+window.jeRejectUi=function(id){const r=prompt('دلیل رد سند:');if(r===null)return false;if(!String(r).trim()){alert('دلیل رد الزامی است.');return false;}return jeTransitionUi(id,'reject',r)};
 // ── حالت آزمون: بنر از سرور خوانده می‌شود (فاز ۵) ──────────────────────────
 // پرچم در سرور است، نه در localStorage. نسخهٔ قبلی پرچم محلی را می‌خواند؛
 // هر کسی با کنسول مرورگر می‌توانست روشنش کند و هیچ نوشتنی سنجیده نمی‌شد.
@@ -173,7 +202,7 @@ function renderTestModeBanner(){
 }
 window.finoraRenderTestModeBanner=renderTestModeBanner;
 function renderJournal(){
- ensureJournalView();renderJournalQueues();renderTestModeBanner();if(!currentUser)return;if(typeof afEnsureAccountingP0Compatibility==='function')afEnsureAccountingP0Compatibility();jeEnsureDefaultProfiles();const body=document.getElementById('je-vouchers'),vs=getMyJournalVouchers().slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));if(body)body.innerHTML=vs.length?vs.map(v=>'<tr><td>'+esc(v.number)+'</td><td>'+jeDateCell(v)+'</td><td>'+esc(jeTypeLabel(v.voucherType))+'</td><td>'+esc(v.reference||'—')+'</td><td>'+esc(v.description)+'</td><td>'+esc(jeStatusLabel(v.status))+'</td><td>'+Number(v.totalDebit).toLocaleString('fa-IR')+'</td><td>'+Number(v.totalCredit).toLocaleString('fa-IR')+'</td><td>'+esc(v.sourceType||'manual')+'</td><td>'+(v.status==='draft'?'<button class="btn btn-success btn-inline" onclick="jePostUi(\''+v.id+'\')">قطعی</button> '+(v.sourceType==='manual'&&!v.sourceId?'<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\''+v.id+'\')">ویرایش موقت</button> ':'')+'<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\''+v.id+'\')">حذف موقت</button> ':v.status==='posted'?(v.sourceType==='manual'&&!v.sourceId&&v.voucherType!=='reversal'?'<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\''+v.id+'\')">برگشت به موقت</button> <button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\''+v.id+'\')">ابطال</button> ':'<button class="btn btn-secondary btn-inline" onclick="jeReverseUi(\''+v.id+'\')">سند معکوس</button> '):'')+'<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\''+v.id+'\')">کپی</button></td></tr>').join(''):'<tr><td colspan="10" class="af-empty">سندی ثبت نشده است.</td></tr>';
+ ensureJournalView();renderJournalQueues();renderTestModeBanner();if(!currentUser)return;if(typeof afEnsureAccountingP0Compatibility==='function')afEnsureAccountingP0Compatibility();jeEnsureDefaultProfiles();const body=document.getElementById('je-vouchers'),vs=getMyJournalVouchers().slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));if(body)body.innerHTML=vs.length?vs.map(v=>'<tr><td>'+esc(v.number)+'</td><td>'+jeDateCell(v)+'</td><td>'+esc(jeTypeLabel(v.voucherType))+'</td><td>'+esc(v.reference||'—')+'</td><td>'+esc(v.description)+'</td><td>'+esc(jeStatusLabel(v.status))+'</td><td>'+Number(v.totalDebit).toLocaleString('fa-IR')+'</td><td>'+Number(v.totalCredit).toLocaleString('fa-IR')+'</td><td>'+esc(v.sourceType||'manual')+'</td><td>'+(v.status==='draft'?'<button class="btn btn-success btn-inline" onclick="jeSubmitUi(\''+v.id+'\')">ارسال برای بازبینی</button> '+(v.sourceType==='manual'&&!v.sourceId?'<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\''+v.id+'\')">ویرایش موقت</button> ':'')+'<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\''+v.id+'\')">حذف موقت</button> ':v.status==='posted'?(v.sourceType==='manual'&&!v.sourceId&&v.voucherType!=='reversal'?'<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\''+v.id+'\')">برگشت به موقت</button> <button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\''+v.id+'\')">ابطال</button> ':'<button class="btn btn-secondary btn-inline" onclick="jeReverseUi(\''+v.id+'\')">سند معکوس</button> '):'')+'<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\''+v.id+'\')">کپی</button></td></tr>').join(''):'<tr><td colspan="10" class="af-empty">سندی ثبت نشده است.</td></tr>';
  const tb=document.getElementById('je-trial'),rows=jeTrialBalance();if(tb)tb.innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.title)+'</td><td>'+x.debit.toLocaleString('fa-IR')+'</td><td>'+x.credit.toLocaleString('fa-IR')+'</td><td>'+x.balance.toLocaleString('fa-IR')+'</td></tr>').join(''):'<tr><td colspan="5" class="af-empty">گردشی وجود ندارد.</td></tr>';
  const d=document.getElementById('je-date');if(d&&!d.value)d.value=getJalaliNumeric();if(!document.querySelector('#je-lines .je-line')){jeAddRow();jeAddRow()}jeUpdateTotals();if(typeof renderDocumentManagement==='function')renderDocumentManagement();
 }
