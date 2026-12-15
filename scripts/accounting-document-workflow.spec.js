@@ -182,6 +182,22 @@ async function installHarness(page,server){
    server.voucherEvents.push({action:'return_to_draft',voucherId:id,reason,snapshot,snapshotBytes});
    return {ok:true,voucherId:id,to:'draft',sourceReset:!!source,snapshotBytes};
  });
+ await page.exposeFunction('qaF0DeleteDraftVoucher',async args=>{
+   server.rpcCount++;
+   const id=String(args.p_voucher_id||''),reason=String(args.p_reason||'').trim();
+   if(!reason)return {error:{message:'FINORA_REASON_REQUIRED',code:'P0001'}};
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row||!['draft','submitted','reviewed','rejected'].includes(row.data.status))
+     return {error:{message:'FINORA_VOUCHER_NOT_DELETABLE',code:'P0001'}};
+   const from=row.data.status;
+   const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id);
+   const dims=[...server.records.values()].filter(x=>x.collection==='journalLineDimensions'&&x.data.voucherId===id);
+   server.records.delete('journalVouchers|'+id);
+   lines.forEach(x=>server.records.delete('journalLines|'+x.id));
+   dims.forEach(x=>server.records.delete('journalLineDimensions|'+x.id));
+   server.voucherEvents.push({action:'delete',voucherId:id,from,reason});
+   return {ok:true,deleted:id,from,linesDeleted:lines.length};
+ });
  await page.exposeFunction('qaF0DeleteVoucher',async args=>{
    server.rpcCount++;
    if(!server.testMode)return {error:{message:'FINORA_TEST_MODE_REQUIRED',code:'P0001'}};
@@ -269,6 +285,7 @@ async function authenticatedMockBrowser(page){
      }
      if(name==='finora_voucher_transition'){const r=await window.qaF0VoucherTransition(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name==='finora_voucher_return_to_draft'){const r=await window.qaF0ReturnVoucherToDraft(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_voucher_delete'){const r=await window.qaF0DeleteDraftVoucher(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name==='finora_voucher_direct_delete'){const r=await window.qaF0DeleteVoucher(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name!=='finora_sync_records')throw Error('Unexpected RPC '+name);
      const w=await window.qaF0Write(args);return {data:null,error:w.error||null};
