@@ -18,7 +18,7 @@ function fakeServer(){
   ['accounts','A_BUY',{code:'5101',title:'خرید',systemRole:'purchase_default',postingAllowed:true,active:true}],
   ['accounts','A_AP',{code:'2101',title:'پرداختنی',systemRole:'payable_control',postingAllowed:true,active:true}],
  ])records.set(collection+'|'+id,{collection,id,data:copy(data)});
- return {records,failNext:false,failCount:0,rpcCount:0};
+ return {records,failNext:false,failCount:0,rpcCount:0,voucherEvents:[],testMode:false};
 }
 // سرور واقعی آرتیکل و تفصیلی آرتیکل را با هم ذخیره می‌کند؛ بدون تفصیلی،
 // برگشت/اصلاح سند پس از بازخوانی با «تفصیلی الزامی» شکست می‌خورد.
@@ -108,6 +108,99 @@ async function installHarness(page,server){
    const src=server.records.get(sourceKey);
    if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
    return {ok:true,edited:true,voucherId,status:'posted'};
+ });
+ // RPCهای گردش voucher در این شبیه‌ساز نیز server-authoritative هستند.
+ await page.exposeFunction('qaF0VoucherTransition',async args=>{
+   server.rpcCount++;
+   if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
+   const id=String(args.p_voucher_id||''),action=String(args.p_action||''),reason=String(args.p_reason||'').trim();
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row)return {error:{message:'FINORA_VOUCHER_NOT_FOUND',code:'P0002'}};
+   const from=String(row.data.status||'');
+   const next={submit:'submitted',review:'reviewed',reject:'rejected',finalize:'posted',reverse:'reversed'}[action];
+   const allowed={submit:['draft'],review:['submitted'],reject:['submitted','reviewed'],finalize:['reviewed'],reverse:['posted']}[action]||[];
+   if(!next||!allowed.includes(from))return {error:{message:'FINORA_VOUCHER_TRANSITION_INVALID',code:'P0001'}};
+   if(action==='reverse'&&!reason)return {error:{message:'FINORA_REVERSAL_REASON_REQUIRED',code:'P0001'}};
+   const snapshot=copy(row.data);
+   if(action==='reverse'){
+     const originalLines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id);
+     const reversalId='RV-'+id+'-'+(server.voucherEvents.length+1);
+     const reversalNumber='RV-'+(server.voucherEvents.length+1);
+     server.records.set('journalVouchers|'+reversalId,{collection:'journalVouchers',id:reversalId,data:copy({
+       ...row.data,id:reversalId,number:reversalNumber,finalNumber:reversalNumber,status:'posted',
+       sourceType:'reversal',sourceId:id,sourceVersion:1,voucherType:'reversal',isReversal:true,
+       reversalOf:id,reversalReason:reason,postedAt:new Date().toISOString()
+     })});
+     originalLines.forEach((line,i)=>{
+       const lineId=reversalId+'-'+(i+1);
+       server.records.set('journalLines|'+lineId,{collection:'journalLines',id:lineId,data:copy({
+         ...line.data,id:lineId,voucherId:reversalId,lineNo:i+1,
+         debit:Number(line.data.credit||0),credit:Number(line.data.debit||0),
+         description:'برگشت: '+String(line.data.description||'')
+       })});
+       [...server.records.values()].filter(x=>x.collection==='journalLineDimensions'&&x.data.journalLineId===line.id)
+         .forEach((dimension,j)=>{
+           const dimId=lineId+'-D'+(j+1);
+           server.records.set('journalLineDimensions|'+dimId,{collection:'journalLineDimensions',id:dimId,data:copy({
+             ...dimension.data,id:dimId,voucherId:reversalId,journalLineId:lineId
+           })});
+         });
+     });
+     row.data.status='reversed';row.data.reversalVoucherId=reversalId;
+     row.data.reversedAt=new Date().toISOString();row.data.statusReason=reason;
+     server.voucherEvents.push({action,voucherId:id,reason,snapshot,reversalVoucherId:reversalId});
+     return {ok:true,from,to:'reversed',reversalVoucherId:reversalId};
+   }
+   row.data.status=next;row.data.statusChangedAt=new Date().toISOString();
+   if(action==='submit'){row.data.submittedBy='FINORA_F0_FIXTURE_ONLY';row.data.submittedAt=new Date().toISOString();}
+   if(action==='review'){row.data.reviewedBy='FINORA_F0_FIXTURE_ONLY';row.data.reviewedAt=new Date().toISOString();}
+   if(action==='reject'){row.data.statusReason=reason;row.data.rejectedBy='FINORA_F0_FIXTURE_ONLY';}
+   if(action==='finalize'){
+     row.data.finalizedBy='FINORA_F0_FIXTURE_ONLY';row.data.postedAt=new Date().toISOString();
+     row.data.finalNumber='F-'+(server.voucherEvents.length+1);row.data.number=row.data.finalNumber;
+   }
+   server.voucherEvents.push({action,voucherId:id,reason,snapshot});
+   return {ok:true,from,to:next,finalNumber:row.data.finalNumber||null};
+ });
+ await page.exposeFunction('qaF0ReturnVoucherToDraft',async args=>{
+   server.rpcCount++;
+   if(!server.testMode)return {error:{message:'FINORA_TEST_MODE_REQUIRED',code:'P0001'}};
+   const id=String(args.p_voucher_id||''),reason=String(args.p_reason||'').trim();
+   if(!reason)return {error:{message:'FINORA_REASON_REQUIRED',code:'P0001'}};
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row||row.data.status!=='posted')return {error:{message:'FINORA_VOUCHER_NOT_REOPENABLE',code:'P0001'}};
+   const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id).map(copy);
+   const snapshot={voucher:copy(row.data),lines};
+   row.data.status='draft';
+   ['finalNumber','postedAt','postedBy','finalizedBy','reviewedBy','reviewedAt','submittedBy','submittedAt'].forEach(k=>delete row.data[k]);
+   const sourceMap={sale:'invoices',purchase:'purchases',payment:'payments',receipt:'payments',expense:'expenses',income:'expenses'};
+   const source=sourceMap[row.data.sourceType]&&row.data.sourceId
+     ?server.records.get(sourceMap[row.data.sourceType]+'|'+row.data.sourceId):null;
+   if(source){source.data.accountingStatus='draft';source.data.documentStatus='draft';source.data.journalVoucherId=id;}
+   const snapshotBytes=JSON.stringify(snapshot).length;
+   server.voucherEvents.push({action:'return_to_draft',voucherId:id,reason,snapshot,snapshotBytes});
+   return {ok:true,voucherId:id,to:'draft',sourceReset:!!source,snapshotBytes};
+ });
+ await page.exposeFunction('qaF0DeleteVoucher',async args=>{
+   server.rpcCount++;
+   if(!server.testMode)return {error:{message:'FINORA_TEST_MODE_REQUIRED',code:'P0001'}};
+   const id=String(args.p_voucher_id||''),reason=String(args.p_reason||'').trim();
+   if(!reason)return {error:{message:'FINORA_REASON_REQUIRED',code:'P0001'}};
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row||row.data.status!=='draft')return {error:{message:'FINORA_VOUCHER_NOT_DELETABLE',code:'P0001'}};
+   const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id).map(copy);
+   const dims=[...server.records.values()].filter(x=>x.collection==='journalLineDimensions'&&x.data.voucherId===id).map(copy);
+   const snapshot={voucher:copy(row.data),lines,dimensions:dims};
+   const sourceMap={sale:'invoices',purchase:'purchases',payment:'payments',receipt:'payments',expense:'expenses',income:'expenses'};
+   const source=sourceMap[row.data.sourceType]&&row.data.sourceId
+     ?server.records.get(sourceMap[row.data.sourceType]+'|'+row.data.sourceId):null;
+   server.records.delete('journalVouchers|'+id);
+   [...server.records.values()].filter(x=>(x.collection==='journalLines'||x.collection==='journalLineDimensions')&&x.data.voucherId===id)
+     .forEach(x=>server.records.delete(x.collection+'|'+x.id));
+   if(source){source.data.accountingStatus='draft';source.data.documentStatus='draft';source.data.journalVoucherId=null;}
+   const snapshotBytes=JSON.stringify(snapshot).length;
+   server.voucherEvents.push({action:'delete',voucherId:id,reason,snapshot,snapshotBytes});
+   return {ok:true,deleted:id,sourceReset:!!source,snapshotBytes};
  });
  await page.exposeFunction('qaF0Stock',async args=>{
    server.stockMoves=server.stockMoves||[];
