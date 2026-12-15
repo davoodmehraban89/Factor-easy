@@ -218,6 +218,19 @@
     const id=String(voucherId||''),why=String(reason||'').trim();
     if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
     if(!why)throw engineError('FINORA_REASON_REQUIRED');
+    requireFinoraCapability(['create','configure']);
+    let result;
+    try{
+      result=await rpc('finora_voucher_delete',{p_voucher_id:id,p_reason:why},opts&&opts.timeoutMs);
+    }catch(e){throw voucherWorkflowNotApplied(e,'finora_voucher_delete','FINORA_VOUCHER_DELETE_NOT_APPLIED');}
+    if(!result||result.ok!==true||result.deleted!==id)
+      throw engineError('FINORA_VOUCHER_DELETE_UNCONFIRMED','server did not confirm deletion');
+    return {...result,engine:ENGINE,atomic:true};
+  }
+  async function deleteVoucherDirect(voucherId,reason,opts){
+    const id=String(voucherId||''),why=String(reason||'').trim();
+    if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
+    if(!why)throw engineError('FINORA_REASON_REQUIRED');
     requireFinoraCapability(['configure','finalize']);
     let result;
     try{
@@ -417,5 +430,5 @@
       throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
     return {...result,engine:ENGINE,atomic:true};
   }
-  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,postSale,updateSourceEvent,stockMove,inventoryApprove,inventoryApproveError,reverseVoucher,transitionVoucher,returnVoucherToDraft,deleteVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,postSale,updateSourceEvent,stockMove,inventoryApprove,inventoryApproveError,reverseVoucher,transitionVoucher,returnVoucherToDraft,deleteVoucher,deleteVoucherDirect,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();
