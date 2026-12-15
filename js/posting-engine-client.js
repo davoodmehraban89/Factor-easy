@@ -171,11 +171,12 @@
     review:['review','approve'],
     reject:['review','approve'],
     finalize:['finalize','configure'],
-    reverse:['finalize','configure']
+    reverse:['finalize','configure'],
+    return_to_draft:['create','configure']
   };
   const VOUCHER_ACTION_TARGET={
     submit:'submitted',review:'reviewed',reject:'rejected',
-    finalize:'posted',reverse:'reversed'
+    finalize:'posted',reverse:'reversed',return_to_draft:'draft'
   };
   function voucherWorkflowNotApplied(e,fn,code){
     const msg=String((e&&(e.detail||e.message))||'');
