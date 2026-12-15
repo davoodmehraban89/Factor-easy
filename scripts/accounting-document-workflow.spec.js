@@ -117,8 +117,8 @@ async function installHarness(page,server){
    const row=server.records.get('journalVouchers|'+id);
    if(!row)return {error:{message:'FINORA_VOUCHER_NOT_FOUND',code:'P0002'}};
    const from=String(row.data.status||'');
-   const next={submit:'submitted',review:'reviewed',reject:'rejected',finalize:'posted',reverse:'reversed'}[action];
-   const allowed={submit:['draft'],review:['submitted'],reject:['submitted','reviewed'],finalize:['reviewed'],reverse:['posted']}[action]||[];
+   const next={submit:'submitted',review:'reviewed',reject:'rejected',finalize:'posted',reverse:'reversed',return_to_draft:'draft'}[action];
+   const allowed={submit:['draft'],review:['submitted'],reject:['submitted','reviewed'],finalize:['reviewed'],reverse:['posted'],return_to_draft:['submitted','rejected']}[action]||[];
    if(!next||!allowed.includes(from))return {error:{message:'FINORA_VOUCHER_TRANSITION_INVALID',code:'P0001'}};
    if(action==='reverse'&&!reason)return {error:{message:'FINORA_REVERSAL_REASON_REQUIRED',code:'P0001'}};
    const snapshot=copy(row.data);
@@ -155,6 +155,7 @@ async function installHarness(page,server){
    if(action==='submit'){row.data.submittedBy='FINORA_F0_FIXTURE_ONLY';row.data.submittedAt=new Date().toISOString();}
    if(action==='review'){row.data.reviewedBy='FINORA_F0_FIXTURE_ONLY';row.data.reviewedAt=new Date().toISOString();}
    if(action==='reject'){row.data.statusReason=reason;row.data.rejectedBy='FINORA_F0_FIXTURE_ONLY';}
+   if(action==='return_to_draft'){['submittedBy','submittedAt','reviewedBy','reviewedAt','rejectedBy'].forEach(k=>delete row.data[k]);row.data.statusReason=reason;}
    if(action==='finalize'){
      row.data.finalizedBy='FINORA_F0_FIXTURE_ONLY';row.data.postedAt=new Date().toISOString();
      row.data.finalNumber='F-'+(server.voucherEvents.length+1);row.data.number=row.data.finalNumber;
