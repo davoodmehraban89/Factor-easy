@@ -6,7 +6,7 @@ function ensureJournalView(){
  <div id="je-totals" class="af-hint" style="margin:10px 0;font-weight:700"></div><input type="hidden" id="je-edit-voucher-id" value=""><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-secondary" onclick="jeAddRow()">＋ آرتیکل</button><button id="je-save-draft-button" class="btn btn-success" onclick="jeSaveManual()">ثبت پیش‌نویس</button><button id="je-cancel-edit-button" class="btn btn-secondary" onclick="jeClearManualForm()" style="display:none">انصراف از ویرایش</button></div></div>
  <div class="card no-print" id="je-queues">
 <h3>صف کار سند</h3>
-<p class="af-hint">این دو صف نشان می‌دهند کدام سند منتظر شماست. سندی که در صف بازبینی است باید بازبینی شود و سندی که در صف قطعی‌سازی است باید قطعی یا رد شود. تنظیم اجباری بودن این دو مرحله در سطح هر شرکت است.</p>
+<p class="af-hint">این صف‌ها وضعیت اسناد منتظر بازبینی، قطعی‌سازی و بازگشت برای اصلاح را نشان می‌دهند. تنظیم اجباری بودن بازبینی در سطح هر شرکت اعمال می‌شود.</p>
 <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
  <div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>منتظر بازبینی</b><span class="badge badge-warning" id="je-review-count">۰</span></div>
@@ -15,6 +15,10 @@ function ensureJournalView(){
  <div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>منتظر قطعی‌سازی</b><span class="badge badge-warning" id="je-finalize-count">۰</span></div>
   <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ رسمی</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-finalize-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
+ </div>
+ <div>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>اسناد ردشده</b><span class="badge badge-warning" id="je-rejected-count">۰</span></div>
+  <div class="table-responsive"><table><thead><tr><th>شماره</th><th>تاریخ رسمی</th><th>شرح</th><th>مبلغ</th><th>عملیات</th></tr></thead><tbody id="je-rejected-queue"><tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr></tbody></table></div>
  </div>
 </div>
 </div>
@@ -134,18 +138,19 @@ function jeDateCell(v){
    '<div style="font-size:10px;color:var(--text-muted)">صدور: '+esc(issue)+'</div>';
 }
 
-function jeQueueRows(status, action, actionLabel){
+function jeQueueRows(status, action, actionLabel, options={}){
  const companyId=jeQueueCompanyId();
  const rows=getMyJournalVouchers().filter(v=>(!companyId||v.companyId===companyId)&&v.status===status);
  if(!rows.length)return {html:'<tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr>',count:0};
  // بدون هندلر inline: شناسه و اقدام در data-* می‌نشینند و یک شنوندهٔ واگذارشده
- // آن‌ها را می‌خواند. هندلر inline پویا با سیاست CSP سازگار نیست و گارد
- // build-pages آن را رد می‌کند — و درست هم می‌کند.
+ // آن‌ها را می‌خواند. هندلر inline پویا با سیاست CSP سازگار نیست.
  return {count:rows.length,html:rows.map(v=>'<tr data-voucher="'+esc(v.id)+'"><td>'+esc(v.number||v.draftNumber||'—')+
   '</td><td>'+jeDateCell(v)+'</td><td>'+esc(v.description||'—')+
   '</td><td>'+Number(v.totalDebit||0).toLocaleString('fa-IR')+
   '</td><td><button class="btn btn-success btn-inline" data-je-queue-action="'+action+'" data-je-queue-id="'+esc(v.id)+'">'+actionLabel+'</button> '+
-  '<button class="btn btn-danger btn-inline" data-je-queue-action="reject" data-je-queue-id="'+esc(v.id)+'">رد</button></td></tr>').join('')};
+  (options.showReturn?'<button class="btn btn-secondary btn-inline" data-je-queue-action="return_to_draft" data-je-queue-id="'+esc(v.id)+'">پس‌گرفتن</button> ':'')+
+  (options.showReject===false?'':'<button class="btn btn-danger btn-inline" data-je-queue-action="reject" data-je-queue-id="'+esc(v.id)+'">رد</button>')+
+  '</td></tr>').join('')};
 }
 // شنوندهٔ واگذارشده: یک‌بار نصب می‌شود، برای هر دو صف کار می‌کند.
 function jeInstallQueueDelegation(){
@@ -157,18 +162,21 @@ function jeInstallQueueDelegation(){
   if(action==='review')jeReviewUi(id);
   else if(action==='finalize')jeFinalizeUi(id);
   else if(action==='reject')jeRejectUi(id);
+  else if(action==='return_to_draft')jeReturnRejectedToDraftUi(id);
  });
 }
 function renderJournalQueues(){
  if(!currentUser)return;
  jeInstallQueueDelegation();
- const review=jeQueueRows('submitted','review','تأیید بازبینی');
+ const review=jeQueueRows('submitted','review','تأیید بازبینی',{showReturn:true});
  const finalize=jeQueueRows('reviewed','finalize','قطعی‌سازی');
- const rb=document.getElementById('je-review-queue'),fb=document.getElementById('je-finalize-queue');
- if(rb)rb.innerHTML=review.html;if(fb)fb.innerHTML=finalize.html;
- const rc=document.getElementById('je-review-count'),fc=document.getElementById('je-finalize-count');
+ const rejected=jeQueueRows('rejected','return_to_draft','بازگشت به پیش‌نویس',{showReject:false});
+ const rb=document.getElementById('je-review-queue'),fb=document.getElementById('je-finalize-queue'),xb=document.getElementById('je-rejected-queue');
+ if(rb)rb.innerHTML=review.html;if(fb)fb.innerHTML=finalize.html;if(xb)xb.innerHTML=rejected.html;
+ const rc=document.getElementById('je-review-count'),fc=document.getElementById('je-finalize-count'),xc=document.getElementById('je-rejected-count');
  if(rc)rc.textContent=Number(review.count).toLocaleString('fa-IR');
  if(fc)fc.textContent=Number(finalize.count).toLocaleString('fa-IR');
+ if(xc)xc.textContent=Number(rejected.count).toLocaleString('fa-IR');
 }
 // اقدام‌های صف. اگر مسیر سرور در دسترس نباشد، صریح خطا می‌دهد — نه نوشتن محلی.
 async function jeTransitionUi(voucherId,action,reason){
@@ -198,6 +206,7 @@ window.jeSubmitUi=function(id){return jeTransitionUi(id,'submit','برای با�
 window.jeReviewUi=function(id){return jeTransitionUi(id,'review','بازبینی شد')};
 window.jeFinalizeUi=function(id){return jeTransitionUi(id,'finalize','')};
 window.jeRejectUi=function(id){const r=prompt('دلیل رد سند:');if(r===null)return false;if(!String(r).trim()){alert('دلیل رد الزامی است.');return false;}return jeTransitionUi(id,'reject',r)};
+window.jeReturnRejectedToDraftUi=function(id){const r=prompt('دلیل بازگشت سند به پیش‌نویس:');if(r===null)return false;if(!String(r).trim()){alert('دلیل بازگشت الزامی است.');return false;}return jeTransitionUi(id,'return_to_draft',r)};
 // ── حالت آزمون: بنر از سرور خوانده می‌شود (فاز ۵) ──────────────────────────
 // پرچم در سرور است، نه در localStorage. نسخهٔ قبلی پرچم محلی را می‌خواند؛
 // هر کسی با کنسول مرورگر می‌توانست روشنش کند و هیچ نوشتنی سنجیده نمی‌شد.
