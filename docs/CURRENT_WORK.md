@@ -15,7 +15,7 @@
 | Quality / Security روی main | هر دو موفق؛ runs `49281890392` / `49281890390` |
 | Release gate روی main | runهای تازه `49437455943` و مشابه آن‌ها `skipped`؛ هیچ promotion gate موفقی برای این SHA ثبت نشده |
 | Deploy gated Pages | `49437464727` = `skipped`; انتشار عمومی هنوز تأیید نشده |
-| PR #375 | مستنداتی؛ head `fba1592566c4f56b92d51e8704be2148caa4327e`; Quality و Security موفق؛ برای تولید SHA تازهٔ main آمادهٔ ادغام کنترل‌شده |
+| PR #375 | مستنداتی؛ آخرین ویرایش صف اجرایی در همین شاخه؛ Quality/Security باید روی آخرین head تکمیل شوند؛ فقط پس از موفقیت دقیق همان head ادغام شود |
 | PR #374 | باز؛ head `4950e894ad472e63fe17baeccf76c81e3fce69c1`; Quality `49435444077` شش Job موفق؛ Security `49435443970` موفق |
 | PR #376 | باز؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`; Quality `49436070085` شش Job موفق؛ Security `49436070079` شامل CodeQL و release safety موفق |
 | PR #373 | باز؛ head `8adc15157a66f3e50616569975aaeda8634aee77`; base قدیمی؛ mergeable=false |
@@ -49,7 +49,7 @@
 
 - آخرین main: `887c4791bf0158c670158e0bb35ec956eb64c5e1`. Quality و Security روی همین SHA موفق‌اند.
 - با وجود آن، Release gate runهای `49437455943` (و چند run مجاور) به‌صورت `skipped` پایان یافته‌اند؛ Deploy gated Pages run `49437464727` نیز `skipped` است. این شکست تست محصول نیست؛ promotion/deploy اصلاً اجرا نشده است.
-- PR #375 مستنداتی، روی SHA `fba1592566c4f56b92d51e8704be2148caa4327e` و هر دو CI آن سبز است. هدف آن ایجاد SHA تازهٔ main و run ID جدید برای مسیر gated deployment است. پیش از ادغام، فقط diff مستندات و mergeability همین head را بازبینی کن؛ هیچ کد اجرایی یا Supabase را تغییر نده.
+- PR #375 مستنداتی است و هدف آن ایجاد SHA تازهٔ main و run ID جدید برای مسیر gated deployment است. پس از هر ویرایش این سند، CI همان head دوباره اجرا می‌شود؛ فقط نتیجهٔ دقیق آخرین head ملاک ادغام است. پیش از ادغام، فقط diff مستندات و mergeability را بازبینی کن؛ هیچ کد اجرایی یا Supabase را تغییر نده.
 - پس از ادغام کنترل‌شدهٔ #375، Quality و Security را روی SHA جدید بخوان؛ Release gate باید یک Job موفق با artifact همان SHA تولید کند؛ سپس Deploy باید از همان run دقیق عبور کند.
 - پس از Deploy، build stamp عمومی `finora-build` را از دامنهٔ عمومی بخوان و با SHA/build خروجی Pages تطبیق بده. اگر gate دوباره skipped شد، به‌جای تکرار بی‌هدف PR، شرط و event payload workflow را تشخیص بده و اصلاح مستقل workflow را با CI بساز.
 - پذیرش ورود روی دستگاه مالک (R16) مستقل و باز می‌ماند؛ Deploy موفق جایگزین شاهد دستگاه واقعی نیست.
