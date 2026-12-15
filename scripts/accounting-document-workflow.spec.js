@@ -549,6 +549,22 @@ test('journal lifecycle fails closed when the server transition bridge is absent
  expect(await page.evaluate(()=>getMyJournalVouchers().find(x=>x.id==='JV-FAIL-CLOSED').status)).toBe('draft');
 });
 
+test('journal lifecycle blocks transition when pending draft sync fails',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-SYNC-FAIL',{collection:'journalVouchers',id:'JV-SYNC-FAIL',data:{
+  id:'JV-SYNC-FAIL',companyId:'QA_CO',status:'draft',sourceType:'manual',sourceId:'',ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{
+  syncPending=true;syncRunning=false;syncLastError=null;
+  runSync=async()=>{syncPending=false;syncLastError=new Error('QA sync denied');return false;};
+ });
+ const result=await page.evaluate(async()=>await jeSubmitUi('JV-SYNC-FAIL'));
+ expect(result).toBe(false);
+ expect(server.rpcCount).toBe(0);
+ expect(server.records.get('journalVouchers|JV-SYNC-FAIL').data.status).toBe('draft');
+});
+
 test('rejected voucher returns to draft through the transition RPC',async({page})=>{
  const server=fakeServer();
  server.records.set('journalVouchers|JV-WITHDRAW',{collection:'journalVouchers',id:'JV-WITHDRAW',data:{
