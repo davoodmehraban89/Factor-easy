@@ -153,6 +153,23 @@ async function main() {
   check('TM-05', 'روشن‌کردن یک شرکت، شرکت دیگر را روشن نمی‌کند',
     co1On === true && co2Off === false, `CO1=${co1On} CO2=${co2Off}`);
 
+  // حالت آزمون به‌تنهایی مجوز حسابداری نیست؛ هر دو RPC پرخطر باید
+  // اختیار configure/finalize را در خود سرور بررسی کنند.
+  await seedPosted('AUTH-RETURN', {co: CO1});
+  await seedPosted('AUTH-DELETE', {co: CO1});
+  await setSession(db, {uid: ACCOUNTANT, license: 'on'});
+  const unauthorizedReturn = await attempt(() => db.query(
+    `select public.finora_voucher_return_to_draft('AUTH-RETURN','تلاش بدون اختیار') r`));
+  const unauthorizedDelete = await attempt(() => db.query(
+    `select public.finora_voucher_direct_delete('AUTH-DELETE','تلاش بدون اختیار') r`));
+  check('TM-05A', 'عضو فاقد configure/finalize نمی‌تواند RPC بازگشایی یا حذف مستقیم را دور بزند',
+    !unauthorizedReturn.ok && /FINORA_CAPABILITY_REQUIRED/.test(unauthorizedReturn.error)
+    && !unauthorizedDelete.ok && /FINORA_CAPABILITY_REQUIRED/.test(unauthorizedDelete.error)
+    && (await statusOf('AUTH-RETURN'))?.status === 'posted'
+    && (await statusOf('AUTH-DELETE'))?.status === 'posted',
+    `return=${unauthorizedReturn.error} delete=${unauthorizedDelete.error}`);
+  await setSession(db, {uid: OWNER, license: 'on'});
+
   // ================= ۴) در حالت روشن، عمل‌ها مجازند =================
   await seedPosted('P1', {co: CO1});
   const back = await attempt(() => db.query(
