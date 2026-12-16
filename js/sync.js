@@ -18,7 +18,7 @@ function getMySettings(){
 }
 // ---------- Cloud data layer (Supabase). UI code keeps using `datastore`; this layer syncs it. ----------
 const syncSnap=new Map();
-let syncTimer=null,syncRunning=false,syncAgain=false,syncPending=false,syncFailCount=0;
+let syncTimer=null,syncRunning=false,syncAgain=false,syncPending=false,syncFailCount=0,syncLastError=null;
 
 function keyOfRecord(coll,item){return coll==='settings'?'main':String(item&&item.id!=null?item.id:'');}
 function stripOwner(item){const c=Object.assign({},item);delete c.ownerUserId;return c;}
@@ -73,9 +73,9 @@ function computeDiff(){
 }
 function scheduleSync(ms){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,ms);}
 async function runSync(){
-  if(!currentUser)return;
-  if(syncRunning){syncAgain=true;return;}
-  syncRunning=true;
+  if(!currentUser)return false;
+  if(syncRunning){syncAgain=true;return false;}
+  syncRunning=true;syncLastError=null;
   try{
     let guardLoops=0;
     do{
@@ -99,9 +99,12 @@ async function runSync(){
     if(syncPending){scheduleSync(500);}else{setSyncBadge('saved');}
     // انتقال دادهٔ قدیمی فقط با تأیید طرف سرور «انجام‌شده» اعلام می‌شود.
     try{settleLegacyMigration();}catch(e){console.error('legacy settle failed',e);}
+    return !syncPending;
   }catch(err){
+    syncLastError=err;
     console.error('sync error',err);
     await handleSyncError(err);
+    return false;
   }finally{syncRunning=false;}
 }
 async function handleSyncError(err){
@@ -131,7 +134,7 @@ function saveDatastore(){
     pullAll().then(()=>refreshAllSurfaces()).catch(()=>{});
     return false;
   }
-  syncPending=true;setSyncBadge('saving');scheduleSync(300);
+  syncLastError=null;syncPending=true;setSyncBadge('saving');scheduleSync(300);
   return true;
 }
 window.addEventListener('beforeunload',e=>{if(syncPending){e.preventDefault();e.returnValue='';}});
