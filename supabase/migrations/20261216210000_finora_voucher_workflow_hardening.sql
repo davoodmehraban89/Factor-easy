@@ -393,6 +393,15 @@ as $$
      and exists (
        select 1 from public.organization_members m
         where m.organization_id=r.organization_id and m.user_id=auth.uid() and m.status='active')
+     and case p_queue
+       when 'review' then public.finora_voucher_has_any(
+         r.organization_id,auth.uid(),'accounting',array['read','review','approve'])
+       when 'finalize' then public.finora_voucher_has_any(
+         r.organization_id,auth.uid(),'accounting',array['read','finalize','configure'])
+       when 'drafts' then public.finora_voucher_has_any(
+         r.organization_id,auth.uid(),'accounting',array['read','create','configure'])
+       else false
+     end
      and (
        (p_queue='review' and r.data->>'status'='submitted')
        or (p_queue='finalize' and r.data->>'status'='reviewed')
@@ -554,6 +563,9 @@ begin
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
 
+  if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
+  end if;
   perform public.finora_require_test_mode(v_rec.org,v_rec.company,'بازگشت سند قطعی به موقت');
   if v_rec.status<>'posted' then
     raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: فقط سند قطعی به موقت برمی‌گردد (وضعیت %)',v_rec.status;
@@ -641,6 +653,9 @@ begin
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
 
+  if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
+  end if;
   perform public.finora_require_test_mode(v_rec.org,v_rec.company,'حذف مستقیم سند');
   v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
 
