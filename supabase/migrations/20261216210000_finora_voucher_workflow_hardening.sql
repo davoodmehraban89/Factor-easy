@@ -97,8 +97,9 @@ begin
      or (v_rec.source_type='manual' and v_rec.source_id<>'') then
     raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN';
   end if;
-  if v_rec.is_reversal and (v_rec.source_type<>'reversal'
-       or v_rec.voucher_type<>'reversal' or v_rec.source_id='') then
+  if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
+     or (v_rec.voucher_type='reversal') is distinct from v_rec.is_reversal
+     or (v_rec.is_reversal and v_rec.source_id='') then
     raise exception 'FINORA_REVERSAL_VOUCHER_INVALID';
   end if;
 
