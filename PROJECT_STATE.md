@@ -567,3 +567,49 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - PR #376 به دلیل نصب‌نبودن Migrationهای گردش در Production و drift تاریخچهٔ Migration، برای انتشار/ادغام عملیاتی مجاز نیست؛ رفع drift، آزمون محیط مستقل و مجوز صریح مالک لازم است.
 - بازبینی مستقل GitHub هنوز ثبت نشده است. برای تغییرات دفتر و مانده، بازبینی مستقل و آزمون معتبر همچنان شرط پذیرش است.
 - Supabase Production در این نوبت فقط read-only باقی ماند؛ هیچ DDL/DML، `db push`، `migration repair` یا تغییر داده انجام نشد.
+
+
+### 2026-12-16 — درخواست مالک برای شروع تکمیل و ادغام V1
+- مالک: «استارت تکمیل رفع نواقص و ادغام رو بزن بر اساس بسته پیشنهادی». دامنه: تثبیت وضعیت انتشار، تکمیل هسته حسابداری و چرخه اسناد، آشتی migration، خزانه/انبار، قوانین ایران و پذیرش V1، با ترتیب صف زنده در `docs/CURRENT_WORK.md`؛ دامنه جدید خارج V1 اضافه نشود.
+- GitHub main بازخوانی‌شده `f69f8bd706977258cf2d922c4248566b240587ed`؛ Quality `49441944591` شش Job موفق، Security `49441944558` موفق (Dependency review skipped)، Gate `49443333087` موفق با artifact همان SHA، Deploy `49443382575` موفق. PR #375 ادغام شده؛ تغییر main نسبت به `887c479` صرفاً مستندات است. بازخوانی مستقیم build-stamp عمومی در ابزار وب موفق نبود؛ پذیرش دستگاه مالک باز است.
+- PR #374 head `4950e894ad472e63fe17baeccf76c81e3fce69c1` باز/mergeable، Quality `49435444077` و Security `49435443970` موفق. بازبینی مستقل diff و گیت مالی پیش از ادغام لازم است. PR #376 تا آزمون محیط مستقل و حل drift و مجوز مجزا برای Production مسدود است.
+- این درخواست مجوز ضمنی DDL/DML، schema/RLS/Auth/roles/grants، تغییر تاریخچه مالی یا اجرای Migration روی Production نیست. در این نشست هیچ تغییر Production انجام نشده و اعداد drift از آخرین ممیزی ثبت‌شده‌اند، نه بررسی زنده جدید.
+
+#### شاهد اجرایی بسته اول — بازبینی #374
+- diff سه فایل `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js` بازخوانی شد. نقص‌های قابل بازتولید با fixture: سطر dimension غیر COUNTERPARTY با شناسه مشترک وارد دفتر می‌شد؛ `includeDrafts` وضعیت rejected را هم می‌پذیرفت. اعتبار شرکت انتخابی نیز در نامزد #374 از دست رفته بود و آرگومان شرکت در summary نادیده گرفته می‌شد.
+- آزمون رگرسیون `379fc7ed45f39689954418a2e43c672f8ef93fb0` و اصلاح `0d689745c62a0df962658658148cc5fd38d30b3c` مستقیماً در شاخه PR #374 ثبت شدند. آزمون شامل سند ردشده و بُعد نادرست در سناریوی چک دریافتی است؛ اصلاح، وضعیت مجاز و نوع بُعد، اعتبار شرکت و مرز صریح آرتیکل/بُعد را کنترل می‌کند. آزمون مستقل هنوز اجرا نشده؛ خطای DNS در کلون مستقیم GitHub. ادعای RED/GREEN اجرایی یا پذیرش مالی نمی‌شود.
+- PR مستنداتی #377 برای ثبت درخواست و اصلاح صف ساخته شد. هر دو PR تا موفقیت CI روی آخرین head و بازخوانی mergeability باز می‌مانند. هیچ merge یا تغییر Production انجام نشده؛ صف جاری در CURRENT_WORK §2 است.
+
+
+### 2026-12-16 — تطبیق گزارش نهایی ایجنت Phase 1 و بازخوانی مستقل
+
+- منبع مالک: `FINAL-REPORT.fa-1.md`. خلاصهٔ ممیزی با حفظ مرزهای شاهد در `docs/audits/2026-12-16/phase1-agent-final-report.md` ثبت شد. حکم منبع: Phase 1 (Voucher RPC Security) = BLOCKED / پذیرفته‌نشده؛ Phase 2 متوقف.
+- گزارش worktree را `work/phase1-voucher-rpc-security-20261206` در HEAD برابر `f69f8bd706977258cf2d922c4248566b240587ed` ثبت می‌کند: ۱۸ tracked، ۱۸ untracked، staged صفر؛ patch tracked برابر 380,006 bytes با SHA-256 `e86af3414721d17677a8b08eb9715d22d0ccee2c322686fcfc2c4e290dea93bc`. گزارش صریحاً می‌گوید commit/push/PR/merge/deploy انجام نشده و patch پیش/پس از آزمون‌ها byte-identical است.
+- مسیر worktree و evidence package در دستگاه Remote Desktop مرتبط قرار دارد؛ دستگاه هنگام این تطبیق offline بود. فایل‌های خام و ۱۸+۱۸ تغییر بازیابی/بازبینی نشدند. هیچ کد یا Migration از روی خلاصه بازسازی یا به مخزن منتقل نشد.
+- شواهد محلی گزارش‌شده: raw apply 136/136 روی PostgreSQL 17.12 تازه؛ stock 19/19؛ linked-source 19/19؛ voucher RPC security 84/84؛ client entrypoint 25/25؛ allocator دو process مستقل با شماره‌های 1 و 2 و race counter صفر؛ 47 فایل Node با 174 pass؛ syntax 60 JS module و 81 MJS؛ پنج workflow و parse چهار Migration. این‌ها اثبات Supabase tracker، PostgREST/JWT، Browser تازه، Migration rollback یا Production نیستند.
+- موانع پذیرش: duplicate timestamp `20261207000000` و نبود آزمون Supabase CLI/tracker؛ نبود rollback واقعی Migration روی clone؛ دو FK محلی NOT VALID؛ بازبینی `SECURITY DEFINER` و organization/owner scope؛ legacy sync و atomicity مسیر چک؛ نبود concurrency برای source workflow/HTTP replay/stock/browser؛ نبود CI/بازبینی مستقل و PostgREST/Browser نهایی. تعارض ساعت host و تاریخ authoritative نیز ثبت شده است.
+- بازخوانی read-only تازهٔ Supabase Production: ۸۳ ردیف Migration؛ آخرین `20261212120733_finora_working_books`. از توابع هدفمند فقط دو overload `finora_sync_records` پیدا شدند؛ RPCهای Phase 1 و توابع `finora_reopen_all_posted`، `finora_period_status`، `finora_official_date_for` و `finora_test_mode_set` در Production پیدا نشدند. Probe هدفمند FKهای عمومی مرتبط با voucher نتیجه‌ای نداشت. این به معنی صحت candidate/local SQL نیست؛ فقط ثابت می‌کند توابع مورد نگرانی در این لحظه در Production دیده نشدند.
+- GitHub live: main `f69f8bd706977258cf2d922c4248566b240587ed`; Quality `49441944591` و Security `49441944558` موفق؛ Release gate `49443333087` و Pages `49443382575` موفق؛ public build-stamp readback هنوز مستقل تأیید نشده.
+- PR #374 head `0d689745c62a0df962658658148cc5fd38d30b3c`: Quality `49726157111` شش Job موفق، Security `49726157243` موفق؛ log مرورگر 317 pass و suiteهای تکمیلی 15/9/5 pass را نشان می‌دهد. PR هنوز merge نشده.
+- PR #377 در حال ثبت همین گزارش/صف است؛ head آن با ویرایش اسناد تغییر می‌کند و CI دقیق head جدید لازم است. PR #378 guard destructive migration reset را به target دقیق و GitHub Actions/CI محدود می‌کند؛ head جدید `2cfc6eff2138667f5e3be829355ec6b7201c9062` هنوز CI تازه لازم دارد (head قبلی `6943e0e` سبز بود).
+- هیچ Production write، DDL/DML، migration repair/db push، تغییر schema/RLS/Auth/role/grant، تغییر تاریخچهٔ مالی یا Phase 2 انجام نشد. صف واحد و اولین اقدام بعدی فقط در `docs/CURRENT_WORK.md §۲` است.
+
+### 2026-12-16 — دستور تازهٔ مالک: اجرای پیوسته تا تکمیل فازها و PRها
+
+- درخواست صریح مالک: «استارت کار رو بزن، اصلاحات رو شروع کن. کار رو پیش ببر. این فازبندی ها رو تموم کنیم. این پی آرها رو ... هرچی پی آر هست میخوام که ببری جلو».
+- این دستور، برنامهٔ پنج‌مرحله‌ای V1 که مالک در ۷ دسامبر ۲۰۲۶ مجاز کرده بود را دوباره تأیید و به‌صورت اجرایی مطالبه می‌کند: از وضعیت واقعی شروع کن، blockerها را فعالانه ببند، اصلاح/آزمون/بازبینی/ادغام را ادامه بده و کار را صرفاً به گزارش یا صف‌سازی محدود نکن. پنج مسئولیت معماری، پیاده‌سازی، UX، QA و امنیت/انتشار توسط سرپرست و به‌صورت پیاپی انجام می‌شود؛ ابزار زیرایجنت/دستگاه محلی در این نشست در دسترس نبود، پس اجرای موازی ادعا نمی‌شود.
+- مجوز جاری شامل اصلاح کد، تست، ساخت Migration candidate، آزمون روی PostgreSQL/Supabase disposable، branch/PR، بازبینی و ادغام پس از گیت‌های واقعی و سیاست branch protection است. Phase 2 به‌عنوان کار دائماً لغوشده تلقی نمی‌شود؛ اما گیت پذیرش Phase 1 باید واقعاً بسته شود و تا آن زمان هیچ عملیات وابستهٔ ناسازگار/پرریسک روی دفتر قطعی اجرا نمی‌شود. کارهای مستقل و امن هم‌زمان در صف ادامه می‌یابند.
+- **مرزهای بدون تغییر:** این دستور به‌تنهایی مجوز DDL/DML، db push، migration repair، تغییر schema/RLS/Auth/role/grant، تغییر داده یا تاریخچهٔ مالی، cutover، اعمال Migration روی Supabase Production یا انتشار Production نیست. Production فقط read-only می‌ماند تا مجوز جداگانهٔ مشخص برای عملیات/پروژه/پنجره صادر شود. اسناد قطعی با reversal/correction قابل ردیابی اصلاح می‌شوند، نه بازنویسی.
+- مبنای زندهٔ آغاز اجرا: main=f69f8bd706977258cf2d922c4248566b240587ed. در لحظهٔ شروع، #377 و #378 روی headهای دقیق خود Quality/Security موفق و mergeable بودند؛ #374 و #376 CI قبلی موفق داشتند اما base آن‌ها از main جدید عقب‌تر بود و پیش از هر ادغام باید بازبینی/تطبیق شوند. #373 و #370 قرمز/عقب‌افتاده، #352 و #291 و زنجیرهٔ قدیمی‌تر Draft/وابسته‌اند و بدون بررسی وابستگی ادغام نمی‌شوند.
+- ترتیب اجرا: (۱) ایمن‌سازی گیت destructive migration و ثبت درخواست/صف؛ (۲) بازبینی و ادغام مستقل #374 پس از اجرای گیت‌ها روی مبنای فعلی؛ (۳) تکمیل #376 فقط همراه قرارداد سرور/Migration و آزمون‌های واقعی candidate، نه صرفاً تغییر کلاینت؛ (۴) بازیابی یا بازتولید مستقل blockerهای Phase 1 با provenance و آزمون‌های Postgres/CLI/tracker/PostgREST/JWT/rollback/Browser/concurrency؛ (۵) ادامهٔ Phase 2–5 طبق playbook و triage همهٔ PRهای باز به‌صورت دسته‌های وابسته/مستقل. هیچ PR قدیمی صرفاً برای کم‌کردن تعداد، merge یا بسته نمی‌شود.
+- این checkpoint توسط سرپرست در مخزن GitHub و با ابزارهای مستقیم انجام می‌شود؛ Remote Desktop در این نشست دستگاه متصل در دسترس نداشت. نتیجهٔ هر بسته باید با SHA و run/job واقعی در docs/CURRENT_WORK.md ثبت شود.
+
+
+### 2026-12-16 — ادغام گیت ایمنی Migration و آغاز اجرای کد
+
+- PR #378 با head دقیق `2cfc6eff2138667f5e3be829355ec6b7201c9062` و Quality/Security موفق، با squash در commit `421653e68c6086f54c564d132712c83b10af85b0` ادغام شد.
+- CI روی head PR، job `migration-apply-database` را با PostgreSQL 17.12 دورریختنی اجرا کرد: ۱۳۳/۱۳۳ فایل SQL اعمال، صفر شکست، ۳ گیت جداسازی سازمان موفق. گیت‌های منفی، حذف GITHUB_ACTIONS/CI/opt-in، پایگاه‌داده/host/service نامعتبر را رد کردند.
+- این نتیجه اجرای raw SQL روی DB خالی است؛ اثبات Supabase CLI migration tracker، حل timestamp تکراری، rollback واقعی یا همسانی با Production نیست. Production هیچ تغییری نکرد.
+- main پس از ادغام: `421653e68c6086f54c564d132712c83b10af85b0`. در اولین بازخوانی push checks، static-quality و CodeQL هنوز در حال اجرا بودند؛ نتیجهٔ نهایی باید جداگانه بازخوانی شود.
+- PR #377 به‌دلیل جلو رفتن main دیگر mergeable نیست؛ checkpoint مستندات روی branch تازهٔ مبتنی بر main فعلی بازسازی و به‌صورت PR جایگزین ارائه می‌شود. هیچ history rewrite یا force-push انجام نمی‌شود.
+- اجرای اصلاحات کد از این checkpoint آغاز می‌شود: ابتدا #374 روی مبنای فعلی با آزمون دقیق، سپس #376 همراه بررسی قراردادهای SQL/RPC و رفع blockerهای امنیتی Phase 1. PRهایی که صریحاً Draft/DO NOT MERGE یا وابسته‌اند بدون بستن وابستگی‌ها ادغام نمی‌شوند.
