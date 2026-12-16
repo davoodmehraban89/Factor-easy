@@ -49,8 +49,11 @@ begin
   if p_action not in ('submit','review','reject','finalize','reverse','return_to_draft') then
     raise exception 'FINORA_OPERATION_INVALID: %', p_action;
   end if;
-  if p_action in ('reject','reverse','return_to_draft')
-     and coalesce(btrim(p_reason),'') = '' then
+  if p_action='reverse' and coalesce(btrim(p_reason),'')='' then
+    raise exception 'FINORA_REVERSAL_REASON_REQUIRED';
+  end if;
+  if p_action in ('reject','return_to_draft')
+     and coalesce(btrim(p_reason),'')='' then
     raise exception 'FINORA_REASON_REQUIRED';
   end if;
 
