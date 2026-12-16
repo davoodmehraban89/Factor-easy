@@ -212,7 +212,7 @@ returns text
 language plpgsql
 security definer
 set search_path = public
-as $
+as $fn$
 declare
   v_uid uuid := auth.uid();
   v_orig record;
@@ -309,7 +309,7 @@ begin
      and d.collection='journalLineDimensions';
 
   return v_new;
-end $;
+end $fn$;
 
 revoke all on function public.finora_post_reversal_event(text,uuid,uuid,text) from public, anon, authenticated;
 
@@ -325,7 +325,7 @@ returns text
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $fn$
 declare
   v_company text;
   v_fiscal text;
@@ -352,7 +352,7 @@ begin
   get diagnostics v_rows=row_count;
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
   return v_next::text;
-end $;
+end $fn$;
 
 revoke all on function public.finora_voucher_assign_final_number_for(text,uuid,uuid)
   from public, anon, authenticated;
@@ -595,7 +595,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = public
-as $
+as $fn$
 declare
   v_uid uuid := auth.uid();
   v_rec record;
@@ -676,7 +676,7 @@ begin
   return jsonb_build_object('ok',true,'deleted',p_voucher_id,'from',v_rec.status,
     'linesDeleted',v_lines,'dimensionsDeleted',v_dims,'sourceReset',v_source_reset,
     'snapshotBytes',length(v_snapshot::text));
-end $;
+end $fn$;
 
 comment on function public.finora_voucher_direct_delete(text,text) is
   'حذف مستقیم در حالت آزمون با قفل ردیف، reset تأییدشدهٔ منبع و حذف tenant-scoped.';
