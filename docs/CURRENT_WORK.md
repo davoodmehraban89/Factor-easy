@@ -11,7 +11,7 @@
 | مورد | وضعیت واقعی |
 |---|---|
 | `main` | `421653e68c6086f54c564d132712c83b10af85b0` — squash merge PR #378 |
-| PR #378 | <badge color="success">MERGED</badge> Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
+| PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
 | PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
 | PR #376 | باز؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ Quality/Security قبلی موفق؛ باید diff و RPC/Migration compatibility روی مبنای فعلی بازبینی شود |
