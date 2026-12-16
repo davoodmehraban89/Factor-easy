@@ -23,26 +23,24 @@ function counterpartyLedgerLines(contactId,companyId){
  if(!contactId||!companyId)return [];
  const type=counterpartyDimensionType();
  if(!type)return [];
- const values=new Set(getMyDimensionValues().filter(v=>v.dimensionTypeId===type.id).map(v=>v.id));
  // مقدار بُعد ممکن است خودِ شناسهٔ طرف‌حساب باشد یا یک مقدار dimensionValue
  // هم‌نام؛ هر دو پذیرفته می‌شود چون نگاشت قدیمی و جدید با هم زندگی می‌کنند.
  const ids=new Set([contactId]);
  try{getMyDimensionValues().filter(v=>v.dimensionTypeId===type.id&&(v.title||'')===(getMyContacts().find(c=>c.id===contactId)?.name||'')).forEach(v=>ids.add(v.id))}catch(_){}
- const dims=getMyJournalLineDimensions().filter(d=>ids.has(d.dimensionValueId));
+ const dims=getMyJournalLineDimensions().filter(d=>d.dimensionTypeId===type.id&&ids.has(d.dimensionValueId)&&(!d.companyId||d.companyId===companyId));
  if(!dims.length)return [];
  const byLine=new Map(dims.map(d=>[d.journalLineId,d]));
  const voucherById=new Map(getMyJournalVouchers().filter(v=>v.companyId===companyId).map(v=>[v.id,v]));
- return getMyJournalLines().filter(l=>byLine.has(l.id)&&voucherById.has(l.voucherId))
+ return getMyJournalLines().filter(l=>byLine.has(l.id)&&voucherById.has(l.voucherId)&&(!l.companyId||l.companyId===companyId))
   .map(l=>({line:l,voucher:voucherById.get(l.voucherId)}));
 }
-function counterpartyLedgerSummary(contactId,includeDrafts){
- const companyId=dashboardCompanyId();
+function counterpartyLedgerSummary(contactId,includeDrafts,companyId=dashboardCompanyId()){
  const scoped=getMyCompanies().some(r=>r.id===companyId)?companyId:'';
  if(!scoped)return {totalDebit:0,totalCredit:0,balance:0,lineCount:0,draftCount:0,pendingCount:0,available:false};
  const rows=counterpartyLedgerLines(contactId,scoped);
  const finalStates=['posted','reversed'];
  const draftStates=['draft','submitted','reviewed'];
- const counted=rows.filter(r=>includeDrafts||finalStates.includes(r.voucher.status));
+ const counted=rows.filter(r=>finalStates.includes(r.voucher.status)||(includeDrafts&&draftStates.includes(r.voucher.status)));
  const totalDebit=counted.reduce((n,r)=>n+Number(r.line.debit||0),0);
  const totalCredit=counted.reduce((n,r)=>n+Number(r.line.credit||0),0);
  // سند برگشت (reversal) و سند برگشت‌خورده هر دو در دفتر می‌مانند؛ خالصشان صفر
@@ -67,10 +65,12 @@ function draftMarker(status){
 
 function contactOperationalSummary(contactId,companyId){
  companyId=companyId||dashboardCompanyId();
- const sales=getMyInvoices().filter(r=>r.contactId===contactId&&r.companyId===companyId);
- const purchases=getMyPurchases().filter(r=>r.supplierId===contactId&&r.companyId===companyId);
- const cheques=getMyCheques().filter(r=>r.contactId===contactId&&r.companyId===companyId);
- const payments=paymentVisibleRecords().filter(r=>(r.contactId===contactId||r.supplierId===contactId)&&r.companyId===companyId);
+ const validCompany=!!companyId&&getMyCompanies().some(r=>r.id===companyId);
+ const scoped=r=>validCompany&&r.companyId===companyId;
+ const sales=getMyInvoices().filter(r=>r.contactId===contactId&&scoped(r));
+ const purchases=getMyPurchases().filter(r=>r.supplierId===contactId&&scoped(r));
+ const cheques=getMyCheques().filter(r=>r.contactId===contactId&&scoped(r));
+ const payments=paymentVisibleRecords().filter(r=>(r.contactId===contactId||r.supplierId===contactId)&&scoped(r));
  // A source record is operationally posted only when its linked journal voucher
  // is posted in this same company. Keep the company boundary explicit.
  const linkedPosted=r=>{const v=jeSourceVoucher(r);return v?.status==='posted'&&v.companyId===companyId;};
@@ -107,7 +107,7 @@ function contactOperationalSummary(contactId,companyId){
  // Derive cheque effects from the same dimensioned journal lines used by the
  // counterparty ledger. This keeps the operational summary and ledger aligned.
  const ledgerRows=counterpartyLedgerLines(contactId,companyId);
- const vouchers=getMyJournalVouchers().filter(v=>v.companyId===companyId);
+ const vouchers=getMyJournalVouchers().filter(scoped);
  const chequeIds=cheques.map(r=>String(r.id||'')).filter(Boolean);
  const sourceVouchers=vouchers.filter(v=>v.sourceType==='cheque_event'&&chequeIds.some(id=>String(v.sourceId||'').startsWith(id+':')));
  const sourceVoucherIds=new Set(sourceVouchers.map(v=>String(v.id)));
