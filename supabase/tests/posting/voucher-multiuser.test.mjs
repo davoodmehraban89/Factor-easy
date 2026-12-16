@@ -267,7 +267,7 @@ await as(FINALIZER);
 const directDraftFinalize = await attempt(() => transition('V4-DRAFT-JUMP', 'finalize', null));
 check('MU-14A', 'حتی با requireReview=false پرش مستقیم draft→posted رد می‌شود',
   !directDraftFinalize.ok && /TRANSITION_INVALID/.test(directDraftFinalize.error)
-  && (await statusOf('V4-DRAFT-JUMP')) === 'draft',
+  && (await statusOf('V4-DRAFT-JUMP')).s === 'draft',
   directDraftFinalize.error || 'پرش مستقیم پذیرفته شد');
 await putVoucher('V4', PREPARER);
 await as(PREPARER); await attempt(() => transition('V4', 'submit', null));
@@ -305,7 +305,7 @@ check('MU-17', 'helperهای privileged فقط از داخل دروازهٔ SECU
 
 -- ---- MU-18: اسناد منبع از گردش عمومی دفتر عبور نمی‌کنند
 await as(PREPARER);
-await putVoucher('V-SOURCE', {sourceType:'sale',sourceId:'INV-SOURCE'});
+await putVoucher('V-SOURCE', PREPARER, {sourceType:'sale',sourceId:'INV-SOURCE'});
 const sourceTransition = await attempt(() => transition('V-SOURCE','submit',null));
 const sourceDelete = await attempt(() => db.query(
   `select public.finora_voucher_delete($1,$2)`, ['V-SOURCE','حذف آزمایشی']));
