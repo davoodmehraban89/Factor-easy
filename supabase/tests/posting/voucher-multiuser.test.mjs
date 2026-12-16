@@ -320,8 +320,8 @@ const sourceTransition = await attempt(() => transition('V-SOURCE','submit',null
 const sourceDelete = await attempt(() => db.query(
   `select public.finora_voucher_delete($1,$2)`, ['V-SOURCE','حذف آزمایشی']));
 check('MU-18', 'سند منبع فقط از دروازهٔ ماژول خودش گردش/حذف می‌شود',
-  !sourceTransition.ok && /SOURCE_WORKFLOW_USE_ORIGIN/.test(sourceTransition.error)
-  && !sourceDelete.ok && /SOURCE_DELETE_USE_ORIGIN/.test(sourceDelete.error),
+  !sourceTransition.ok && /FINORA_SOURCE_WORKFLOW_USE_ORIGIN/.test(sourceTransition.error)
+  && !sourceDelete.ok && /FINORA_SOURCE_DELETE_USE_ORIGIN/.test(sourceDelete.error),
   `${sourceTransition.error} | ${sourceDelete.error}`);
 
 // ---- MU-19: metadataی برگشت باید در هر سه فیلد سازگار باشد
@@ -333,9 +333,82 @@ await putVoucher('V-REVERSAL-FLAG-MISMATCH', PREPARER,
   {sourceType:'reversal',sourceId:'V1',voucherType:'reversal',isReversal:false});
 const badFlag = await attempt(() => transition('V-REVERSAL-FLAG-MISMATCH','submit',null));
 check('MU-19', 'sourceType/voucherType/isReversal ناسازگار از دروازهٔ گردش عبور نمی‌کنند',
-  !badType.ok && /REVERSAL_VOUCHER_INVALID/.test(badType.error)
-  && !badFlag.ok && /REVERSAL_VOUCHER_INVALID/.test(badFlag.error),
+  !badType.ok && /FINORA_REVERSAL_VOUCHER_INVALID/.test(badType.error)
+  && !badFlag.ok && /FINORA_REVERSAL_VOUCHER_INVALID/.test(badFlag.error),
   `${badType.error} | ${badFlag.error}`);
+
+// ---- MU-20: صف هر مرحله فقط برای نقش مجاز همان مرحله قابل مشاهده است ----
+await db.query(`update public.member_module_permissions set capabilities=array['review']
+  where member_id='bbbbbbbb-0000-4000-8000-000000000004'`);
+await as(OUTSIDER);
+const reviewOnly = await db.query(`select * from public.finora_voucher_queue($1,$2,'review')`,[PREPARER,CO]);
+const finalizeHidden = await db.query(`select * from public.finora_voucher_queue($1,$2,'finalize')`,[PREPARER,CO]);
+check('MU-20', 'دارندهٔ فقط review صف بازبینی را می‌بیند، نه صف قطعی‌سازی را',
+  reviewOnly.rows.some(x=>x.voucher_id==='V3') && finalizeHidden.rows.length===0,
+  `review=${reviewOnly.rows.map(x=>x.voucher_id)} finalize=${finalizeHidden.rows.map(x=>x.voucher_id)}`);
+
+// ---- MU-21: شناسهٔ تکراری میان دو سازمان عضو مشترک مبهم است ----
+const ORG2='0f000000-0000-4000-8000-000000000002';
+await db.query(`insert into public.organizations(id,name,status,owner_user_id)
+  values($1,'سازمان دوم','active',$2) on conflict do nothing`,[ORG2,OUTSIDER]);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+  values('bbbbbbbb-0000-4000-8000-000000000021',$1,$2,'active',false) on conflict do nothing`,[ORG2,PREPARER]);
+await putVoucher('V-AMBIGUOUS',PREPARER);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-AMBIGUOUS',$3::jsonb)`,
+  [OUTSIDER,ORG2,JSON.stringify({id:'V-AMBIGUOUS',companyId:CO,fiscalYearId:FY,status:'draft',
+    createdBy:PREPARER,totalDebit:1000,totalCredit:1000})]);
+await as(PREPARER);
+const ambiguous = await attempt(()=>transition('V-AMBIGUOUS','submit',null));
+check('MU-21', 'شناسهٔ سند تکراری در دو سازمان عضو مشترک، مبهم و غیرقابل انتقال است',
+  !ambiguous.ok && /FINORA_VOUCHER_ID_AMBIGUOUS/.test(ambiguous.error),ambiguous.error);
+
+// ---- MU-22: برگشتِ سند برگشت‌شده مجاز نیست ----
+await putVoucher('V-REVERSAL-POSTED',PREPARER,
+  {status:'posted',sourceType:'reversal',sourceId:'V5',voucherType:'reversal',isReversal:true});
+await as(FINALIZER);
+const reverseAgain = await attempt(()=>transition('V-REVERSAL-POSTED','reverse','برگشت دوباره'));
+check('MU-22', 'سند برگشت‌شده دوباره قابل برگشت نیست',
+  !reverseAgain.ok && /FINORA_REVERSAL_NOT_REVERSIBLE/.test(reverseAgain.error),reverseAgain.error);
+
+// ---- MU-23: conflict در update باید کل انتقال و ممیزی را متوقف کند ----
+await as(PREPARER);
+await putVoucher('V-CONFLICT',PREPARER);
+await db.exec(`
+  create or replace function public.finora_test_suppress_voucher_update()
+  returns trigger language plpgsql as $$
+  begin
+    if old.collection='journalVouchers' and old.id='V-CONFLICT' then return null; end if;
+    return new;
+  end $$;
+  drop trigger if exists finora_test_suppress_voucher_update on public.records;
+  create trigger finora_test_suppress_voucher_update before update on public.records
+    for each row execute function public.finora_test_suppress_voucher_update();
+`);
+const versionConflict = await attempt(()=>transition('V-CONFLICT','submit',null));
+await db.exec('drop trigger if exists finora_test_suppress_voucher_update on public.records;');
+check('MU-23', 'به‌روزرسانی صفرردیفی با خطای version conflict رد می‌شود',
+  !versionConflict.ok && /FINORA_VOUCHER_VERSION_CONFLICT/.test(versionConflict.error),versionConflict.error);
+
+// ---- MU-24: گاردهای داخلی سازندهٔ برگشت هم قابل آزمون‌اند ----
+await db.exec(`
+  create or replace function public.finora_test_reversal_helper(p_id text)
+  returns text language plpgsql security definer as $$
+  begin
+    perform public.finora_post_reversal_event(p_id,
+      '0f000000-0000-4000-8000-000000000001'::uuid,
+      'aaaaaaaa-0000-4000-8000-000000000001'::uuid,'آزمون داخلی');
+    return 'ok';
+  exception when others then return SQLERRM; end $$;
+`);
+await putVoucher('V-NOT-POSTED',PREPARER);
+await putVoucher('V-ALREADY-REVERSED',PREPARER,{status:'posted',reversalVoucherId:'JVR-EXISTING'});
+const notPostedGuard=(await db.query(`select public.finora_test_reversal_helper($1) e`,['V-NOT-POSTED'])).rows[0].e;
+const alreadyReversedGuard=(await db.query(`select public.finora_test_reversal_helper($1) e`,['V-ALREADY-REVERSED'])).rows[0].e;
+check('MU-24', 'گارد داخلی برگشت فقط سند قطعی و برگشت‌نخورده را می‌پذیرد',
+  /FINORA_ONLY_POSTED_REVERSIBLE/.test(notPostedGuard)
+  && /FINORA_ALREADY_REVERSED/.test(alreadyReversedGuard),
+  `notPosted=${notPostedGuard} alreadyReversed=${alreadyReversedGuard}`);
 
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(x => !x.ok);
