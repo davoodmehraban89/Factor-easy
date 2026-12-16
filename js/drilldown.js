@@ -183,7 +183,7 @@ function counterpartyLedgerBlock(summary){
  const diff=summary.ledgerDifference;
  const sign=v=>v>0?'بدهکار':v<0?'بستانکار':'تسویه';
  const pending=w.pendingCount;
- return '<div data-cp-ledger="1" data-final="'+f.balance+'" data-with-drafts="'+w.balance+'" data-diff="'+diff+'" data-draft-cheques="'+Number(summary.draftCheques||0)+'" data-draft-cheque-effect="'+Number(summary.draftChequeEffect||0)+'" '+
+ return '<div data-cp-ledger="1" data-final="'+f.balance+'" data-with-drafts="'+w.balance+'" data-final-sign="'+sign(f.balance)+'" data-with-drafts-sign="'+sign(w.balance)+'" data-diff="'+diff+'" data-draft-cheques="'+Number(summary.draftCheques||0)+'" data-draft-cheque-effect="'+Number(summary.draftChequeEffect||0)+'" '+
   'style="padding:12px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px">'+
   '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'+
    '<b>دفتر طرف‌حساب (از بُعد حسابداری):</b>'+
@@ -192,11 +192,11 @@ function counterpartyLedgerBlock(summary){
    '<button class="btn btn-ghost" id="cp-ledger-toggle" onclick="toggleCounterpartyLedgerMode()">نمایش فقط قطعی</button>'+
   '</div>'+
   '<div class="grid-kpi">'+
-   '<div class="kpi-unit"><div><div class="kpi-lbl">مانده'+' (شامل موقت)</div><div class="kpi-val" id="cp-with-drafts">'+fmt(Math.abs(w.balance))+'</div></div></div>'+
+   '<div class="kpi-unit"><div><div class="kpi-lbl" id="cp-primary-label">مانده (شامل موقت)</div><div class="kpi-val" id="cp-with-drafts">'+fmt(Math.abs(w.balance))+'</div></div></div>'+
    '<div class="kpi-unit"><div><div class="kpi-lbl">مانده قطعی</div><div class="kpi-val" id="cp-final">'+fmt(Math.abs(f.balance))+'</div></div></div>'+
    '<div class="kpi-unit"><div><div class="kpi-lbl">اختلاف (اثر اسناد موقت)</div><div class="kpi-val" id="cp-diff">'+fmt(Math.abs(diff))+'</div></div></div>'+
   '</div>'+
-  '<p class="af-hint" style="margin:8px 0 0">سمت: '+sign(w.balance)+' · '+fmt(w.lineCount)+' آرتیکل بُعدخورده'+
+  '<p class="af-hint" style="margin:8px 0 0">سمت: <span id="cp-balance-side">'+sign(w.balance)+'</span> · '+fmt(w.lineCount)+' آرتیکل بُعدخورده'+
    (w.draftCount?' · '+fmt(w.draftCount)+' سند موقت روی این حساب':'')+
    (pending?' · '+fmt(pending)+' سند در صف قطعی‌سازی شرکت':'')+'</p>'+
   (diff!==0?'<p class="af-hint" style="margin:6px 0 0">ماندهٔ رسمی (فقط قطعی) تا وقتی اسناد موقت قطعی نشوند حرکت نمی‌کند؛ اختلاف بالا همان اثر است.</p>':'')+
@@ -205,14 +205,17 @@ function counterpartyLedgerBlock(summary){
 window.toggleCounterpartyLedgerMode=function(){
  const box=document.querySelector('[data-cp-ledger]');if(!box)return;
  const btn=document.getElementById('cp-ledger-toggle'),label=document.getElementById('cp-mode-label');
+ const primaryLabel=document.getElementById('cp-primary-label'),side=document.getElementById('cp-balance-side');
  const showingFinal=box.getAttribute('data-mode')==='final';
  const next=showingFinal?'withDrafts':'final';
  box.setAttribute('data-mode',next);
  const value=Number(box.getAttribute(next==='final'?'data-final':'data-with-drafts'))||0;
  if(label)label.textContent=next==='final'?'فقط اسناد قطعی – رسمی':'شامل اسناد موقت – غیررسمی';
+ if(primaryLabel)primaryLabel.textContent=next==='final'?'مانده (فقط قطعی)':'مانده (شامل موقت)';
+ if(side)side.textContent=box.getAttribute(next==='final'?'data-final-sign':'data-with-drafts-sign')||'';
  if(btn)btn.textContent=next==='final'?'نمایش شامل موقت':'نمایش فقط قطعی';
  const kpi=document.getElementById('cp-with-drafts');
- if(kpi)kpi.style.opacity=next==='final'?'0.45':'1';
+ if(kpi)kpi.textContent=fmt(Math.abs(value));
 };
 window.openContactLedger=function(contactId){
  const c=getMyContacts().find(x=>x.id===contactId);if(!c)return;
