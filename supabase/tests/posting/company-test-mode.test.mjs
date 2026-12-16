@@ -48,7 +48,8 @@ async function boot() {
     '20261213130000_finora_company_test_mode.sql',
     // اصلاح این دور: سازمان صریح، snapshot کامل در ممیزی، reset سند منبع
     '20261213170000_finora_reopen_org_scope.sql',
-    '20261213180000_finora_delete_snapshot.sql']) {
+    '20261213180000_finora_delete_snapshot.sql',
+    '20261216210000_finora_voucher_workflow_hardening.sql']) {
     await db.exec(M(f));
   }
   await db.exec('drop trigger if exists finora_voucher_born_posted_guard on public.records;');
