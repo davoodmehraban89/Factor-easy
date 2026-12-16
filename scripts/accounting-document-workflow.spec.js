@@ -967,6 +967,13 @@ test('registered received cheque reduces receivable in with-drafts before finali
   datastore.cheques.push({id:'CHQ-REC',ownerUserId:USER,companyId,contactId,direction:'inbound',amount:100,status:'registered',journalVoucherId:'J-CHQ-REC',accountingStatus:'draft',bank:'آزمایشی',sayad_id:'TEST-REC',due_date:'2026/12/20'});
   addVoucher('J-CHQ-REC','draft','cheque_event','CHQ-REC:registration');
   addLine('L-CHQ-REC','J-CHQ-REC',ar.id,0,100);
+  // A rejected cheque voucher must not affect either balance; a different
+  // dimension type reusing the contact identifier must not enter this ledger.
+  addVoucher('J-CHQ-REJECT','rejected','cheque_event','CHQ-REC:rejected-test');
+  addLine('L-CHQ-REJECT','J-CHQ-REJECT',ar.id,0,70);
+  addVoucher('J-CHQ-WRONG-DIM','posted','cheque_event','CHQ-REC:wrong-dimension-test');
+  addLine('L-CHQ-WRONG-DIM','J-CHQ-WRONG-DIM',ar.id,0,60);
+  datastore.journalLineDimensions.find(d=>d.journalLineId==='L-CHQ-WRONG-DIM').dimensionTypeId='DT_NOT_COUNTERPARTY';
   renderContacts();openContactLedger(contactId);
  },{USER});
  const read=()=>page.evaluate(()=>{
