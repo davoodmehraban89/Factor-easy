@@ -878,7 +878,9 @@ for(const direction of ['outbound','inbound'])test('contact operational balance 
   const voucher=(id,status='posted')=>({id,ownerUserId:USER,companyId:'QA_CO',status});
   datastore.journalVouchers.push(voucher('J_TRADE'),voucher('J_OLD','reversed'),voucher('J_NEW'),voucher('J_CANCEL','reversed'),{...voucher('J_FOREIGN'),companyId:'QA_OTHER'});
   const trade={...base,id:'TRADE',supplierId:'QA_CONTACT',kind:'formal',grandTotal:1000,paymentMethod:'credit',journalVoucherId:'J_TRADE',number:'TRADE-VALID'};
-  datastore[direction==='outbound'?'purchases':'invoices']=[trade,{...trade,id:'DRAFT',number:'DRAFT-EXCLUDED',journalVoucherId:'',accountingStatus:'draft',documentStatus:'draft',grandTotal:99999},{...trade,id:'FOREIGN',number:'FOREIGN-EXCLUDED',companyId:'QA_OTHER',journalVoucherId:'J_FOREIGN',grandTotal:8000}];
+  const cashTrade={...trade,id:'CASH',number:'CASH-EXCLUDED',grandTotal:7000,paymentMethod:'cash',journalVoucherId:'J_CASH'};
+  datastore.journalVouchers.push(voucher('J_CASH'));
+  datastore[direction==='outbound'?'purchases':'invoices']=[trade,cashTrade,{...trade,id:'DRAFT',number:'DRAFT-EXCLUDED',journalVoucherId:'',accountingStatus:'draft',documentStatus:'draft',grandTotal:99999},{...trade,id:'FOREIGN',number:'FOREIGN-EXCLUDED',companyId:'QA_OTHER',journalVoucherId:'J_FOREIGN',grandTotal:8000}];
   if(direction==='inbound')datastore.invoices.push({...trade,id:'PROFORMA',number:'PROFORMA-EXCLUDED',kind:'pre_invoice'});
   datastore.payments=[
    {...base,id:'ALLOC',direction,method:'bank',amount:200,invoiceType:direction==='outbound'?'purchase':'sale',invoiceId:'TRADE'},
@@ -888,7 +890,8 @@ for(const direction of ['outbound','inbound'])test('contact operational balance 
    {...base,id:'RAW-CHEQUE',direction,method:'cheque',amount:900},
    {...base,id:'OTHER',direction,method:'bank',amount:9000,companyId:'QA_OTHER'},
    {...base,id:'UNSCOPED',direction,method:'bank',amount:5555,companyId:''},
-   {...base,id:'BADALLOC',direction,method:'bank',amount:6666,invoiceType:direction==='outbound'?'purchase':'sale',invoiceId:'FOREIGN'}
+   {...base,id:'BADALLOC',direction,method:'bank',amount:6666,reference:'BADALLOC-EXCLUDED',invoiceType:direction==='outbound'?'purchase':'sale',invoiceId:'FOREIGN'},
+   {...base,id:'DRAFT-PAYMENT',direction,method:'bank',amount:7777,reference:'DRAFT-PAYMENT-EXCLUDED',accountingStatus:'draft'}
   ];
   datastore.cheques=[{...base,id:'CHQ',direction,amount:9999,status:'registered',contactName:'خریدار آزمایشی'}];
   window.__contactBefore=JSON.stringify([datastore.invoices,datastore.purchases,datastore.payments,datastore.journalVouchers,datastore.cheques]);
@@ -900,6 +903,7 @@ for(const direction of ['outbound','inbound'])test('contact operational balance 
  const body=page.locator('#finora-drill-body');
  await expect(body.locator('[data-contact-net]')).toHaveAttribute('data-contact-net',direction==='outbound'?'-500':'500');
  await expect(body).not.toContainText('DRAFT-EXCLUDED');await expect(body).not.toContainText('FOREIGN-EXCLUDED');await expect(body).not.toContainText('PROFORMA-EXCLUDED');
+ await expect(body).not.toContainText('BADALLOC-EXCLUDED');await expect(body).not.toContainText('DRAFT-PAYMENT-EXCLUDED');
  expect(await page.evaluate(()=>JSON.stringify([datastore.invoices,datastore.purchases,datastore.payments,datastore.journalVouchers,datastore.cheques])===window.__contactBefore)).toBe(true);
  await page.evaluate(({direction,USER})=>{
   datastore.journalVouchers.push({id:'J_CHEQUE',ownerUserId:USER,companyId:'QA_CO',status:'posted'});
@@ -932,10 +936,108 @@ test('contact operational balance reflects a saved unallocated supplier payment 
  await page.evaluate(id=>finalizePaymentDocument(id),remotePayments(server)[0].id);
  await expect.poll(()=>remotePayments(server)[0]?.accountingStatus,{timeout:13000}).toBe('posted');
  await page.evaluate(()=>{switchView('view-contacts');renderContacts();openContactLedger('QA_CONTACT')});
- await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');
+ await expect(page.locator('#finora-drill-body [data-contact-net]')).toHaveAttribute('data-contact-net','-550');
  await expect(page.locator('#finora-drill-body')).toContainText('پرداخت — بدون تخصیص');
  await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>openContactLedger('QA_CONTACT'));
- await expect(page.locator('[data-contact-net]')).toHaveAttribute('data-contact-net','-550');
+ await expect(page.locator('#finora-drill-body [data-contact-net]')).toHaveAttribute('data-contact-net','-550');
  expect(remotePayments(server)).toHaveLength(1);
+});
+
+
+test('registered received cheque reduces receivable in with-drafts before finalization, then in both balances', async ({page}) => {
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(({USER})=>{
+  const companyId='QA_CO',contactId='QA_CONTACT';
+  for(const key of ['contacts','invoices','purchases','cheques','journalVouchers','journalLines','journalLineDimensions','dimensionTypes'])if(!Array.isArray(datastore[key]))datastore[key]=[];
+  let contact=getMyContacts().find(x=>x.id===contactId);
+  if(!contact){contact={id:contactId,ownerUserId:USER,companyId,name:'Cheque Test Customer',role:'customer'};datastore.contacts.push(contact);}
+  contact.name='Cheque Test Customer';contact.companyId=companyId;contact.ownerUserId=USER;
+  let cp=getMyDimensionTypes().find(x=>x.code==='COUNTERPARTY');
+  if(!cp){cp={id:'DT_CP_CHEQUE_QA',ownerUserId:USER,companyId,code:'COUNTERPARTY',name:'طرف حساب',title:'طرف حساب',sourceEntity:'contact'};datastore.dimensionTypes.push(cp);}
+  const ar=jeReceivableAccount();if(!ar)throw new Error('QA fixture has no receivable control account');
+  const addVoucher=(id,status,sourceType,sourceId)=>datastore.journalVouchers.push({id,ownerUserId:USER,companyId,status,sourceType,sourceId,date:'2026/12/14',description:'آزمون اثر چک دریافتی'});
+  const addLine=(id,voucherId,accountId,debit,credit)=>{
+   datastore.journalLines.push({id,ownerUserId:USER,companyId,voucherId,accountId,debit,credit,lineNo:1,description:'سطر آزمون'});
+   datastore.journalLineDimensions.push({id:'DIM-'+id,ownerUserId:USER,companyId,journalLineId:id,dimensionTypeId:cp.id,dimensionValueId:contactId});
+  };
+  datastore.invoices.push({id:'INV-CHQ-REC',ownerUserId:USER,companyId,contactId,kind:'non_formal',number:'S-CHQ-REC',date:'2026/12/14',grandTotal:500,paymentMethod:'credit',status:'posted',accountingStatus:'posted',documentStatus:'posted',journalVoucherId:'J-SALE-CHQ-REC',description:'فروش آزمایشی'});
+  addVoucher('J-SALE-CHQ-REC','posted','sale','INV-CHQ-REC');
+  addLine('L-SALE-CHQ-REC','J-SALE-CHQ-REC',ar.id,500,0);
+  datastore.cheques.push({id:'CHQ-REC',ownerUserId:USER,companyId,contactId,direction:'inbound',amount:100,status:'registered',journalVoucherId:'J-CHQ-REC',accountingStatus:'draft',bank:'آزمایشی',sayad_id:'TEST-REC',due_date:'2026/12/20'});
+  addVoucher('J-CHQ-REC','draft','cheque_event','CHQ-REC:registration');
+  addLine('L-CHQ-REC','J-CHQ-REC',ar.id,0,100);
+  // A rejected cheque voucher must not affect either balance; a different
+  // dimension type reusing the contact identifier must not enter this ledger.
+  addVoucher('J-CHQ-REJECT','rejected','cheque_event','CHQ-REC:rejected-test');
+  addLine('L-CHQ-REJECT','J-CHQ-REJECT',ar.id,0,70);
+  addVoucher('J-CHQ-WRONG-DIM','posted','cheque_event','CHQ-REC:wrong-dimension-test');
+  addLine('L-CHQ-WRONG-DIM','J-CHQ-WRONG-DIM',ar.id,0,60);
+  datastore.journalLineDimensions.find(d=>d.journalLineId==='L-CHQ-WRONG-DIM').dimensionTypeId='DT_NOT_COUNTERPARTY';
+  renderContacts();openContactLedger(contactId);
+ },{USER});
+ const read=()=>page.evaluate(()=>{
+  const listRow=[...document.querySelectorAll('#contacts-ledger-table-body tr')].find(tr=>tr.cells?.[0]?.textContent.includes('Cheque Test Customer'));
+  const listCell=listRow?.cells?.[6],summary=document.querySelector('#finora-drill-body [data-contact-net]'),ledger=document.querySelector('#finora-drill-body [data-cp-ledger]');
+  return {listNet:Number(listCell?.dataset.contactNet),operationalNet:Number(summary?.dataset.contactNet),withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),draftCheques:Number(ledger?.dataset.draftCheques),draftChequeEffect:Number(ledger?.dataset.draftChequeEffect),notice:document.querySelector('#finora-drill-body')?.textContent||''};
+ });
+ const before=await read();
+ expect(before.listNet).toBe(400);expect(before.operationalNet).toBe(400);
+ expect(before.withDrafts).toBe(400);expect(before.final).toBe(500);
+ expect(before.draftCheques).toBe(1);expect(before.draftChequeEffect).toBe(-100);
+ expect(before.notice).toMatch(/چک ثبت‌شده با سند موقت/);
+ await page.evaluate(()=>{
+  const voucher=getMyJournalVouchers().find(v=>v.id==='J-CHQ-REC');voucher.status='posted';
+  const cheque=getMyCheques().find(c=>c.id==='CHQ-REC');cheque.accountingStatus='posted';
+  renderContacts();openContactLedger('QA_CONTACT');
+ });
+ const after=await read();
+ expect(after.listNet).toBe(400);expect(after.operationalNet).toBe(400);
+ expect(after.withDrafts).toBe(400);expect(after.final).toBe(400);
+ expect(after.draftCheques).toBe(0);
+});
+
+test('registered issued cheque reduces payable in with-drafts before finalization, then in both balances', async ({page}) => {
+ const server=fakeServer();await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(({USER})=>{
+  const companyId='QA_CO',contactId='QA_CONTACT';
+  for(const key of ['contacts','invoices','purchases','cheques','journalVouchers','journalLines','journalLineDimensions','dimensionTypes'])if(!Array.isArray(datastore[key]))datastore[key]=[];
+  let contact=getMyContacts().find(x=>x.id===contactId);
+  if(!contact){contact={id:contactId,ownerUserId:USER,companyId,name:'Cheque Test Supplier',role:'supplier'};datastore.contacts.push(contact);}
+  contact.name='Cheque Test Supplier';contact.companyId=companyId;contact.role='supplier';contact.ownerUserId=USER;
+  let cp=getMyDimensionTypes().find(x=>x.code==='COUNTERPARTY');
+  if(!cp){cp={id:'DT_CP_CHEQUE_QA',ownerUserId:USER,companyId,code:'COUNTERPARTY',name:'طرف حساب',title:'طرف حساب',sourceEntity:'contact'};datastore.dimensionTypes.push(cp);}
+  const ap=jePayableAccount();if(!ap)throw new Error('QA fixture has no payable control account');
+  const addVoucher=(id,status,sourceType,sourceId)=>datastore.journalVouchers.push({id,ownerUserId:USER,companyId,status,sourceType,sourceId,date:'2026/12/14',description:'آزمون اثر چک پرداختی'});
+  const addLine=(id,voucherId,accountId,debit,credit)=>{
+   datastore.journalLines.push({id,ownerUserId:USER,companyId,voucherId,accountId,debit,credit,lineNo:1,description:'سطر آزمون'});
+   datastore.journalLineDimensions.push({id:'DIM-'+id,ownerUserId:USER,companyId,journalLineId:id,dimensionTypeId:cp.id,dimensionValueId:contactId});
+  };
+  datastore.purchases.push({id:'PUR-CHQ-OUT',ownerUserId:USER,companyId,supplierId:contactId,number:'P-CHQ-OUT',date:'2026/12/14',grandTotal:500,paymentMethod:'credit',status:'posted',accountingStatus:'posted',documentStatus:'posted',journalVoucherId:'J-PUR-CHQ-OUT',description:'خرید آزمایشی'});
+  addVoucher('J-PUR-CHQ-OUT','posted','purchase','PUR-CHQ-OUT');
+  addLine('L-PUR-CHQ-OUT','J-PUR-CHQ-OUT',ap.id,0,500);
+  datastore.cheques.push({id:'CHQ-OUT',ownerUserId:USER,companyId,contactId,direction:'outbound',amount:100,status:'registered',journalVoucherId:'J-CHQ-OUT',accountingStatus:'draft',bank:'آزمایشی',sayad_id:'TEST-OUT',due_date:'2026/12/20'});
+  addVoucher('J-CHQ-OUT','draft','cheque_event','CHQ-OUT:registration');
+  addLine('L-CHQ-OUT','J-CHQ-OUT',ap.id,100,0);
+  renderContacts();openContactLedger(contactId);
+ },{USER});
+ const read=()=>page.evaluate(()=>{
+  const listRow=[...document.querySelectorAll('#contacts-ledger-table-body tr')].find(tr=>tr.cells?.[0]?.textContent.includes('Cheque Test Supplier'));
+  const listCell=listRow?.cells?.[6],summary=document.querySelector('#finora-drill-body [data-contact-net]'),ledger=document.querySelector('#finora-drill-body [data-cp-ledger]');
+  return {listNet:Number(listCell?.dataset.contactNet),operationalNet:Number(summary?.dataset.contactNet),withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),draftCheques:Number(ledger?.dataset.draftCheques),draftChequeEffect:Number(ledger?.dataset.draftChequeEffect),notice:document.querySelector('#finora-drill-body')?.textContent||''};
+ });
+ const before=await read();
+ expect(before.listNet).toBe(-400);expect(before.operationalNet).toBe(-400);
+ expect(before.withDrafts).toBe(-400);expect(before.final).toBe(-500);
+ expect(before.draftCheques).toBe(1);expect(before.draftChequeEffect).toBe(100);
+ expect(before.notice).toMatch(/چک ثبت‌شده با سند موقت/);
+ await page.evaluate(()=>{
+  const voucher=getMyJournalVouchers().find(v=>v.id==='J-CHQ-OUT');voucher.status='posted';
+  const cheque=getMyCheques().find(c=>c.id==='CHQ-OUT');cheque.accountingStatus='posted';
+  renderContacts();openContactLedger('QA_CONTACT');
+ });
+ const after=await read();
+ expect(after.listNet).toBe(-400);expect(after.operationalNet).toBe(-400);
+ expect(after.withDrafts).toBe(-400);expect(after.final).toBe(-400);
+ expect(after.draftCheques).toBe(0);
 });
