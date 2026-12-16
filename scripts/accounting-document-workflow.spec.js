@@ -630,9 +630,14 @@ test('ordinary draft deletion uses the audited pre-posting RPC without requiring
   id:'JD-DELETE',voucherId:'JV-DELETE',journalLineId:'JL-DELETE',dimensionType:'counterparty',dimensionId:'QA_CONTACT'
  }});
  await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
- await page.evaluate(()=>{window.prompt=()=>'حذف پیش‌نویس';window.confirm=()=>true;});
+ await page.evaluate(()=>{
+  window.prompt=()=>'حذف پیش‌نویس';window.confirm=()=>true;
+  window.__deleteFlushCalls=0;
+  window.jeFlushPendingWrites=async()=>{window.__deleteFlushCalls++;return true;};
+ });
  const result=await page.evaluate(async()=>await jeDeleteUi('JV-DELETE'));
  expect(result).toBe(true);
+ expect(await page.evaluate(()=>window.__deleteFlushCalls)).toBe(1);
  expect(server.records.has('journalVouchers|JV-DELETE')).toBe(false);
  expect(server.records.has('journalLines|JL-DELETE')).toBe(false);
  expect(server.records.has('journalLineDimensions|JD-DELETE')).toBe(false);
