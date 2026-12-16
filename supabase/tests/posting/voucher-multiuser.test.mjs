@@ -368,7 +368,8 @@ check('MU-21', 'شناسهٔ سند تکراری در دو سازمان عضو �
 
 // ---- MU-22: برگشتِ سند برگشت‌شده مجاز نیست ----
 await putVoucher('V-REVERSAL-POSTED',PREPARER,
-  {status:'posted',sourceType:'reversal',sourceId:'V5',voucherType:'reversal',isReversal:true});
+  {status:'posted',sourceType:'reversal',sourceId:'V5',voucherType:'reversal',isReversal:true,
+    reversalVoucherId:'JVR-EXISTING'});
 await as(FINALIZER);
 const reverseAgain = await attempt(()=>transition('V-REVERSAL-POSTED','reverse','برگشت دوباره'));
 check('MU-22', 'سند برگشت‌شده دوباره قابل برگشت نیست',
@@ -405,9 +406,8 @@ await db.exec(`
   exception when others then return SQLERRM; end $$;
 `);
 await putVoucher('V-NOT-POSTED',PREPARER);
-await putVoucher('V-ALREADY-REVERSED',PREPARER,{status:'posted',reversalVoucherId:'JVR-EXISTING'});
 const notPostedGuard=(await db.query(`select public.finora_test_reversal_helper($1) e`,['V-NOT-POSTED'])).rows[0].e;
-const alreadyReversedGuard=(await db.query(`select public.finora_test_reversal_helper($1) e`,['V-ALREADY-REVERSED'])).rows[0].e;
+const alreadyReversedGuard=(await db.query(`select public.finora_test_reversal_helper($1) e`,['V-REVERSAL-POSTED'])).rows[0].e;
 check('MU-24', 'گارد داخلی برگشت فقط سند قطعی و برگشت‌نخورده را می‌پذیرد',
   /FINORA_ONLY_POSTED_REVERSIBLE/.test(notPostedGuard)
   && /FINORA_ALREADY_REVERSED/.test(alreadyReversedGuard),
