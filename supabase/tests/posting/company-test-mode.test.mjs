@@ -402,6 +402,20 @@ async function main() {
     JSON.stringify({sourceReset:chequeReset.sourceReset,status:chequeAfter.status,
       accountingStatus:chequeAfter.accountingStatus}));
 
+  // اگر سند منبع وجود نداشته باشد، بازگشایی باید اتمیک rollback شود.
+  await setSession(db, {uid: OWNER, license: 'on'});
+  await seedPosted('SD5', {co: CO1});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records set data=data || '{"sourceType":"cheque_event","sourceId":"CHQ-MISSING:registration"}'::jsonb
+    where collection='journalVouchers' and id='SD5'`);
+  await db.exec('set session_replication_role = origin;');
+  const missingSourceReset = await attempt(() => db.query(
+    `select public.finora_voucher_return_to_draft('SD5','آزمون منبع ناموجود') r`));
+  check('TM-32', 'بازگشایی بدون تأیید reset منبع rollback می‌شود',
+    !missingSourceReset.ok && /FINORA_SOURCE_RESET_NOT_CONFIRMED/.test(missingSourceReset.error)
+      && (await statusOf('SD5'))?.status === 'posted',
+    missingSourceReset.error || 'سند باید posted باقی بماند');
+
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
   console.log(`\nTOTAL ${results.length} | PASS ${pass} | FAIL ${fail}`);
