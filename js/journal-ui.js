@@ -143,8 +143,9 @@ function jeDateCell(v){
 
 function jeWorkflowManagedVoucher(v){
  const type=String(v?.sourceType||'manual');
- if(type==='manual')return !String(v?.sourceId||'');
- return type==='reversal'&&v.voucherType==='reversal'&&!!String(v.sourceId||'');
+ const isReversal=v?.isReversal===true||v?.isReversal==='true';
+ if(type==='manual')return !String(v?.sourceId||'')&&v?.voucherType!=='reversal'&&!isReversal;
+ return type==='reversal'&&v.voucherType==='reversal'&&isReversal&&!!String(v.sourceId||'');
 }
 function jeQueueRows(status, action, actionLabel, options={}){
  const companyId=jeQueueCompanyId();
