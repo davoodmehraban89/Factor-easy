@@ -986,6 +986,17 @@ test('registered received cheque reduces receivable in with-drafts before finali
  expect(before.withDrafts).toBe(400);expect(before.final).toBe(500);
  expect(before.draftCheques).toBe(1);expect(before.draftChequeEffect).toBe(-100);
  expect(before.notice).toMatch(/چک ثبت‌شده با سند موقت/);
+ const primary=page.locator('#finora-drill-body #cp-with-drafts');
+ const primaryLabel=page.locator('#finora-drill-body #cp-primary-label');
+ await expect(primary).toContainText('۴۰۰');
+ await expect(primaryLabel).toHaveText('مانده (شامل موقت)');
+ await page.locator('#cp-ledger-toggle').click();
+ await expect(primary).toContainText('۵۰۰');
+ await expect(primaryLabel).toHaveText('مانده (فقط قطعی)');
+ await expect(page.locator('#cp-balance-side')).toHaveText('بدهکار');
+ await page.locator('#cp-ledger-toggle').click();
+ await expect(primary).toContainText('۴۰۰');
+ await expect(primaryLabel).toHaveText('مانده (شامل موقت)');
  await page.evaluate(()=>{
   const voucher=getMyJournalVouchers().find(v=>v.id==='J-CHQ-REC');voucher.status='posted';
   const cheque=getMyCheques().find(c=>c.id==='CHQ-REC');cheque.accountingStatus='posted';
