@@ -403,6 +403,141 @@ async function main() {
       err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
   }
 
+
+  // 11) گردش سه‌مرحله‌ای سند فقط از RPC سرور عبور می‌کند.
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, from: 'draft', to: 'submitted' }, error: null };
+    });
+    const out = await w.FinoraPostingEngine.transitionVoucher('JV-WF-1', 'submit', 'برای بازبینی');
+    check('CLI-45', 'ارسال برای بازبینی فقط RPC گردش سند را فراخوانی می‌کند',
+      captured.fn === 'finora_voucher_transition'
+        && captured.args.p_voucher_id === 'JV-WF-1'
+        && captured.args.p_action === 'submit'
+        && captured.args.p_reason === 'برای بازبینی',
+      captured && captured.fn);
+    check('CLI-46', 'نتیجهٔ انتقال فقط با تأیید وضعیت مقصد پذیرفته می‌شود',
+      out.ok === true && out.to === 'submitted' && out.atomic === true);
+    check('CLI-47', 'دروازهٔ مورد انتظار UI به همان آداپتور سروری متصل است',
+      w.jeServerTransition === w.FinoraPostingEngine.transitionVoucher);
+  }
+  {
+    let called = false;
+    const w = makeWindow(async (fn, args) => {
+      called = true;
+      return { data: { ok: true, from: 'submitted', to: 'reviewed' }, error: null };
+    });
+    w.finoraAccountingWriteAllowed = capability => capability === 'approve';
+    const out = await w.FinoraPostingEngine.transitionVoucher('JV-WF-2', 'review', 'بازبینی شد');
+    check('CLI-48', 'مجوز legacy «approve» برای بازبینی با قرارداد سرور سازگار است',
+      called && out.to === 'reviewed');
+  }
+  {
+    let called = false, err = null;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, to: 'reviewed' }, error: null }; });
+    w.finoraAccountingWriteAllowed = () => false;
+    try { await w.FinoraPostingEngine.transitionVoucher('JV-WF-3', 'review', ''); } catch (e) { err = e; }
+    check('CLI-49', 'نقش فاقد بازبینی پیش از شبکه متوقف می‌شود',
+      err && err.code === 'FINORA_CAPABILITY_REQUIRED' && !called, err && err.code);
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: {
+      message: 'Could not find the function public.finora_voucher_transition(p_action) in the schema cache',
+      code: 'PGRST202'
+    }}));
+    let err = null;
+    try { await w.FinoraPostingEngine.transitionVoucher('JV-WF-4', 'submit', ''); } catch (e) { err = e; }
+    check('CLI-50', 'نبود Migration گردش، خطای صریح می‌دهد و fallback محلی ندارد',
+      err && err.code === 'FINORA_VOUCHER_WORKFLOW_NOT_APPLIED', err && err.code);
+  }
+  {
+    let called = false, err = null;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true, to: 'reversed' }, error: null }; });
+    try { await w.FinoraPostingEngine.transitionVoucher('JV-WF-5', 'reverse', '   '); } catch (e) { err = e; }
+    check('CLI-51', 'برگشت بدون دلیل پیش از شبکه رد می‌شود',
+      err && err.code === 'FINORA_REVERSAL_REASON_REQUIRED' && !called, err && err.code);
+  }
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, voucherId: 'JV-WF-6', to: 'draft', sourceReset: true, snapshotBytes: 120 }, error: null };
+    });
+    const out = await w.FinoraPostingEngine.returnVoucherToDraft('JV-WF-6', 'اصلاح در حالت آزمون');
+    check('CLI-52', 'بازگشایی به RPC اختصاصی و دلیل اجباری متصل است',
+      captured.fn === 'finora_voucher_return_to_draft'
+        && captured.args.p_voucher_id === 'JV-WF-6'
+        && captured.args.p_reason === 'اصلاح در حالت آزمون'
+        && out.to === 'draft');
+  }
+  {
+    let called = false, err = null;
+    const w = makeWindow(async () => { called = true; return { data: { ok: true }, error: null }; });
+    try { await w.FinoraPostingEngine.returnVoucherToDraft('JV-WF-7', '   '); } catch (e) { err = e; }
+    check('CLI-53', 'بازگشایی بدون دلیل رد می‌شود', err && err.code === 'FINORA_REASON_REQUIRED' && !called);
+  }
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, deleted: 'JV-WF-8', sourceReset: true, snapshotBytes: 100 }, error: null };
+    });
+    const out = await w.FinoraPostingEngine.deleteVoucherDirect('JV-WF-8', 'حذف پیش‌نویس آزمایشی');
+    check('CLI-54', 'حذف مستقیم فقط از RPC اختصاصی و با دلیل انجام می‌شود',
+      captured.fn === 'finora_voucher_direct_delete'
+        && captured.args.p_voucher_id === 'JV-WF-8'
+        && captured.args.p_reason === 'حذف پیش‌نویس آزمایشی'
+        && out.deleted === 'JV-WF-8');
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: {
+      message: 'Could not find the function public.finora_voucher_direct_delete(p_reason) in the schema cache',
+      code: 'PGRST202'
+    }}));
+    let err = null;
+    try { await w.FinoraPostingEngine.deleteVoucherDirect('JV-WF-9', 'حذف آزمایشی'); } catch (e) { err = e; }
+    check('CLI-55', 'نبود RPC حذف، صریح گزارش می‌شود',
+      err && err.code === 'FINORA_VOUCHER_DELETE_NOT_APPLIED', err && err.code);
+  }
+
+
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, deleted: 'JV-WF-11', from: 'draft', linesDeleted: 2 }, error: null };
+    });
+    const out = await w.FinoraPostingEngine.deleteVoucher('JV-WF-11', 'حذف پیش‌نویس');
+    check('CLI-57', 'حذف عادی پیش‌نویس به RPC ممیزی‌شده و مستقل از test mode متصل است',
+      captured.fn === 'finora_voucher_delete'
+        && captured.args.p_voucher_id === 'JV-WF-11'
+        && captured.args.p_reason === 'حذف پیش‌نویس'
+        && out.deleted === 'JV-WF-11');
+  }
+  {
+    const w = makeWindow(async () => ({ data: null, error: {
+      message: 'Could not find the function public.finora_voucher_delete(p_reason) in the schema cache',
+      code: 'PGRST202'
+    }}));
+    let err = null;
+    try { await w.FinoraPostingEngine.deleteVoucher('JV-WF-12', 'حذف پیش‌نویس'); } catch (e) { err = e; }
+    check('CLI-58', 'نبود RPC حذف عادی fail-closed است', err && err.code === 'FINORA_VOUCHER_DELETE_NOT_APPLIED');
+  }
+  {
+    let captured = null;
+    const w = makeWindow(async (fn, args) => {
+      captured = { fn, args };
+      return { data: { ok: true, from: 'rejected', to: 'draft' }, error: null };
+    });
+    const out = await w.FinoraPostingEngine.transitionVoucher('JV-WF-10', 'return_to_draft', 'برای اصلاح');
+    check('CLI-56', 'پس‌گرفتن سند ردشده از دروازهٔ انتقال و با اختیار create/configure انجام می‌شود',
+      captured.fn === 'finora_voucher_transition'
+        && captured.args.p_voucher_id === 'JV-WF-10'
+        && captured.args.p_action === 'return_to_draft'
+        && out.to === 'draft');
+  }
   const failed = results.filter((r) => !r.ok);
   console.log(`\nTOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
   if (failed.length) {
