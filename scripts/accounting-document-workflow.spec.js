@@ -655,7 +655,8 @@ test('source-linked vouchers stay in their source module and cannot be deleted f
   voucher('JV-MANUAL-DRAFT','draft','manual',''),
   voucher('JV-SOURCE-DRAFT','draft','sale','INV-SOURCE'),
   voucher('JV-MANUAL-SUBMITTED','submitted','manual',''),
-  voucher('JV-SOURCE-SUBMITTED','submitted','sale','INV-SOURCE-2')
+  voucher('JV-SOURCE-SUBMITTED','submitted','sale','INV-SOURCE-2'),
+  {...voucher('JV-INVALID-REVERSAL','draft','reversal','JV-ORIGINAL'),voucherType:'manual',isReversal:true}
  ])server.records.set('journalVouchers|'+v.id,{collection:'journalVouchers',id:v.id,data:copy(v)});
  await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await page.evaluate(()=>{window.alert=()=>{};renderJournal();});
@@ -663,6 +664,9 @@ test('source-linked vouchers stay in their source module and cannot be deleted f
  await expect(sourceRow).toContainText('مدیریت از ماژول سند منبع');
  await expect(sourceRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(0);
  await expect(sourceRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(0);
+ const invalidReversalRow=page.locator('#je-vouchers tr[data-voucher="JV-INVALID-REVERSAL"]');
+ await expect(invalidReversalRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(0);
+ await expect(invalidReversalRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(0);
  const manualRow=page.locator('#je-vouchers tr[data-voucher="JV-MANUAL-DRAFT"]');
  await expect(manualRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(1);
  await expect(manualRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(1);
