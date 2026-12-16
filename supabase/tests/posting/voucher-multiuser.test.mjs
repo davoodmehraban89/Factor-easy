@@ -292,7 +292,7 @@ check('MU-16', 'سند بدون سازمان قابل انتقال نیست (م�
   !r.ok && /ORGANIZATION_MEMBERSHIP_REQUIRED/.test(r.error), r.error);
 
 
--- ---- MU-17: helperهای ساخت برگشت و بررسی اختیار مسیر مستقیم ندارند
+// ---- MU-17: helperهای ساخت برگشت و بررسی اختیار مسیر مستقیم ندارند
 const reversalHelperExposed = (await db.query(
   `select has_function_privilege('authenticated',
     'public.finora_post_reversal_event(text,text)','execute') allowed`)).rows[0].allowed;
@@ -303,7 +303,7 @@ check('MU-17', 'helperهای privileged فقط از داخل دروازهٔ SECU
   reversalHelperExposed === false && capabilityHelperExposed === false,
   `reversal=${reversalHelperExposed} capability=${capabilityHelperExposed}`);
 
--- ---- MU-18: اسناد منبع از گردش عمومی دفتر عبور نمی‌کنند
+// ---- MU-18: اسناد منبع از گردش عمومی دفتر عبور نمی‌کنند
 await as(PREPARER);
 await putVoucher('V-SOURCE', PREPARER, {sourceType:'sale',sourceId:'INV-SOURCE'});
 const sourceTransition = await attempt(() => transition('V-SOURCE','submit',null));
