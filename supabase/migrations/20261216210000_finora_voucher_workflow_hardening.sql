@@ -152,7 +152,7 @@ begin
     if v_reviewer is not null and v_reviewer=v_uid then
       raise exception 'FINORA_SOD_SELF_APPROVAL: قطعی‌کننده نمی‌تواند همان بازبین باشد';
     end if;
-    v_final := public.finora_voucher_assign_final_number_for(p_voucher_id);
+    v_final := public.finora_voucher_assign_final_number_for(p_voucher_id,v_rec.org,v_rec.row_owner);
   end if;
 
   if p_action='return_to_draft' then
@@ -163,7 +163,7 @@ begin
   end if;
 
   if p_action='reverse' then
-    v_reversal := public.finora_post_reversal_event(p_voucher_id,p_reason);
+    v_reversal := public.finora_post_reversal_event(p_voucher_id,v_rec.org,v_rec.row_owner,p_reason);
     update public.records
        set data=data||jsonb_build_object(
          'status','reversed','reversalVoucherId',v_reversal,
@@ -207,7 +207,7 @@ comment on function public.finora_voucher_transition(text,text,text) is
 -- ۱.۵) سازندهٔ برگشت: منبع و نوع سند باید صریحاً reversal باشند.
 -- نسخهٔ قبلی نوع/منبع سند اصل را کپی می‌کرد؛ UI آن را مثل سند دستی نشان می‌داد.
 -- ---------------------------------------------------------------------------
-create or replace function public.finora_post_reversal_event(p_voucher_id text,p_reason text)
+create or replace function public.finora_post_reversal_event(p_voucher_id text,p_organization uuid,p_owner uuid,p_reason text)
 returns text
 language plpgsql
 security definer
@@ -225,6 +225,7 @@ begin
   select r.* into v_orig
     from public.records r
    where r.collection='journalVouchers' and r.id=p_voucher_id
+     and r.organization_id=p_organization and r.owner_id=p_owner
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND: %',p_voucher_id; end if;
   if v_orig.organization_id is null or not exists (
@@ -310,8 +311,54 @@ begin
   return v_new;
 end $;
 
-comment on function public.finora_post_reversal_event(text,text) is
+revoke all on function public.finora_post_reversal_event(text,uuid,uuid,text) from public, anon, authenticated;
+
+comment on function public.finora_post_reversal_event(text,uuid,uuid,text) is
   'دروازهٔ داخلیِ ساخت برگشت؛ sourceType/voucherType=reversal و آرتیکل/ابعاد tenant-scoped.';
+
+-- شمارهٔ قطعی باید با owner و organization همان ردیف تخصیص یابد؛
+-- helper قدیمیِ تک‌آرگومانی برای جلوگیری از انتخاب ردیف هم‌شناسه در tenant دیگر
+-- از مسیر محصول فراخوانی نمی‌شود.
+create or replace function public.finora_voucher_assign_final_number_for(
+  p_voucher_id text,p_organization uuid,p_owner uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_company text;
+  v_fiscal text;
+  v_existing text;
+  v_next integer;
+  v_rows integer := 0;
+begin
+  select coalesce(r.data->>'companyId',''),
+         coalesce(r.data->>'fiscalYearId',''),
+         coalesce(r.data->>'finalNumber','')
+    into v_company,v_fiscal,v_existing
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and r.organization_id=p_organization and r.owner_id=p_owner
+   for update of r;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if v_existing<>'' then return v_existing; end if;
+
+  v_next := public.finora_voucher_next_number_internal(p_owner,v_company,v_fiscal,'final');
+  update public.records
+     set data=data||jsonb_build_object('finalNumber',v_next::text)
+   where collection='journalVouchers' and id=p_voucher_id
+     and organization_id=p_organization and owner_id=p_owner;
+  get diagnostics v_rows=row_count;
+  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+  return v_next::text;
+end $;
+
+revoke all on function public.finora_voucher_assign_final_number_for(text,uuid,uuid)
+  from public, anon, authenticated;
+
+comment on function public.finora_voucher_assign_final_number_for(text,uuid,uuid) is
+  'تخصیص شمارهٔ قطعی با قفل و دامنهٔ صریح owner/organization.';
 
 -- ---------------------------------------------------------------------------
 -- ۲) صف گردش: فقط عضو فعال سازمان می‌تواند صف همان سازمان را بخواند.
