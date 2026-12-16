@@ -79,6 +79,7 @@ begin
          nullif(r.data->>'reviewedBy','')::uuid as reviewed_by,
          coalesce(r.data->>'sourceType','manual') as source_type,
          coalesce(r.data->>'sourceId','') as source_id,
+         coalesce(r.data->>'voucherType','') as voucher_type,
          coalesce(r.data->>'isReversal','false')='true' as is_reversal
     into v_rec
     from public.records r
@@ -96,7 +97,8 @@ begin
      or (v_rec.source_type='manual' and v_rec.source_id<>'') then
     raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN';
   end if;
-  if v_rec.source_type='reversal' and (not v_rec.is_reversal or v_rec.source_id='') then
+  if v_rec.is_reversal and (v_rec.source_type<>'reversal'
+       or v_rec.voucher_type<>'reversal' or v_rec.source_id='') then
     raise exception 'FINORA_REVERSAL_VOUCHER_INVALID';
   end if;
 
