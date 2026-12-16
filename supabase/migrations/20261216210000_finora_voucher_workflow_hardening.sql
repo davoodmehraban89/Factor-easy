@@ -709,6 +709,8 @@ revoke all on function public.finora_voucher_delete(text,text) from public, anon
 grant execute on function public.finora_voucher_delete(text,text) to authenticated;
 revoke all on function public.finora_voucher_return_to_draft(text,text) from public, anon;
 grant execute on function public.finora_voucher_return_to_draft(text,text) to authenticated;
+revoke all on function public.finora_voucher_direct_delete(text,text) from public, anon;
+grant execute on function public.finora_voucher_direct_delete(text,text) to authenticated;
 
 -- rollback: reapply the previous definitions from
 -- 20261213110000_finora_voucher_review_finalize.sql and
