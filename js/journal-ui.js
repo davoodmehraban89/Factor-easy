@@ -90,11 +90,18 @@ function jePostUi(id){return jeTransitionUi(id,'submit','برای بازبینی
 function jeReverseUi(id){const why=prompt('علت برگشت سند:','اصلاح ثبت');if(why===null)return false;if(!String(why).trim()){alert('دلیل برگشت الزامی است.');return false;}return jeTransitionUi(id,'reverse',why)}
 function jeCopyVoucherUi(id){try{const v=jeCopyVoucherToDraft(id,getJalaliNumeric());alert('کپی سند به پیش‌نویس '+v.number+' ایجاد شد.');renderJournal()}catch(e){alert(e.message)}}
 async function jeDeleteUi(id){
+ const voucher=getMyJournalVouchers().find(v=>v.id===id);
+ if(!voucher||!jeWorkflowManagedVoucher(voucher)||String(voucher.sourceType||'manual')!=='manual'){
+  alert('فقط پیش‌نویس دستیِ بدون سند منبع از این مسیر حذف می‌شود؛ سندهای منبع را از ماژول خودشان مدیریت کنید.');
+  return false;
+ }
  const why=prompt('دلیل حذف پیش‌نویس:');
  if(why===null)return false;
  if(!String(why).trim()){alert('دلیل حذف الزامی است.');return false;}
  if(!confirm('فقط سند پیش از قطعی‌سازی حذف می‌شود؛ رویداد حذف در ممیزی ثبت خواهد شد. ادامه؟'))return false;
  try{
+  if(typeof jeFlushPendingWrites!=='function')throw new Error('دروازهٔ همگام‌سازی سرور آماده نیست؛ حذف انجام نشد.');
+  await jeFlushPendingWrites();
   const engine=window.FinoraPostingEngine;
   if(!engine||typeof engine.deleteVoucher!=='function')throw new Error('دروازهٔ سرور برای حذف ممیزی‌شده در دسترس نیست.');
   const out=await engine.deleteVoucher(id,why);
@@ -134,9 +141,14 @@ function jeDateCell(v){
    '<div style="font-size:10px;color:var(--text-muted)">صدور: '+esc(issue)+'</div>';
 }
 
+function jeWorkflowManagedVoucher(v){
+ const type=String(v?.sourceType||'manual');
+ if(type==='manual')return !String(v?.sourceId||'');
+ return type==='reversal'&&v.voucherType==='reversal'&&!!String(v.sourceId||'');
+}
 function jeQueueRows(status, action, actionLabel, options={}){
  const companyId=jeQueueCompanyId();
- const rows=getMyJournalVouchers().filter(v=>(!companyId||v.companyId===companyId)&&v.status===status);
+ const rows=getMyJournalVouchers().filter(v=>jeWorkflowManagedVoucher(v)&&(!companyId||v.companyId===companyId)&&v.status===status);
  if(!rows.length)return {html:'<tr><td colspan="5" class="af-empty">چیزی در صف نیست.</td></tr>',count:0};
  // بدون هندلر inline: شناسه و اقدام در data-* می‌نشینند و یک شنوندهٔ واگذارشده
  // آن‌ها را می‌خواند. هندلر inline پویا با سیاست CSP سازگار نیست.
