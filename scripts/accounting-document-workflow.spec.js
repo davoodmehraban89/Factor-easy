@@ -641,6 +641,34 @@ test('ordinary draft deletion uses the audited pre-posting RPC without requiring
  expect(server.voucherEvents[0].reason).toBe('حذف پیش‌نویس');
 });
 
+
+test('source-linked vouchers stay in their source module and cannot be deleted from the manual journal queue',async({page})=>{
+ const server=fakeServer();
+ const voucher=(id,status,sourceType,sourceId)=>({id,companyId:'QA_CO',fiscalYearId:'FY_QA',status,
+  sourceType,sourceId,number:id,description:id,totalDebit:100,totalCredit:100,ownerUserId:USER,createdBy:USER});
+ for(const v of [
+  voucher('JV-MANUAL-DRAFT','draft','manual',''),
+  voucher('JV-SOURCE-DRAFT','draft','sale','INV-SOURCE'),
+  voucher('JV-MANUAL-SUBMITTED','submitted','manual',''),
+  voucher('JV-SOURCE-SUBMITTED','submitted','sale','INV-SOURCE-2')
+ ])server.records.set('journalVouchers|'+v.id,{collection:'journalVouchers',id:v.id,data:copy(v)});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
+ await page.evaluate(()=>{window.alert=()=>{};renderJournal();});
+ const sourceRow=page.locator('#je-vouchers tr[data-voucher="JV-SOURCE-DRAFT"]');
+ await expect(sourceRow).toContainText('مدیریت از ماژول سند منبع');
+ await expect(sourceRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(0);
+ await expect(sourceRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(0);
+ const manualRow=page.locator('#je-vouchers tr[data-voucher="JV-MANUAL-DRAFT"]');
+ await expect(manualRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(1);
+ await expect(manualRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(1);
+ await expect(page.locator('#je-review-queue')).not.toContainText('JV-SOURCE-SUBMITTED');
+ await expect(page.locator('#je-review-queue')).toContainText('JV-MANUAL-SUBMITTED');
+ const before=server.rpcCount;
+ const blocked=await page.evaluate(async()=>await jeDeleteUi('JV-SOURCE-DRAFT'));
+ expect(blocked).toBe(false);
+ expect(server.rpcCount).toBe(before);
+});
+
 test('pilot cancellation preserves posted invoice record while only unposted drafts can be deleted',async({page})=>{
  const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  await fillInvoice(page,'PILOT-CANCEL-001',2);await page.evaluate(()=>commitSaveInvoice());
