@@ -15,7 +15,7 @@
 | Quality / Security روی main | موفق؛ runs `49441944591` / `49441944558` |
 | Release gate / Deploy | Gate `49443333087` با artifact همان SHA و Pages `49443382575` موفق؛ build stamp عمومی هنوز مستقل تطبیق نشده |
 | PR #374 | باز، mergeable؛ head `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality `49726157111` هر ۶ Job موفق؛ Security `49726157243` موفق (Dependency Review مشروط skipped) |
-| PR #377 | باز، mergeable؛ head پیش از این به‌روزرسانی `2a058dc02ae0e49bdfb286b45308ecc484acbd21`؛ Quality `49726228012` هر ۶ Job موفق؛ Security `49726227899` موفق |
+| PR #377 | باز، mergeable؛ head فعلی `c704be411524e70aa19136a2bf5ea3aebf457d38`؛ Quality `49829438532` و Security `49829438334` در حال اجرا |
 | PR #378 | باز، mergeable؛ head جدید `2cfc6eff2138667f5e3be829355ec6b7201c9062`؛ head قبلی `6943e0e` Quality/Security موفق؛ CI head جدید در انتظار |
 | PR #376 | باز، mergeable؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ CI قبلی موفق؛ به‌دلیل نبود RPC/Migration در Production برای فعال‌سازی عملیاتی مسدود |
 | Supabase Production | بررسی read-only: ۸۳ ردیف Migration؛ آخرین `20261212120733_finora_working_books` |
@@ -23,25 +23,6 @@
 | FKهای عمومی مرتبط با voucher | در probe هدفمند، موردی یافت نشد؛ FKهای NOT VALID گزارش ایجنت مربوط به DB محلی/candidate هستند، نه شاهد Production |
 | تغییرات Production | صفر؛ فقط metadata و catalog با SELECT خوانده شد |
 | گزارش نهایی ایجنت | Phase 1 (Voucher RPC Security) = BLOCKED؛ Phase 2 = متوقف؛ جزئیات در `docs/audits/2026-12-16/phase1-agent-final-report.md` |
-
-## ۱. وضعیت مبنا (بازخوانی‌شده، نه نقل‌شده)
-
-| مورد | مقدار واقعی |
-|---|---|
-| `main` | `f69f8bd706977258cf2d922c4248566b240587ed` — baseline بازخوانی‌شده پیش از این PR مستنداتی |
-| Quality / Security روی main | هر دو موفق؛ runs `49441944591` / `49441944558` |
-| Release gate روی main | `49443333087` موفق؛ artifact `release-gate-f69f8bd706977258cf2d922c4248566b240587ed` |
-| Deploy gated Pages | `49443382575` موفق؛ build stamp عمومی هنوز مستقل تأیید نشده |
-| PR #375 | ادغام‌شده؛ صرفاً مستندات |
-| PR #374 | باز؛ head جدید `0d689745c62a0df962658658148cc5fd38d30b3c`؛ CI دقیق جدید هنوز تأیید نشده؛ CI head قبلی موفق بود |
-| PR #376 | باز؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`; Quality `49436070085` شش Job موفق؛ Security `49436070079` شامل CodeQL و release safety موفق |
-| PR #373 | باز؛ head `8adc15157a66f3e50616569975aaeda8634aee77`; base قدیمی؛ mergeable=false |
-| PR #370 | Draft/WIP؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`; Quality قرمز؛ ادغام ممنوع |
-| Supabase Production | آخرین بررسی read-only: `ACTIVE_HEALTHY`; Migration `20261212120733`; RPCهای چرخهٔ جدید در schema زنده یافت نشدند |
-| Migration drift | ۷۵ نسخهٔ متمایز main در Production ثبت نشده؛ ۲۶ نسخهٔ Production در درخت فعلی main فایل متناظر ندارند؛ نسخهٔ `20261207000000` در دو فایل تکراری است |
-| تغییرات Production در این نشست | صفر؛ بررسی زنده جدید انجام نشده است |
-
----
 
 ## ۲. دستور «ادامه» — تنها محل انتخاب اقدام بعدی است
 
