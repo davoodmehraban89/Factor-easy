@@ -1,0 +1,649 @@
+-- ============================================================================
+-- FINORA — سخت‌سازی گردش سروری اسناد
+--
+-- گیت‌های این Migration:
+-- ۱) serialize انتقال/برگشت/حذف با قفل ردیف؛ جلوگیری از دو برگشت هم‌زمان.
+-- ۲) فقط سند دستی و سند برگشت وارد گردش عمومی می‌شود؛ سندهای منبع از RPC
+--    اختصاصی همان ماژول عبور می‌کنند تا وضعیت منبع و دفتر از هم جدا نشود.
+-- ۳) draft → posted فقط برای سند برگشت؛ برای سند عادی باید ابتدا submit شود.
+-- ۴) RPC ساخت سند برگشت و helper اختیار، فراخوانی مستقیم authenticated ندارند.
+-- ۵) صف فقط برای عضو فعال همان سازمان قابل مشاهده است.
+-- ۶) حذف عادی فقط سند دستیِ پیش از قطعی‌سازی، با دلیل و snapshot کامل است.
+--
+-- Candidate only. This migration is not authorized for Production application.
+-- ============================================================================
+
+-- این دو helper فقط از داخل دروازه‌های SECURITY DEFINER فراخوانی می‌شوند.
+-- grant قبلی به authenticated امکان ساخت برگشت بدون SoD/مجوز/ممیزی را می‌داد.
+revoke all on function public.finora_post_reversal_event(text,text) from public, anon, authenticated;
+revoke all on function public.finora_voucher_has_any(uuid,uuid,text,text[]) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- ۱) دروازهٔ گردش: قفل ردیف، مرز سازمان، و نوع سند
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_transition(
+  p_voucher_id text,
+  p_action     text,
+  p_reason     text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid       uuid := auth.uid();
+  v_rec       record;
+  v_from      text;
+  v_to        text;
+  v_caps      text[];
+  v_preparer  uuid;
+  v_reviewer  uuid;
+  v_req_rev   boolean;
+  v_req_sep   boolean;
+  v_final     text;
+  v_reversal  text;
+  v_matches   integer := 0;
+  v_rows      integer := 0;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if p_action not in ('submit','review','reject','finalize','reverse','return_to_draft') then
+    raise exception 'FINORA_OPERATION_INVALID: %', p_action;
+  end if;
+  if p_action in ('reject','reverse','return_to_draft')
+     and coalesce(btrim(p_reason),'') = '' then
+    raise exception 'FINORA_REASON_REQUIRED';
+  end if;
+
+  -- شناسهٔ سند در records به‌تنهایی کلید سراسری نیست؛ ردیف قابل‌دسترسی باید
+  -- دقیقاً یکی باشد. اگر شناسه در دو سازمان عضو مشترک تکرار شده باشد، مبهم است.
+  select count(*)::integer into v_matches
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active');
+  if v_matches=0 then
+    if exists(select 1 from public.records r where r.collection='journalVouchers' and r.id=p_voucher_id) then
+      raise exception 'FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED';
+    end if;
+    raise exception 'FINORA_VOUCHER_NOT_FOUND';
+  end if;
+  if v_matches>1 then raise exception 'FINORA_VOUCHER_ID_AMBIGUOUS'; end if;
+
+  select r.organization_id as org,
+         r.owner_id as row_owner,
+         coalesce(r.data->>'companyId','') as company,
+         coalesce(r.data->>'fiscalYearId','') as fiscal,
+         coalesce(r.data->>'status','') as status,
+         nullif(r.data->>'createdBy','')::uuid as created_by,
+         nullif(r.data->>'reviewedBy','')::uuid as reviewed_by,
+         coalesce(r.data->>'sourceType','manual') as source_type,
+         coalesce(r.data->>'sourceId','') as source_id,
+         coalesce(r.data->>'voucherType','') as voucher_type,
+         coalesce(r.data->>'isReversal','false')='true' as is_reversal
+    into v_rec
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
+   for update of r;
+
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+
+  -- سندهای منبع باید از دروازهٔ همان ماژول عبور کنند؛ این RPC وضعیت سند
+  -- دفتر را تغییر می‌دهد و نباید invoice/payment/cheque را نیمه‌قطعی رها کند.
+  if v_rec.source_type not in ('manual','reversal')
+     or (v_rec.source_type='manual' and v_rec.source_id<>'') then
+    raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN';
+  end if;
+  if v_rec.is_reversal and (v_rec.source_type<>'reversal'
+       or v_rec.voucher_type<>'reversal' or v_rec.source_id='') then
+    raise exception 'FINORA_REVERSAL_VOUCHER_INVALID';
+  end if;
+
+  v_from := v_rec.status;
+  v_to := case p_action
+            when 'submit' then 'submitted'
+            when 'review' then 'reviewed'
+            when 'reject' then 'rejected'
+            when 'finalize' then 'posted'
+            when 'reverse' then 'reversed'
+            when 'return_to_draft' then 'draft'
+          end;
+  v_caps := public.finora_voucher_action_capabilities(p_action);
+
+  v_req_rev := public.finora_voucher_workflow_setting(v_rec.org,v_rec.company,'requireReview');
+  v_req_sep := public.finora_voucher_workflow_setting(v_rec.org,v_rec.company,'requireSeparateFinalizer');
+  v_preparer := v_rec.created_by;
+  v_reviewer := v_rec.reviewed_by;
+
+  if not public.finora_voucher_transition_allowed(v_from,v_to) then
+    raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: % → %',v_from,v_to;
+  end if;
+
+  -- گراف SQL یک استثنای draft→posted برای برگشت دارد؛ این استثنا نباید
+  -- به سند عادی تبدیل به مسیر پرش از submit شود.
+  if p_action='finalize' and v_from='draft' and not v_rec.is_reversal then
+    raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: draft → posted فقط برای سند برگشت';
+  end if;
+  if p_action='reverse' and v_rec.is_reversal then
+    raise exception 'FINORA_REVERSAL_NOT_REVERSIBLE';
+  end if;
+
+  -- ترتیب عمدی: ابتدا SoD، سپس اختیار.
+  if p_action in ('review','reject') and v_req_rev
+     and v_preparer is not null and v_uid=v_preparer then
+    raise exception 'FINORA_SOD_SELF_APPROVAL: بازبین نمی‌تواند تهیه‌کنندهٔ همان سند باشد';
+  end if;
+  if p_action in ('finalize','reverse') and v_req_sep
+     and v_preparer is not null and v_uid=v_preparer then
+    raise exception 'FINORA_SOD_SELF_APPROVAL: قطعی‌کننده نمی‌تواند تهیه‌کنندهٔ همان سند باشد';
+  end if;
+
+  if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',v_caps) then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:%',array_to_string(v_caps,'|');
+  end if;
+
+  if p_action='finalize' then
+    if v_req_rev and v_from<>'reviewed' then
+      raise exception 'FINORA_VOUCHER_REVIEW_REQUIRED: قطعی‌سازی فقط پس از بازبینی';
+    end if;
+    if v_reviewer is not null and v_reviewer=v_uid then
+      raise exception 'FINORA_SOD_SELF_APPROVAL: قطعی‌کننده نمی‌تواند همان بازبین باشد';
+    end if;
+    v_final := public.finora_voucher_assign_final_number_for(p_voucher_id);
+  end if;
+
+  if p_action='return_to_draft' then
+    if v_preparer is not null and v_uid<>v_preparer
+       and not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
+      raise exception 'FINORA_SOD_RETURN_FORBIDDEN: فقط تهیه‌کننده یا مدیر مالی';
+    end if;
+  end if;
+
+  if p_action='reverse' then
+    v_reversal := public.finora_post_reversal_event(p_voucher_id,p_reason);
+    update public.records
+       set data=data||jsonb_build_object(
+         'status','reversed','reversalVoucherId',v_reversal,
+         'reversedAt',now()::text,'statusChangedAt',now()::text)
+     where collection='journalVouchers' and id=p_voucher_id
+       and owner_id=v_rec.row_owner and organization_id=v_rec.org;
+    get diagnostics v_rows=row_count;
+    if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+    insert into public.finora_voucher_events
+      (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+    values (v_rec.row_owner,v_rec.company,p_voucher_id,v_from,'reversed','reverse',btrim(p_reason),v_uid);
+    return jsonb_build_object('ok',true,'from',v_from,'to','reversed','reversalVoucherId',v_reversal);
+  end if;
+
+  update public.records
+     set data=data||jsonb_build_object(
+       'status',v_to,
+       'reviewedBy',case when p_action='review' then v_uid::text
+                        else coalesce(v_rec.reviewed_by::text,'') end,
+       'finalizedBy',case when p_action='finalize' then v_uid::text else null end,
+       'statusReason',coalesce(p_reason,''),
+       'statusChangedAt',now()::text)
+   where collection='journalVouchers' and id=p_voucher_id
+     and owner_id=v_rec.row_owner and organization_id=v_rec.org;
+  get diagnostics v_rows=row_count;
+  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+  insert into public.finora_voucher_events
+    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+  values (v_rec.row_owner,v_rec.company,p_voucher_id,v_from,v_to,p_action,
+          nullif(btrim(coalesce(p_reason,'')),''),v_uid);
+
+  return jsonb_build_object('ok',true,'from',v_from,'to',v_to,'finalNumber',coalesce(v_final,''));
+end $$;
+
+comment on function public.finora_voucher_transition(text,text,text) is
+  'دروازهٔ گردش سروری با قفل ردیف، SoD، مرز سازمان، نوع سند و جلوگیری از پرش draft→posted.';
+
+-- ---------------------------------------------------------------------------
+-- ۱.۵) سازندهٔ برگشت: منبع و نوع سند باید صریحاً reversal باشند.
+-- نسخهٔ قبلی نوع/منبع سند اصل را کپی می‌کرد؛ UI آن را مثل سند دستی نشان می‌داد.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_post_reversal_event(p_voucher_id text,p_reason text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  v_uid uuid := auth.uid();
+  v_orig record;
+  v_new text;
+  v_count integer := 0;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if coalesce(btrim(p_reason),'')='' then raise exception 'FINORA_REVERSAL_REASON_REQUIRED'; end if;
+
+  select r.* into v_orig
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+   for update of r;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND: %',p_voucher_id; end if;
+  if v_orig.organization_id is null or not exists (
+    select 1 from public.organization_members m
+     where m.organization_id=v_orig.organization_id and m.user_id=v_uid and m.status='active') then
+    raise exception 'FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED';
+  end if;
+  if coalesce(v_orig.data->>'status','')<>'posted' then
+    raise exception 'FINORA_ONLY_POSTED_REVERSIBLE: %',coalesce(v_orig.data->>'status','');
+  end if;
+  if coalesce(v_orig.data->>'isReversal','false')='true'
+     or coalesce(v_orig.data->>'reversalVoucherId','')<>'' then
+    raise exception 'FINORA_ALREADY_REVERSED';
+  end if;
+
+  select count(*)::integer into v_count
+    from public.records l
+   where l.owner_id=v_orig.owner_id and l.organization_id=v_orig.organization_id
+     and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id;
+  if v_count=0 then raise exception 'FINORA_VOUCHER_HAS_NO_LINES: %',p_voucher_id; end if;
+
+  v_new := 'JVR' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,20));
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  values(v_orig.owner_id,v_orig.organization_id,'journalVouchers',v_new,
+    (v_orig.data
+      - 'finalNumber' - 'postedAt' - 'postedBy' - 'reviewedBy' - 'finalizedBy'
+      - 'reversalVoucherId' - 'reversedAt' - 'reversalOf' - 'isReversal'
+      - 'refNumber' - 'draftNumber' - 'number' - 'statusReason' - 'statusChangedAt')
+    || jsonb_build_object(
+      'id',v_new,
+      'refNumber',public.finora_voucher_next_number_internal(v_orig.owner_id,
+        coalesce(v_orig.data->>'companyId',''),'','ref')::text,
+      'draftNumber',public.finora_voucher_next_number_internal(v_orig.owner_id,
+        coalesce(v_orig.data->>'companyId',''),coalesce(v_orig.data->>'fiscalYearId',''),'draft')::text,
+      'number',public.finora_voucher_next_number_internal(v_orig.owner_id,
+        coalesce(v_orig.data->>'companyId',''),coalesce(v_orig.data->>'fiscalYearId',''),'draft')::text,
+      'status','draft',
+      'voucherType','reversal',
+      'sourceType','reversal',
+      'sourceId',p_voucher_id,
+      'sourceVersion',1,
+      'isReversal',true,
+      'reversalOf',p_voucher_id,
+      'description','برگشت سند '||coalesce(v_orig.data->>'number','')||' — '||btrim(p_reason),
+      'createdAt',now(),
+      'createdBy',v_uid,
+      'totalDebit',coalesce(nullif(v_orig.data->>'totalCredit','')::numeric,0),
+      'totalCredit',coalesce(nullif(v_orig.data->>'totalDebit','')::numeric,0)));
+
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  select v_orig.owner_id,v_orig.organization_id,'journalLines',
+         'JLR'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,20)),
+         jsonb_build_object(
+           'companyId',coalesce(l.data->>'companyId',''),
+           'voucherId',v_new,'lineNo',l.data->>'lineNo','accountId',l.data->>'accountId',
+           'debit',coalesce(nullif(l.data->>'credit','')::numeric,0),
+           'credit',coalesce(nullif(l.data->>'debit','')::numeric,0),
+           'description','برگشت: '||coalesce(l.data->>'description',''))
+    from public.records l
+   where l.owner_id=v_orig.owner_id and l.organization_id=v_orig.organization_id
+     and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id;
+
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  select v_orig.owner_id,v_orig.organization_id,'journalLineDimensions',
+         'JLD'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,20)),
+         jsonb_build_object(
+           'companyId',coalesce(d.data->>'companyId',''),
+           'voucherId',v_new,'journalLineId',nl.id,
+           'dimensionTypeId',d.data->>'dimensionTypeId',
+           'dimensionValueId',d.data->>'dimensionValueId')
+    from public.records d
+    join public.records ol on ol.owner_id=v_orig.owner_id
+      and ol.organization_id=v_orig.organization_id
+      and ol.collection='journalLines' and ol.id=d.data->>'journalLineId'
+      and ol.data->>'voucherId'=p_voucher_id
+    join public.records nl on nl.owner_id=v_orig.owner_id
+      and nl.organization_id=v_orig.organization_id
+      and nl.collection='journalLines' and nl.data->>'voucherId'=v_new
+      and nl.data->>'lineNo'=ol.data->>'lineNo'
+   where d.owner_id=v_orig.owner_id and d.organization_id=v_orig.organization_id
+     and d.collection='journalLineDimensions';
+
+  return v_new;
+end $;
+
+comment on function public.finora_post_reversal_event(text,text) is
+  'دروازهٔ داخلیِ ساخت برگشت؛ sourceType/voucherType=reversal و آرتیکل/ابعاد tenant-scoped.';
+
+-- ---------------------------------------------------------------------------
+-- ۲) صف گردش: فقط عضو فعال سازمان می‌تواند صف همان سازمان را بخواند.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_queue(
+  p_owner uuid,p_company text,p_queue text)
+returns table(voucher_id text,status text,total_debit numeric,created_by uuid,
+              submitted_at text,reviewed_by uuid,date text,description text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select r.id,
+         r.data->>'status',
+         coalesce(nullif(r.data->>'totalDebit','')::numeric,0),
+         nullif(r.data->>'createdBy','')::uuid,
+         r.data->>'statusChangedAt',
+         nullif(r.data->>'reviewedBy','')::uuid,
+         r.data->>'date',
+         r.data->>'description'
+    from public.records r
+   where r.collection='journalVouchers'
+     and r.owner_id=p_owner
+     and coalesce(r.data->>'companyId','')=p_company
+     and coalesce(r.data->>'sourceType','manual') in ('manual','reversal')
+     and (coalesce(r.data->>'sourceType','manual')='reversal' or coalesce(r.data->>'sourceId','')='')
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=auth.uid() and m.status='active')
+     and (
+       (p_queue='review' and r.data->>'status'='submitted')
+       or (p_queue='finalize' and r.data->>'status'='reviewed')
+       or (p_queue='drafts' and r.data->>'status'='draft'))
+   order by coalesce(r.data->>'statusChangedAt',r.data->>'createdAt','') asc;
+$$;
+
+comment on function public.finora_voucher_queue(uuid,text,text) is
+  'صف گردش دستی/برگشت، محدود به عضو فعال همان سازمان و شرکت.';
+
+-- ---------------------------------------------------------------------------
+-- ۳) حذف عادی: فقط سند دستیِ پیش از قطعی‌سازی، با snapshot کامل
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_delete(
+  p_voucher_id text,p_reason text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_rec record;
+  v_matches integer := 0;
+  v_snapshot jsonb;
+  v_lines integer := 0;
+  v_dims integer := 0;
+  v_rows integer := 0;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if coalesce(btrim(p_reason),'')='' then raise exception 'FINORA_REASON_REQUIRED'; end if;
+
+  select count(*)::integer into v_matches
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active');
+  if v_matches=0 then
+    if exists(select 1 from public.records r where r.collection='journalVouchers' and r.id=p_voucher_id) then
+      raise exception 'FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED';
+    end if;
+    raise exception 'FINORA_VOUCHER_NOT_FOUND';
+  end if;
+  if v_matches>1 then raise exception 'FINORA_VOUCHER_ID_AMBIGUOUS'; end if;
+
+  select r.organization_id as org,r.owner_id as row_owner,
+         coalesce(r.data->>'companyId','') as company,
+         coalesce(r.data->>'status','') as status,
+         nullif(r.data->>'createdBy','')::uuid as created_by,
+         coalesce(r.data->>'sourceType','manual') as source_type,
+         coalesce(r.data->>'sourceId','') as source_id
+    into v_rec
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
+   for update of r;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+
+  if v_rec.status not in ('draft','submitted','reviewed','rejected') then
+    raise exception 'FINORA_VOUCHER_NOT_DELETABLE: وضعیت % قابل حذف نیست؛ سند قطعی فقط با برگشت اصلاح می‌شود',v_rec.status;
+  end if;
+  if v_rec.source_type<>'manual' or v_rec.source_id<>'' then
+    raise exception 'FINORA_SOURCE_DELETE_USE_ORIGIN';
+  end if;
+  if v_uid<>coalesce(v_rec.created_by,'00000000-0000-0000-0000-000000000000'::uuid)
+     and not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['create','configure']) then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:create|configure';
+  end if;
+
+  v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
+
+  insert into public.finora_voucher_events
+    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+  values (v_rec.row_owner,v_rec.company,p_voucher_id,v_rec.status,'deleted','delete',btrim(p_reason),v_uid);
+
+  insert into public.finora_voucher_events
+    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+  values (v_rec.row_owner,v_rec.company,p_voucher_id,v_rec.status,'deleted','snapshot',
+          v_snapshot::text,v_uid);
+
+  delete from public.records d
+   where d.owner_id=v_rec.row_owner and d.organization_id=v_rec.org
+     and d.collection='journalLineDimensions'
+     and d.data->>'journalLineId' in (
+       select l.id from public.records l
+        where l.owner_id=v_rec.row_owner and l.organization_id=v_rec.org
+          and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id);
+  get diagnostics v_dims=row_count;
+
+  delete from public.records l
+   where l.owner_id=v_rec.row_owner and l.organization_id=v_rec.org
+     and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id;
+  get diagnostics v_lines=row_count;
+
+  delete from public.records v
+   where v.owner_id=v_rec.row_owner and v.organization_id=v_rec.org
+     and v.collection='journalVouchers' and v.id=p_voucher_id;
+  get diagnostics v_rows=row_count;
+  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+  return jsonb_build_object('ok',true,'deleted',p_voucher_id,'from',v_rec.status,
+    'linesDeleted',v_lines,'dimensionsDeleted',v_dims,'snapshotBytes',length(v_snapshot::text));
+end $$;
+
+comment on function public.finora_voucher_delete(text,text) is
+  'حذف ممیزی‌شدهٔ سند دستی پیش از قطعی‌سازی؛ snapshot کامل، قفل ردیف و حذف tenant-scoped.';
+
+-- ---------------------------------------------------------------------------
+-- ۴) بازگشایی آزمایشی: قفل ردیف و update محدود به همان مالک/سازمان
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_return_to_draft(
+  p_voucher_id text,p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_rec record;
+  v_matches integer := 0;
+  v_snapshot jsonb;
+  v_source_reset boolean := false;
+  v_rows integer := 0;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if coalesce(btrim(p_reason),'')='' then
+    raise exception 'FINORA_REASON_REQUIRED: بازگشت قطعی به موقت دلیل می‌خواهد';
+  end if;
+
+  select count(*)::integer into v_matches
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active');
+  if v_matches=0 then
+    if exists(select 1 from public.records r where r.collection='journalVouchers' and r.id=p_voucher_id) then
+      raise exception 'FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED';
+    end if;
+    raise exception 'FINORA_VOUCHER_NOT_FOUND';
+  end if;
+  if v_matches>1 then raise exception 'FINORA_VOUCHER_ID_AMBIGUOUS'; end if;
+
+  select r.organization_id org,r.owner_id row_owner,
+         coalesce(r.data->>'companyId','') company,
+         coalesce(r.data->>'status','') status,
+         coalesce(r.data->>'sourceType','') source_type,
+         coalesce(r.data->>'sourceId','') source_id
+    into v_rec
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
+   for update of r;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+
+  perform public.finora_require_test_mode(v_rec.org,v_rec.company,'بازگشت سند قطعی به موقت');
+  if v_rec.status<>'posted' then
+    raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: فقط سند قطعی به موقت برمی‌گردد (وضعیت %)',v_rec.status;
+  end if;
+
+  v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
+
+  update public.records
+     set data=(data-'finalNumber'-'postedAt'-'postedBy'-'reviewedBy'-'finalizedBy')
+       || jsonb_build_object('status','draft','returnedToDraftAt',now(),
+          'returnedToDraftBy',v_uid,'statusChangedAt',now())
+   where collection='journalVouchers' and id=p_voucher_id
+     and owner_id=v_rec.row_owner and organization_id=v_rec.org;
+  get diagnostics v_rows=row_count;
+  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+  if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
+    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
+    if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
+  end if;
+
+  insert into public.finora_voucher_events
+    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+  values (v_rec.row_owner,v_rec.company,p_voucher_id,'posted','draft','return_to_draft',btrim(p_reason),v_uid);
+
+  insert into public.finora_voucher_events
+    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+  values (v_rec.row_owner,v_rec.company,p_voucher_id,'posted','draft','snapshot',v_snapshot::text,v_uid);
+
+  return jsonb_build_object('ok',true,'voucherId',p_voucher_id,'to','draft',
+    'sourceReset',v_source_reset,'snapshotBytes',length(v_snapshot::text));
+end $$;
+
+comment on function public.finora_voucher_return_to_draft(text,text) is
+  'بازگشایی آزمایشی با قفل ردیف، snapshot و reset سند منبع در همان سازمان.';
+
+-- ---------------------------------------------------------------------------
+-- ۵) حذف مستقیمِ حالت آزمون: همان snapshot/reset، اما با قفل و tenant scope
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_direct_delete(
+  p_voucher_id text,p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  v_uid uuid := auth.uid();
+  v_rec record;
+  v_matches integer := 0;
+  v_snapshot jsonb;
+  v_lines integer := 0;
+  v_dims integer := 0;
+  v_source_reset boolean := false;
+  v_rows integer := 0;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if coalesce(btrim(p_reason),'')='' then raise exception 'FINORA_REASON_REQUIRED'; end if;
+
+  select count(*)::integer into v_matches
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active');
+  if v_matches=0 then
+    if exists(select 1 from public.records r where r.collection='journalVouchers' and r.id=p_voucher_id) then
+      raise exception 'FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED';
+    end if;
+    raise exception 'FINORA_VOUCHER_NOT_FOUND';
+  end if;
+  if v_matches>1 then raise exception 'FINORA_VOUCHER_ID_AMBIGUOUS'; end if;
+
+  select r.organization_id org,r.owner_id row_owner,
+         coalesce(r.data->>'companyId','') company,
+         coalesce(r.data->>'status','') status,
+         coalesce(r.data->>'sourceType','') source_type,
+         coalesce(r.data->>'sourceId','') source_id
+    into v_rec
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+     and exists (
+       select 1 from public.organization_members m
+        where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
+   for update of r;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+
+  perform public.finora_require_test_mode(v_rec.org,v_rec.company,'حذف مستقیم سند');
+  v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
+
+  if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
+    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
+    if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
+  end if;
+
+  insert into public.finora_voucher_events
+    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+  values (v_rec.row_owner,v_rec.company,p_voucher_id,v_rec.status,'deleted','delete',btrim(p_reason),v_uid);
+
+  insert into public.finora_voucher_events
+    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
+  values (v_rec.row_owner,v_rec.company,p_voucher_id,v_rec.status,'deleted','snapshot',v_snapshot::text,v_uid);
+
+  delete from public.records d
+   where d.owner_id=v_rec.row_owner and d.organization_id=v_rec.org
+     and d.collection='journalLineDimensions'
+     and d.data->>'journalLineId' in (
+       select l.id from public.records l
+        where l.owner_id=v_rec.row_owner and l.organization_id=v_rec.org
+          and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id);
+  get diagnostics v_dims=row_count;
+
+  delete from public.records l
+   where l.owner_id=v_rec.row_owner and l.organization_id=v_rec.org
+     and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id;
+  get diagnostics v_lines=row_count;
+
+  delete from public.records v
+   where v.owner_id=v_rec.row_owner and v.organization_id=v_rec.org
+     and v.collection='journalVouchers' and v.id=p_voucher_id;
+  get diagnostics v_rows=row_count;
+  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+  return jsonb_build_object('ok',true,'deleted',p_voucher_id,'from',v_rec.status,
+    'linesDeleted',v_lines,'dimensionsDeleted',v_dims,'sourceReset',v_source_reset,
+    'snapshotBytes',length(v_snapshot::text));
+end $;
+
+comment on function public.finora_voucher_direct_delete(text,text) is
+  'حذف مستقیم در حالت آزمون با قفل ردیف، reset تأییدشدهٔ منبع و حذف tenant-scoped.';
+
+-- ACL نهایی: RPCهای محصول برای authenticated؛ helperهای privileged داخلی.
+revoke all on function public.finora_voucher_transition(text,text,text) from public, anon;
+grant execute on function public.finora_voucher_transition(text,text,text) to authenticated;
+revoke all on function public.finora_voucher_queue(uuid,text,text) from public, anon;
+grant execute on function public.finora_voucher_queue(uuid,text,text) to authenticated;
+revoke all on function public.finora_voucher_delete(text,text) from public, anon;
+grant execute on function public.finora_voucher_delete(text,text) to authenticated;
+revoke all on function public.finora_voucher_return_to_draft(text,text) from public, anon;
+grant execute on function public.finora_voucher_return_to_draft(text,text) to authenticated;
+
+-- rollback: reapply the previous definitions from
+-- 20261213110000_finora_voucher_review_finalize.sql and
+-- 20261213180000_finora_delete_snapshot.sql, then restore the helper ACLs.
