@@ -440,6 +440,8 @@ jobs:
             test "$status" -eq 2
             grep -q '^UNMEASURED: unsafe migration reset target' <<<"$output"
           }
+          expect_rejected env -u GITHUB_ACTIONS node scripts/migration-apply-check.mjs
+          expect_rejected env CI=false node scripts/migration-apply-check.mjs
           expect_rejected env -u FINORA_DISPOSABLE_MIGRATION_DB node scripts/migration-apply-check.mjs
           expect_rejected env PGDATABASE=postgres node scripts/migration-apply-check.mjs
           expect_rejected env PGHOST=example.invalid node scripts/migration-apply-check.mjs
