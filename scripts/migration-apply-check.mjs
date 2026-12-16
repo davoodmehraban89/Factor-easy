@@ -22,11 +22,12 @@ const files = readdirSync(dir).filter(f => f.endsWith('.sql')).sort();
 // from connection variables; only the named loopback CI database is allowed.
 const target = { host: '127.0.0.1', port: '5432', user: 'postgres', database: 'finora_migrations' };
 const env = process.env;
-if (env.FINORA_DISPOSABLE_MIGRATION_DB !== '1' ||
+if (env.GITHUB_ACTIONS !== 'true' || env.CI !== 'true' ||
+    env.FINORA_DISPOSABLE_MIGRATION_DB !== '1' ||
     env.PGHOST !== target.host || env.PGPORT !== target.port ||
     env.PGUSER !== target.user || env.PGDATABASE !== target.database ||
     env.PGHOSTADDR || env.PGSERVICE || env.PGSERVICEFILE || env.PGOPTIONS) {
-  console.error('UNMEASURED: unsafe migration reset target; only the explicitly opted-in local finora_migrations test database is allowed.');
+  console.error('UNMEASURED: unsafe migration reset target; only the explicitly opted-in GitHub Actions local finora_migrations test database is allowed.');
   process.exit(2);
 }
 
