@@ -302,13 +302,16 @@ const reversalScopedHelperExposed = (await db.query(
 const finalNumberHelperExposed = (await db.query(
   `select has_function_privilege('authenticated',
     'public.finora_voucher_assign_final_number_for(text,uuid,uuid)','execute') allowed`)).rows[0].allowed;
+const legacyFinalNumberHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_voucher_assign_final_number_for(text)','execute') allowed`)).rows[0].allowed;
 const capabilityHelperExposed = (await db.query(
   `select has_function_privilege('authenticated',
     'public.finora_voucher_has_any(uuid,uuid,text,text[])','execute') allowed`)).rows[0].allowed;
 check('MU-17', 'helperهای privileged فقط از داخل دروازهٔ SECURITY DEFINER قابل استفاده‌اند',
   reversalHelperExposed === false && reversalScopedHelperExposed === false
-  && finalNumberHelperExposed === false && capabilityHelperExposed === false,
-  `reversal=${reversalHelperExposed} scopedReversal=${reversalScopedHelperExposed} finalNumber=${finalNumberHelperExposed} capability=${capabilityHelperExposed}`);
+  && finalNumberHelperExposed === false && legacyFinalNumberHelperExposed === false && capabilityHelperExposed === false,
+  `reversal=${reversalHelperExposed} scopedReversal=${reversalScopedHelperExposed} finalNumber=${finalNumberHelperExposed} legacyFinalNumber=${legacyFinalNumberHelperExposed} capability=${capabilityHelperExposed}`);
 
 // ---- MU-18: اسناد منبع از گردش عمومی دفتر عبور نمی‌کنند
 await as(PREPARER);
@@ -320,6 +323,19 @@ check('MU-18', 'سند منبع فقط از دروازهٔ ماژول خودش �
   !sourceTransition.ok && /SOURCE_WORKFLOW_USE_ORIGIN/.test(sourceTransition.error)
   && !sourceDelete.ok && /SOURCE_DELETE_USE_ORIGIN/.test(sourceDelete.error),
   `${sourceTransition.error} | ${sourceDelete.error}`);
+
+// ---- MU-19: metadataی برگشت باید در هر سه فیلد سازگار باشد
+await as(PREPARER);
+await putVoucher('V-REVERSAL-TYPE-MISMATCH', PREPARER,
+  {sourceType:'reversal',sourceId:'V1',voucherType:'manual',isReversal:true});
+const badType = await attempt(() => transition('V-REVERSAL-TYPE-MISMATCH','submit',null));
+await putVoucher('V-REVERSAL-FLAG-MISMATCH', PREPARER,
+  {sourceType:'reversal',sourceId:'V1',voucherType:'reversal',isReversal:false});
+const badFlag = await attempt(() => transition('V-REVERSAL-FLAG-MISMATCH','submit',null));
+check('MU-19', 'sourceType/voucherType/isReversal ناسازگار از دروازهٔ گردش عبور نمی‌کنند',
+  !badType.ok && /REVERSAL_VOUCHER_INVALID/.test(badType.error)
+  && !badFlag.ok && /REVERSAL_VOUCHER_INVALID/.test(badFlag.error),
+  `${badType.error} | ${badFlag.error}`);
 
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(x => !x.ok);
