@@ -338,13 +338,16 @@ check('MU-19', 'sourceType/voucherType/isReversal ناسازگار از دروا
   `${badType.error} | ${badFlag.error}`);
 
 // ---- MU-20: صف هر مرحله فقط برای نقش مجاز همان مرحله قابل مشاهده است ----
+await as(PREPARER);
+await putVoucher('V-QUEUE-REVIEW',PREPARER);
+await transition('V-QUEUE-REVIEW','submit',null);
 await db.query(`update public.member_module_permissions set capabilities=array['review']
   where member_id='bbbbbbbb-0000-4000-8000-000000000004'`);
 await as(OUTSIDER);
 const reviewOnly = await db.query(`select * from public.finora_voucher_queue($1,$2,'review')`,[PREPARER,CO]);
 const finalizeHidden = await db.query(`select * from public.finora_voucher_queue($1,$2,'finalize')`,[PREPARER,CO]);
 check('MU-20', 'دارندهٔ فقط review صف بازبینی را می‌بیند، نه صف قطعی‌سازی را',
-  reviewOnly.rows.some(x=>x.voucher_id==='V3') && finalizeHidden.rows.length===0,
+  reviewOnly.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW') && finalizeHidden.rows.length===0,
   `review=${reviewOnly.rows.map(x=>x.voucher_id)} finalize=${finalizeHidden.rows.map(x=>x.voucher_id)}`);
 
 // ---- MU-21: شناسهٔ تکراری میان دو سازمان عضو مشترک مبهم است ----
