@@ -296,12 +296,19 @@ check('MU-16', 'سند بدون سازمان قابل انتقال نیست (م�
 const reversalHelperExposed = (await db.query(
   `select has_function_privilege('authenticated',
     'public.finora_post_reversal_event(text,text)','execute') allowed`)).rows[0].allowed;
+const reversalScopedHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_post_reversal_event(text,uuid,uuid,text)','execute') allowed`)).rows[0].allowed;
+const finalNumberHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_voucher_assign_final_number_for(text,uuid,uuid)','execute') allowed`)).rows[0].allowed;
 const capabilityHelperExposed = (await db.query(
   `select has_function_privilege('authenticated',
     'public.finora_voucher_has_any(uuid,uuid,text,text[])','execute') allowed`)).rows[0].allowed;
 check('MU-17', 'helperهای privileged فقط از داخل دروازهٔ SECURITY DEFINER قابل استفاده‌اند',
-  reversalHelperExposed === false && capabilityHelperExposed === false,
-  `reversal=${reversalHelperExposed} capability=${capabilityHelperExposed}`);
+  reversalHelperExposed === false && reversalScopedHelperExposed === false
+  && finalNumberHelperExposed === false && capabilityHelperExposed === false,
+  `reversal=${reversalHelperExposed} scopedReversal=${reversalScopedHelperExposed} finalNumber=${finalNumberHelperExposed} capability=${capabilityHelperExposed}`);
 
 // ---- MU-18: اسناد منبع از گردش عمومی دفتر عبور نمی‌کنند
 await as(PREPARER);
