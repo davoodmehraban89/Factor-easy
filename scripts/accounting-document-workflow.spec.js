@@ -667,6 +667,14 @@ test('source-linked vouchers stay in their source module and cannot be deleted f
  const invalidReversalRow=page.locator('#je-vouchers tr[data-voucher="JV-INVALID-REVERSAL"]');
  await expect(invalidReversalRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(0);
  await expect(invalidReversalRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(0);
+ const manualDiag=await page.evaluate(()=>{
+  const v=getMyJournalVouchers().find(x=>x.id==='JV-MANUAL-DRAFT');
+  return {currentUser:currentUser?.id,company:afCompanyId(),voucher:v&&{
+    sourceType:v.sourceType,sourceId:v.sourceId,voucherType:v.voucherType,isReversal:v.isReversal,
+    status:v.status,ownerUserId:v.ownerUserId,companyId:v.companyId,managed:jeWorkflowManagedVoucher(v)
+  },html:document.querySelector('#je-vouchers tr[data-voucher="JV-MANUAL-DRAFT"]')?.outerHTML};
+ });
+ console.log('JV_MANUAL_QUEUE_DIAG',JSON.stringify(manualDiag));
  const manualRow=page.locator('#je-vouchers tr[data-voucher="JV-MANUAL-DRAFT"]');
  await expect(manualRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(1);
  await expect(manualRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(1);
