@@ -62,3 +62,16 @@
 - **Phase 1 پذیرفته نیست و BLOCKED می‌ماند. Phase 2 شروع نمی‌شود.**
 - هیچ Supabase Production، دادهٔ مالی، schema، role، grant یا Migration عملیاتی تغییر نکرده است.
 - گام بعدی مجاز: بازیابی دقیق worktree و evidence package، سپس بستن blockerها در محیط disposable با provenance کامل و بازبینی مستقل؛ نه شروع Phase 2 و نه اعمال Production.
+
+
+## تکمیل مستقل read-only در Supabase Production — ۲۰۲۶-۱۲-۱۶
+
+این بخش بررسی جداگانهٔ همین گفتگو است و نباید با شواهد محلی گزارش ایجنت ادغام شود.
+
+- تاریخچهٔ Supabase: ۸۳ ردیف؛ آخرین نسخه `20261212120733_finora_working_books`.
+- پرس‌وجوی `pg_proc` برای RPCهای Phase 1 و توابع امنیتی نام‌برده، از میان موارد هدفمند فقط دو overload از `finora_sync_records` را یافت.
+- توابع `finora_post_event`، `finora_voucher_transition`، `finora_voucher_return_to_draft`، `finora_voucher_delete`، `finora_voucher_direct_delete`، `finora_voucher_assign_numbers`، `finora_reopen_all_posted`، `finora_period_status`، `finora_official_date_for` و `finora_test_mode_set` در این probe یافت نشدند.
+- probe هدفمند constraintهای عمومی مرتبط با voucher، ردیفی برنگرداند.
+- فقط SELECT/metadata خوانده شد؛ هیچ DDL/DML، migration repair، db push یا تغییر داده انجام نشد.
+
+**تفسیر:** موارد SECURITY DEFINER و FKهای NOT VALID در گزارش ایجنت به candidate/local DB تعلق دارند؛ در این بررسی Production، توابع/constraintهای هدفمند مربوط مشاهده نشدند. این موضوع candidate code را تأیید نمی‌کند و جای آزمون disposable/rollback را نمی‌گیرد.
