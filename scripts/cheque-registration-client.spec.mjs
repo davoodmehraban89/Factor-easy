@@ -232,10 +232,29 @@ check('CL-QUEUE-03', 'صف بازبینی فقط سندهای ارسال‌شد�
   `count=${reviewQueue.count}`);
 check('CL-QUEUE-04', 'صف قطعی‌سازی فقط سندهای بازبینی‌شده را می‌شمارد',
   finalQueue.count === 1 && /Q4/.test(finalQueue.html), `count=${finalQueue.count}`);
-check('CL-QUEUE-05', 'اقدام صف از گراف محلی درست عبور می‌کند',
-  s5.jeTransitionUi('Q2','review','بازبینی شد') === true
-  && s5.datastore.journalVouchers.find(v=>v.id==='Q2').status === 'reviewed',
-  'submitted → reviewed');
+// گردش سند در نسخهٔ جاری server-authoritative است؛ UI نباید وضعیت را
+// خودش عوض کند. پاسخ RPC و بازخوانی سرور تنها منبع تغییر وضعیت‌اند.
+let queueTransition = null, statusAtRpc = null;
+s5.syncPending = false; s5.syncRunning = false; s5.syncLastError = null;
+s5.runSync = async () => true;
+s5.computeDiff = () => ({up: [], del: []});
+s5.jeServerTransition = async (id, action, reason) => {
+  queueTransition = {id, action, reason};
+  statusAtRpc = s5.datastore.journalVouchers.find(v => v.id === id)?.status;
+  return {ok: true};
+};
+s5.pullAll = async () => {
+  // بازخوانی شبیه‌سازی‌شدهٔ وضعیت authoritative که سرور ذخیره کرده است.
+  if (queueTransition?.id === 'Q2' && queueTransition.action === 'review')
+    s5.datastore.journalVouchers.find(v => v.id === 'Q2').status = 'reviewed';
+};
+const queueTransitionOk = await s5.jeReviewUi('Q2');
+check('CL-QUEUE-05', 'اقدام صف فقط از RPC سرور عبور می‌کند و وضعیت پس از بازخوانی تغییر می‌کند',
+  queueTransitionOk === true && queueTransition?.id === 'Q2'
+  && queueTransition.action === 'review' && queueTransition.reason === 'بازبینی شد'
+  && statusAtRpc === 'submitted'
+  && s5.datastore.journalVouchers.find(v => v.id === 'Q2').status === 'reviewed',
+  `rpc=${JSON.stringify(queueTransition)} statusAtRpc=${statusAtRpc} final=${s5.datastore.journalVouchers.find(v=>v.id==='Q2')?.status}`);
 
 // ---------- ۱۱) نمایش هر دو تاریخ ----------
 // تصمیم مالک: تاریخ رسمی = روز قطعی‌سازی، تاریخ صدور حفظ و نمایش داده می‌شود.
