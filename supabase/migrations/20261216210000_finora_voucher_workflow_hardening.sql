@@ -202,6 +202,116 @@ comment on function public.finora_voucher_transition(text,text,text) is
   'دروازهٔ گردش سروری با قفل ردیف، SoD، مرز سازمان، نوع سند و جلوگیری از پرش draft→posted.';
 
 -- ---------------------------------------------------------------------------
+-- ۱.۵) سازندهٔ برگشت: منبع و نوع سند باید صریحاً reversal باشند.
+-- نسخهٔ قبلی نوع/منبع سند اصل را کپی می‌کرد؛ UI آن را مثل سند دستی نشان می‌داد.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_post_reversal_event(p_voucher_id text,p_reason text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  v_uid uuid := auth.uid();
+  v_orig record;
+  v_new text;
+  v_count integer := 0;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if coalesce(btrim(p_reason),'')='' then raise exception 'FINORA_REVERSAL_REASON_REQUIRED'; end if;
+
+  select r.* into v_orig
+    from public.records r
+   where r.collection='journalVouchers' and r.id=p_voucher_id
+   for update of r;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND: %',p_voucher_id; end if;
+  if v_orig.organization_id is null or not exists (
+    select 1 from public.organization_members m
+     where m.organization_id=v_orig.organization_id and m.user_id=v_uid and m.status='active') then
+    raise exception 'FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED';
+  end if;
+  if coalesce(v_orig.data->>'status','')<>'posted' then
+    raise exception 'FINORA_ONLY_POSTED_REVERSIBLE: %',coalesce(v_orig.data->>'status','');
+  end if;
+  if coalesce(v_orig.data->>'isReversal','false')='true'
+     or coalesce(v_orig.data->>'reversalVoucherId','')<>'' then
+    raise exception 'FINORA_ALREADY_REVERSED';
+  end if;
+
+  select count(*)::integer into v_count
+    from public.records l
+   where l.owner_id=v_orig.owner_id and l.organization_id=v_orig.organization_id
+     and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id;
+  if v_count=0 then raise exception 'FINORA_VOUCHER_HAS_NO_LINES: %',p_voucher_id; end if;
+
+  v_new := 'JVR' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,20));
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  values(v_orig.owner_id,v_orig.organization_id,'journalVouchers',v_new,
+    (v_orig.data
+      - 'finalNumber' - 'postedAt' - 'postedBy' - 'reviewedBy' - 'finalizedBy'
+      - 'reversalVoucherId' - 'reversedAt' - 'reversalOf' - 'isReversal'
+      - 'refNumber' - 'draftNumber' - 'number' - 'statusReason' - 'statusChangedAt')
+    || jsonb_build_object(
+      'id',v_new,
+      'refNumber',public.finora_voucher_next_number_internal(v_orig.owner_id,
+        coalesce(v_orig.data->>'companyId',''),'','ref')::text,
+      'draftNumber',public.finora_voucher_next_number_internal(v_orig.owner_id,
+        coalesce(v_orig.data->>'companyId',''),coalesce(v_orig.data->>'fiscalYearId',''),'draft')::text,
+      'number',public.finora_voucher_next_number_internal(v_orig.owner_id,
+        coalesce(v_orig.data->>'companyId',''),coalesce(v_orig.data->>'fiscalYearId',''),'draft')::text,
+      'status','draft',
+      'voucherType','reversal',
+      'sourceType','reversal',
+      'sourceId',p_voucher_id,
+      'sourceVersion',1,
+      'isReversal',true,
+      'reversalOf',p_voucher_id,
+      'description','برگشت سند '||coalesce(v_orig.data->>'number','')||' — '||btrim(p_reason),
+      'createdAt',now(),
+      'createdBy',v_uid,
+      'totalDebit',coalesce(nullif(v_orig.data->>'totalCredit','')::numeric,0),
+      'totalCredit',coalesce(nullif(v_orig.data->>'totalDebit','')::numeric,0)));
+
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  select v_orig.owner_id,v_orig.organization_id,'journalLines',
+         'JLR'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,20)),
+         jsonb_build_object(
+           'companyId',coalesce(l.data->>'companyId',''),
+           'voucherId',v_new,'lineNo',l.data->>'lineNo','accountId',l.data->>'accountId',
+           'debit',coalesce(nullif(l.data->>'credit','')::numeric,0),
+           'credit',coalesce(nullif(l.data->>'debit','')::numeric,0),
+           'description','برگشت: '||coalesce(l.data->>'description',''))
+    from public.records l
+   where l.owner_id=v_orig.owner_id and l.organization_id=v_orig.organization_id
+     and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id;
+
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  select v_orig.owner_id,v_orig.organization_id,'journalLineDimensions',
+         'JLD'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,20)),
+         jsonb_build_object(
+           'companyId',coalesce(d.data->>'companyId',''),
+           'voucherId',v_new,'journalLineId',nl.id,
+           'dimensionTypeId',d.data->>'dimensionTypeId',
+           'dimensionValueId',d.data->>'dimensionValueId')
+    from public.records d
+    join public.records ol on ol.owner_id=v_orig.owner_id
+      and ol.organization_id=v_orig.organization_id
+      and ol.collection='journalLines' and ol.id=d.data->>'journalLineId'
+      and ol.data->>'voucherId'=p_voucher_id
+    join public.records nl on nl.owner_id=v_orig.owner_id
+      and nl.organization_id=v_orig.organization_id
+      and nl.collection='journalLines' and nl.data->>'voucherId'=v_new
+      and nl.data->>'lineNo'=ol.data->>'lineNo'
+   where d.owner_id=v_orig.owner_id and d.organization_id=v_orig.organization_id
+     and d.collection='journalLineDimensions';
+
+  return v_new;
+end $;
+
+comment on function public.finora_post_reversal_event(text,text) is
+  'دروازهٔ داخلیِ ساخت برگشت؛ sourceType/voucherType=reversal و آرتیکل/ابعاد tenant-scoped.';
+
+-- ---------------------------------------------------------------------------
 -- ۲) صف گردش: فقط عضو فعال سازمان می‌تواند صف همان سازمان را بخواند.
 -- ---------------------------------------------------------------------------
 create or replace function public.finora_voucher_queue(
