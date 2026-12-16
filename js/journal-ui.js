@@ -263,17 +263,17 @@ function renderJournal(){
   const manual=type==='manual'&&!String(v.sourceId||'')&&v.voucherType!=='reversal';
   let actions='';
   if(workflow&&v.status==='draft'){
-   actions+='<button class="btn btn-success btn-inline" onclick="jeSubmitUi(\\''+v.id+'\\')">ارسال برای بازبینی</button> ';
+   actions+='<button class="btn btn-success btn-inline" onclick="jeSubmitUi(\''+v.id+'\')">ارسال برای بازبینی</button> ';
    if(manual){
-    actions+='<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\\''+v.id+'\\')">ویرایش موقت</button> ';
-    actions+='<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\\''+v.id+'\\')">حذف موقت</button> ';
+    actions+='<button class="btn btn-secondary btn-inline" onclick="jeLoadDraftUi(\''+v.id+'\')">ویرایش موقت</button> ';
+    actions+='<button class="btn btn-danger btn-inline" onclick="jeDeleteUi(\''+v.id+'\')">حذف موقت</button> ';
    }
   }else if(workflow&&v.status==='posted'&&manual){
-   actions+='<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\\''+v.id+'\\')">بازگشایی آزمون</button> ';
-   actions+='<button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\\''+v.id+'\\')">ابطال</button> ';
+   actions+='<button class="btn btn-secondary btn-inline" onclick="jeReturnToDraftUi(\''+v.id+'\')">بازگشایی آزمون</button> ';
+   actions+='<button class="btn btn-danger btn-inline" onclick="jeCancelPostedUi(\''+v.id+'\')">ابطال</button> ';
   }
   if(!workflow)actions+='<span class="af-hint">مدیریت از ماژول سند منبع</span> ';
-  actions+='<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\\''+v.id+'\\')">کپی</button>';
+  actions+='<button class="btn btn-secondary btn-inline" onclick="jeCopyVoucherUi(\''+v.id+'\')">کپی</button>';
   return '<tr data-voucher="'+esc(v.id)+'"><td>'+esc(v.number)+'</td><td>'+jeDateCell(v)+'</td><td>'+esc(jeTypeLabel(v.voucherType))+'</td><td>'+esc(v.reference||'—')+'</td><td>'+esc(v.description)+'</td><td>'+esc(jeStatusLabel(v.status))+'</td><td>'+Number(v.totalDebit).toLocaleString('fa-IR')+'</td><td>'+Number(v.totalCredit).toLocaleString('fa-IR')+'</td><td>'+esc(v.sourceType||'manual')+'</td><td>'+actions+'</td></tr>';
  }).join(''):'<tr><td colspan="10" class="af-empty">سندی ثبت نشده است.</td></tr>';
  const tb=document.getElementById('je-trial'),rows=jeTrialBalance();
