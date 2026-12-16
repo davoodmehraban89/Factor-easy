@@ -3,9 +3,26 @@
 > این فایل **تنها** مرجع «کار جاری» است. صف اجرایی فقط در بخش ۲ نگهداری می‌شود؛
 > سندهای دیگر تاریخچه و شواهد هستند (R14).
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۱۶ · GitHub زنده؛ Production در این نشست بررسی/تغییر نشد؛ شواهد قبلی به‌صراحت تاریخی‌اند.
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۱۶ · GitHub و Supabase به‌صورت read-only بازخوانی شدند؛ هیچ Production write انجام نشد.
 
 ---
+
+## ۱. وضعیت مبنا (بازخوانی‌شده، نه نقل‌شده)
+
+| مورد | مقدار واقعی |
+|---|---|
+| `main` | `f69f8bd706977258cf2d922c4248566b240587ed` |
+| Quality / Security روی main | موفق؛ runs `49441944591` / `49441944558` |
+| Release gate / Deploy | Gate `49443333087` با artifact همان SHA و Pages `49443382575` موفق؛ build stamp عمومی هنوز مستقل تطبیق نشده |
+| PR #374 | باز، mergeable؛ head `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality `49726157111` هر ۶ Job موفق؛ Security `49726157243` موفق (Dependency Review مشروط skipped) |
+| PR #377 | باز، mergeable؛ head پیش از این به‌روزرسانی `2a058dc02ae0e49bdfb286b45308ecc484acbd21`؛ Quality `49726228012` هر ۶ Job موفق؛ Security `49726227899` موفق |
+| PR #378 | باز، mergeable؛ head جدید `2cfc6eff2138667f5e3be829355ec6b7201c9062`؛ head قبلی `6943e0e` Quality/Security موفق؛ CI head جدید در انتظار |
+| PR #376 | باز، mergeable؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ CI قبلی موفق؛ به‌دلیل نبود RPC/Migration در Production برای فعال‌سازی عملیاتی مسدود |
+| Supabase Production | بررسی read-only: ۸۳ ردیف Migration؛ آخرین `20261212120733_finora_working_books` |
+| RPCهای مالی جدید در Production | یافت نشدند؛ فقط دو overload از `finora_sync_records` در فهرست هدفمند دیده شد |
+| FKهای عمومی مرتبط با voucher | در probe هدفمند، موردی یافت نشد؛ FKهای NOT VALID گزارش ایجنت مربوط به DB محلی/candidate هستند، نه شاهد Production |
+| تغییرات Production | صفر؛ فقط metadata و catalog با SELECT خوانده شد |
+| گزارش نهایی ایجنت | Phase 1 (Voucher RPC Security) = BLOCKED؛ Phase 2 = متوقف؛ جزئیات در `docs/audits/2026-12-16/phase1-agent-final-report.md` |
 
 ## ۱. وضعیت مبنا (بازخوانی‌شده، نه نقل‌شده)
 
@@ -35,47 +52,45 @@
 3. سپس اولین اقدام قابل‌اجرا در ۲.۲ را انجام بده.
 4. پس از هر بسته، همین فایل و سابقهٔ پروژه را با SHA و شواهد واقعی به‌روز کن.
 
-### ۲.۱ اولویت مالک — مسدود، منتظر مجوز یا شاهد بیرونی
+### ۲.۱ اولویت مالک — مسدود، منتظر شواهد یا مجوز
 
 | مورد | وضعیت | شرط دقیق بسته‌شدن |
 |---|---|---|
-| اعمال Migration روی Supabase Production | 🔴 مسدود؛ مالک اجرای Production را مجاز نکرده و تاریخچهٔ Migration نیز drift دارد | تطبیق نسخه‌های مخزن و Production، رفع نسخهٔ تکراری، ترتیب اعمال و rollback معتبر، آزمون در محیط مستقل و مجوز صریح مالک برای همان پروژه/پنجرهٔ اجرا |
-| پذیرش نهایی حسابداری | 🔴 باز | تطبیق واقعی دفتر و اسناد منبع، گردش سه‌شخصی و آزمون چندکاربره؛ CI ساختگی به‌تنهایی کافی نیست |
-| پذیرش ورود روی دستگاه مالک (R16) | 🔴 باز و مستقل از این بسته | نشست واقعی مالک با ورود موفق، شرکت درست و اولین نمای کاری قابل‌استفاده |
+| Phase 1 — Voucher RPC Security | 🔴 BLOCKED؛ گزارش نهایی ایجنت پذیرش را رد کرده است | بستن همهٔ blockerهای بخش D گزارش؛ provenance و تکرار مستقل، CLI/tracker، rollback واقعی Migration، PostgREST/JWT، Browser، بازبینی امنیتی و concurrency |
+| Phase 2 | ⛔ متوقف؛ شروع نشود | فقط پس از پذیرش رسمی Phase 1 و ثبت شواهد کامل |
+| اعمال Migration روی Supabase Production | 🔴 مسدود؛ بدون مجوز صریح و تا رفع drift | تطبیق نسخه/محتوا، رفع timestamp تکراری بدون بازنویسی تاریخچه، ترتیب و rollback، آزمون disposable و مجوز جداگانهٔ همان پنجره |
+| پذیرش نهایی حسابداری و چندکاربره | 🔴 باز | تطبیق دفتر با اسناد منبع، گردش چندشرکتی و آزمون چندکاربره با Supabase آزمایشی |
+| پذیرش ورود روی دستگاه مالک (R16) | 🔴 باز و مستقل | ورود واقعی مالک، شرکت درست و اولین نمای کاری قابل‌استفاده |
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**بستهٔ انتشار — گیت و Deploy موفق؛ بازخوانی مستقل سایت هنوز باز.**
+**اولویت اول — بازیابی بستهٔ واقعی ایجنت و بستن blockerهای Phase 1؛ Phase 2 متوقف می‌ماند.**
 
-- main بازخوانی‌شده `f69f8bd706977258cf2d922c4248566b240587ed`؛ Quality و Security موفق، Release gate `49443333087` با artifact همان SHA و Deploy `49443382575` موفق. PR #375 ادغام شده است.
-- مسیر انتشار را بدون شاهد خرابی دوباره دستکاری نکن. build stamp عمومی را با SHA تطبیق بده؛ تلاش این نشست از ابزار وب پاسخ قابل خواندن نداد. R16 همچنان باز است.
+- گزارش پیوست، worktree با HEAD برابر `f69f8bd706977258cf2d922c4248566b240587ed` و branch `work/phase1-voucher-rpc-security-20261206` را ثبت می‌کند؛ ۱۸ tracked و ۱۸ untracked، staged صفر. Patch tracked برابر 380,006 bytes با SHA-256 `e86af3414721d17677a8b08eb9715d22d0ccee2c322686fcfc2c4e290dea93bc` است.
+- گزارش می‌گوید patch و artifactهای خام در مسیر محلی evidence package هستند و هیچ commit/push/PR/merge/deploy انجام نشده. دستگاه Remote Desktop مرتبط در زمان بازبینی آفلاین بود؛ بنابراین patch و raw logs هنوز در GitHub نیستند و مستقل بازیابی نشده‌اند. تا دریافت دقیق آن‌ها، هیچ‌یک از ۱۸+۱۸ فایل را حدس نزن یا از روی خلاصه بازسازی نکن.
+- پس از بازیابی، ترتیب کار: (۱) اجرای Supabase CLI/tracker روی DB disposable با دو migration هم‌timestamp؛ (۲) rollback واقعی هر Migration روی clone؛ (۳) تکمیل FK validation؛ (۴) بازبینی و اصلاح caller-bound/search_path و organization scope توابع SECURITY DEFINER؛ (۵) مسیرهای legacy sync و atomicity مسیر چک؛ (۶) PostgREST/JWT با command/env/exit و snapshot قبل/بعد و cleanup؛ (۷) Browser و concurrency برای source create/edit/finalize، replay HTTP و stock؛ (۸) بازبینی مستقل و exact-head GitHub CI.
+- اعداد 136/136 raw apply، 174 Node pass و concurrency allocator فقط شواهد محلی گزارش‌شده‌اند؛ آن‌ها را با tracker، HTTP، Browser یا Production evidence یکی ندان. تعارض ساعت ۹روزه در گزارش نیز پابرجاست.
+- بررسی read-only Production در این نوبت نشان داد فقط دو overload از `finora_sync_records` در مجموعهٔ توابع هدفمند موجودند؛ RPCهای Phase 1 و توابع SECURITY DEFINER مورد بحث در Production یافت نشدند. پس ریسک‌های امنیتی گزارش مربوط به candidate/local code هستند، نه تابعی که اکنون در Production مشاهده شده است.
+- هیچ `db push`، `migration repair`، DDL/DML، تغییر Auth/RLS/role/grant، تغییر تاریخچهٔ مالی یا Phase 2 مجاز/اجرا نشده است.
 
-**اولین بستهٔ فنی — PR #374، ماندهٔ طرف‌حساب و اثر چک.**
+**کارهای مستقل با CI سبز — جدا از پذیرش Phase 1:**
 
-- بازبینی diff نشان داد نوع بُعد طرف‌حساب بررسی نمی‌شد و حالت شامل موقت تمام وضعیت‌ها (از جمله rejected) را می‌شمرد. آزمون رگرسیون در `379fc7ed45f39689954418a2e43c672f8ef93fb0` و اصلاح در `0d689745c62a0df962658658148cc5fd38d30b3c` ثبت شد؛ کنترل نوع بُعد، شرکت معتبر، وضعیت مجاز و شرکت صریحِ آرتیکل/بُعد اضافه شد.
-- پیش از ادغام، نتیجه Quality/Security دقیق head جدید، mergeability و شواهد آزمون‌ها بازخوانی شوند؛ CI سبز head قبلی معتبر نیست. آزمون RED/GREEN مستقل در این نشست اجرا نشد (کلون مستقیم به خطای DNS رسید). آزمون چک برگشتی و تخصیص و مرز شرکت را نیز بازبینی کن؛ پس از ادغام، main و گیت انتشار دوباره بازخوانی شوند.
-
-**سپس — PR #376، گردش سه‌مرحله‌ای server-authoritative.**
-
-- head `fcf478f37f755abe45b2b466e77b5a724eba63fb`; شش Job Quality و Security/CodeQL سبز.
-- اصلاح flush sync و جداسازی حذف عادی ممیزی‌شده از پاک‌سازی test-mode ثبت شده‌اند.
-- قبل از پذیرش نهایی، بازبینی مستقل امنیتی/مالی و آزمون مستقل اتصال RPC لازم است.
-- به‌دلیل نصب‌نبودن Migrationهای گردش در Production و drift تاریخچه، این PR برای انتشار عملیاتی/فعال‌سازی Production مجاز نیست.
-
-**بستهٔ بعدی — آشتی Migrationها، بدون اعمال روی Production.**
-
-- موجودی ۱۳۳ فایل main، ۱۳۲ نسخهٔ متمایز، ۷۵ نسخهٔ مفقود در تاریخچهٔ Production، ۲۶ نسخهٔ Production بدون فایل متناظر و timestamp تکراری `20261207000000` را به ماتریس نسخه/وابستگی/rollback تبدیل کن.
-- هر Migration لازم باید فایل واقعی در `supabase/migrations/`، rollback قابل‌اجرا و آزمون محیط مستقل داشته باشد.
-- تا رفع drift و مجوز صریح مالک، هیچ `db push`، `migration repair`، DDL یا نوشتن داده روی Production انجام نشود.
+- PR #374: head `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality شش Job موفق و Security موفق. لاگ Quality شامل 317 تست Playwright و سه suite تکمیلی 15/9/5 PASS است؛ دو regression جدید چک دریافتی/پرداختی نیز در اجرا دیده می‌شوند. بازبینی diff انجام شده؛ پیش از ادغام، مرزهای چندشرکتی و منطق چک یک بار دیگر با قرارداد حسابداری سنجیده شود.
+- PR #378: hardening ابزار destructive Migration reset؛ head فعلی `2cfc6eff2138667f5e3be829355ec6b7201c9062`؛ guard اکنون علاوه بر target دقیق، `GITHUB_ACTIONS=true` و `CI=true` می‌خواهد. CI روی head قبلی `6943e0e` سبز بود؛ head جدید هنوز باید exact-head CI را بگذراند.
+- PR #377: این PR مستنداتی است و این گزارش را در اسناد canonical ثبت می‌کند؛ پس از ویرایش، exact-head CI باید دوباره سبز شود.
+- PR #376: گردش سه‌مرحله‌ای server-authoritative؛ هرچند CI قبلی سبز است، تا نصب/آزمون Migration در محیط disposable، بازبینی مستقل و مجوزهای لازم برای Production نباید فعال شود.
 
 ### ۲.۳ صف بعدی
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | PR #373 ورود | باز؛ base قدیمی؛ جدا از بستهٔ مالی و نیازمند triage/rebase مستقل |
-| ۲ | PR #370 fiscal-year workflow | Draft/WIP؛ Quality قرمز؛ فقط منبع بررسی و استخراج منطق، نه نامزد ادغام |
-| ۳ | آزمون مرورگر و چندکاربره با Supabase آزمایشی | پس از تکمیل اتصال RPC؛ هنوز شاهد Production محسوب نمی‌شود |
-| ۴ | پذیرش مالک و مجوز Migration عملیاتی | مسدود؛ هیچ مجوز ضمنی از این درخواست برداشت نشود |
+| ۱ | بازیابی worktree و evidence package ایجنت Phase 1 | مسدود به آفلاین بودن دستگاه میزبان؛ لازم برای تطبیق ۱۸ tracked و ۱۸ untracked و raw logs |
+| ۲ | Supabase CLI/tracker و duplicate migration version | نیازمند DB disposable و ثبت رفتار CLI؛ هیچ repair در Production |
+| ۳ | rollback و FK validation | نیازمند clone disposable و شواهد داده |
+| ۴ | SECURITY DEFINER، legacy sync و cheque atomicity | باز؛ بازبینی امنیتی/مالی مستقل الزامی |
+| ۵ | PostgREST/JWT، Browser و concurrency | باز؛ snapshot و cleanup کامل لازم |
+| ۶ | ادغام PR #374 و #378 | فقط پس از بازبینی نهایی و CI روی آخرین head |
+| ۷ | Phase 2 و پذیرش نهایی V1 | متوقف تا پذیرش Phase 1 |
 
 ---
 
