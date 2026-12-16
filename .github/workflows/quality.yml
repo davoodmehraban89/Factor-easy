@@ -421,6 +421,7 @@ jobs:
       PGPORT: 5432
       PGUSER: postgres
       PGDATABASE: finora_migrations
+      FINORA_DISPOSABLE_MIGRATION_DB: '1'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -429,6 +430,23 @@ jobs:
           package-manager-cache: false
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Refuse unsafe migration reset targets before database access
+        shell: bash
+        run: |
+          set -euo pipefail
+          expect_rejected() {
+            local output status=0
+            output="$("$@" 2>&1)" || status=$?
+            test "$status" -eq 2
+            grep -q '^UNMEASURED: unsafe migration reset target' <<<"$output"
+          }
+          expect_rejected env -u GITHUB_ACTIONS node scripts/migration-apply-check.mjs
+          expect_rejected env CI=false node scripts/migration-apply-check.mjs
+          expect_rejected env -u FINORA_DISPOSABLE_MIGRATION_DB node scripts/migration-apply-check.mjs
+          expect_rejected env PGDATABASE=postgres node scripts/migration-apply-check.mjs
+          expect_rejected env PGHOST=example.invalid node scripts/migration-apply-check.mjs
+          expect_rejected env PGHOSTADDR=192.0.2.1 node scripts/migration-apply-check.mjs
+          expect_rejected env PGSERVICE=unexpected node scripts/migration-apply-check.mjs
       - name: Apply every migration in order on an empty database
         run: node scripts/migration-apply-check.mjs
       - name: Approval inbox tenant isolation and sibling visibility on real PostgreSQL
