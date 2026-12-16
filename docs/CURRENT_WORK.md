@@ -15,7 +15,7 @@
 | Quality / Security روی main | موفق؛ runs `49441944591` / `49441944558` |
 | Release gate / Deploy | Gate `49443333087` با artifact همان SHA و Pages `49443382575` موفق؛ build stamp عمومی هنوز مستقل تطبیق نشده |
 | PR #374 | باز، mergeable؛ head `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality `49726157111` هر ۶ Job موفق؛ Security `49726157243` موفق (Dependency Review مشروط skipped) |
-| PR #377 | باز، mergeable؛ head فعلی `c704be411524e70aa19136a2bf5ea3aebf457d38`؛ Quality `49829438532` و Security `49829438334` در حال اجرا |
+| PR #377 | باز، مستنداتی؛ head و CI باید پس از آخرین ویرایش مستقیماً از GitHub بازخوانی شوند |
 | PR #378 | باز، mergeable؛ head جدید `2cfc6eff2138667f5e3be829355ec6b7201c9062`؛ head قبلی `6943e0e` Quality/Security موفق؛ CI head جدید در انتظار |
 | PR #376 | باز، mergeable؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ CI قبلی موفق؛ به‌دلیل نبود RPC/Migration در Production برای فعال‌سازی عملیاتی مسدود |
 | Supabase Production | بررسی read-only: ۸۳ ردیف Migration؛ آخرین `20261212120733_finora_working_books` |
