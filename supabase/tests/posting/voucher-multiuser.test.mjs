@@ -59,7 +59,11 @@ async function boot() {
     '20261212120000_finora_voucher_numbering.sql',
     '20261212130000_finora_voucher_number_backfill.sql',
     '20261212140000_finora_voucher_lifecycle.sql',
-    '20261213110000_finora_voucher_review_finalize.sql']) {
+    '20261213110000_finora_voucher_review_finalize.sql',
+    '20261213130000_finora_company_test_mode.sql',
+    '20261213170000_finora_reopen_org_scope.sql',
+    '20261213180000_finora_delete_snapshot.sql',
+    '20261216210000_finora_voucher_workflow_hardening.sql']) {
     await db.exec(M(f));
   }
   for (const u of [PREPARER, REVIEWER, FINALIZER, OUTSIDER]) {
@@ -211,14 +215,21 @@ check('MU-09', 'عضوی که اختیار حذف/تهیه ندارد نمی‌�
 
 // ---- MU-10: حذف موفق، ممیزی می‌شود و آرتیکل‌ها را هم می‌برد ----
 await as(PREPARER);
+await putLines('V3', PREPARER);
 r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V3', 'سند تکراری بود']));
 const gone = (await db.query(`select count(*)::int n from public.records
                                where collection='journalVouchers' and id='V3'`)).rows[0].n;
-const ev = (await events('V3')).filter(e => e.action === 'delete');
-check('MU-10', 'حذف سند پیش از قطعی‌سازی ممیزی می‌شود و سند را می‌برد',
-  r.ok && gone === 0 && ev.length === 1 && ev[0].to_status === 'deleted'
-  && ev[0].actor === PREPARER,
-  r.error || `remaining=${gone} events=${ev.length} actor=${ev[0]?.actor === PREPARER ? 'preparer' : ev[0]?.actor}`);
+const ev = await events('V3');
+const delEvent = ev.find(e => e.action === 'delete');
+const snapshotEvent = ev.find(e => e.action === 'snapshot');
+let deleteSnapshot = null; try { deleteSnapshot = JSON.parse(snapshotEvent?.reason || 'null'); } catch (e) {}
+const linesRemain = (await db.query(`select count(*)::int n from public.records
+  where collection='journalLines' and data->>'voucherId'='V3'`)).rows[0].n;
+check('MU-10', 'حذف سند دستی با قفل، snapshot کامل، ممیزی و حذف آرتیکل‌ها انجام می‌شود',
+  r.ok && gone === 0 && delEvent?.to_status === 'deleted' && delEvent?.actor === PREPARER
+  && !!deleteSnapshot?.voucher && deleteSnapshot.voucher.id === 'V3'
+  && Array.isArray(deleteSnapshot.lines) && deleteSnapshot.lines.length > 0 && linesRemain === 0,
+  r.error || `remaining=${gone} lines=${linesRemain} snapshotLines=${deleteSnapshot?.lines?.length||0}`);
 
 // ---- MU-11: سند قطعی‌شده حذف نمی‌شود ----
 r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V1', 'حذف سند قطعی']));
@@ -251,11 +262,18 @@ await db.query(`insert into public.records(owner_id,organization_id,collection,i
                 values($1,$2,'settings','settings',$3::jsonb)`,
   [PREPARER, ORG, JSON.stringify({id: 'settings', ownerUserId: PREPARER,
     voucherWorkflow: {requireReview: false, requireSeparateFinalizer: false}})]);
+await putVoucher('V4-DRAFT-JUMP', PREPARER);
+await as(FINALIZER);
+const directDraftFinalize = await attempt(() => transition('V4-DRAFT-JUMP', 'finalize', null));
+check('MU-14A', 'حتی با requireReview=false پرش مستقیم draft→posted رد می‌شود',
+  !directDraftFinalize.ok && /TRANSITION_INVALID/.test(directDraftFinalize.error)
+  && (await statusOf('V4-DRAFT-JUMP')) === 'draft',
+  directDraftFinalize.error || 'پرش مستقیم پذیرفته شد');
 await putVoucher('V4', PREPARER);
 await as(PREPARER); await attempt(() => transition('V4', 'submit', null));
 await as(FINALIZER);
 r = await attempt(() => transition('V4', 'finalize', null));
-check('MU-14', 'nقص باز: گراف انتقال submitted→posted را نمی‌پذیرد، پس requireReview=false بی‌اثر است',
+check('MU-14', 'با requireReview=false مسیر submitted→posted بدون بازبینی مجاز است',
   r.ok && (await statusOf('V4')).s === 'posted', r.error || 'posted');
 
 // ---- MU-15: تنظیم در سطح شرکت خوانده می‌شود، نه ثابت ----
@@ -272,6 +290,29 @@ await db.query(`insert into public.records(owner_id,collection,id,data)
 r = await attempt(() => transition('V-NOORG', 'submit', null));
 check('MU-16', 'سند بدون سازمان قابل انتقال نیست (مرز امنیتی صریح)',
   !r.ok && /ORGANIZATION_MEMBERSHIP_REQUIRED/.test(r.error), r.error);
+
+
+-- ---- MU-17: helperهای ساخت برگشت و بررسی اختیار مسیر مستقیم ندارند
+const reversalHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_post_reversal_event(text,text)','execute') allowed`)).rows[0].allowed;
+const capabilityHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_voucher_has_any(uuid,uuid,text,text[])','execute') allowed`)).rows[0].allowed;
+check('MU-17', 'helperهای privileged فقط از داخل دروازهٔ SECURITY DEFINER قابل استفاده‌اند',
+  reversalHelperExposed === false && capabilityHelperExposed === false,
+  `reversal=${reversalHelperExposed} capability=${capabilityHelperExposed}`);
+
+-- ---- MU-18: اسناد منبع از گردش عمومی دفتر عبور نمی‌کنند
+await as(PREPARER);
+await putVoucher('V-SOURCE', {sourceType:'sale',sourceId:'INV-SOURCE'});
+const sourceTransition = await attempt(() => transition('V-SOURCE','submit',null));
+const sourceDelete = await attempt(() => db.query(
+  `select public.finora_voucher_delete($1,$2)`, ['V-SOURCE','حذف آزمایشی']));
+check('MU-18', 'سند منبع فقط از دروازهٔ ماژول خودش گردش/حذف می‌شود',
+  !sourceTransition.ok && /SOURCE_WORKFLOW_USE_ORIGIN/.test(sourceTransition.error)
+  && !sourceDelete.ok && /SOURCE_DELETE_USE_ORIGIN/.test(sourceDelete.error),
+  `${sourceTransition.error} | ${sourceDelete.error}`);
 
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(x => !x.ok);
