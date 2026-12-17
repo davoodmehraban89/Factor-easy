@@ -1188,7 +1188,7 @@ security invoker
 set search_path = ''
 as $fn$
 declare
-  v_trusted boolean := current_user in ('postgres','service_role');
+  v_trusted boolean := current_user in ('postgres','service_role','supabase_admin','supabase_migrations_admin');
   v_uid uuid;
   v_created_by text;
   v_old_status text;
@@ -1196,7 +1196,43 @@ declare
   v_key text;
   v_old_value jsonb;
   v_new_value jsonb;
+  v_voucher_id text;
+  v_parent_status text;
+  v_parent_owner uuid;
 begin
+  -- آرتیکل و تفصیلی فقط تا زمانی قابل تغییرند که سند والد draft باشد.
+  -- این قاعده حتی برای نقش‌های privileged نیز برقرار است: قطعی‌شده فقط با
+  -- سند اصلاحی/برگشت اصلاح می‌شود، نه با دستکاری آرتیکل تاریخی.
+  if tg_op='INSERT' and new.collection in ('journalLines','journalLineDimensions') then
+    v_voucher_id := nullif(new.data->>'voucherId','');
+    if v_voucher_id is null then
+      raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
+    end if;
+    select coalesce(r.data->>'status','draft'),r.owner_id
+      into v_parent_status,v_parent_owner
+      from public.records r
+     where r.organization_id=new.organization_id
+       and r.collection='journalVouchers' and r.id=v_voucher_id;
+    if not found or v_parent_owner is distinct from new.owner_id then
+      raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
+    end if;
+    if v_parent_status<>'draft' then
+      raise exception 'FINORA_VOUCHER_LINES_IMMUTABLE: lines may only be created for a draft voucher';
+    end if;
+    if new.collection='journalLineDimensions' and (
+      nullif(new.data->>'journalLineId','') is null
+      or not exists(
+        select 1 from public.records l
+         where l.organization_id=new.organization_id and l.owner_id=new.owner_id
+           and l.collection='journalLines' and l.id=new.data->>'journalLineId'
+           and l.data->>'voucherId'=v_voucher_id
+      )
+    ) then
+      raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: dimension must reference a line in the same voucher';
+    end if;
+    return new;
+  end if;
+
   if tg_op='INSERT' then
     if new.collection<>'journalVouchers' or v_trusted then
       return new;
@@ -1247,6 +1283,45 @@ begin
   end if;
 
   if tg_op='UPDATE' then
+    if old.collection in ('journalLines','journalLineDimensions')
+       or new.collection in ('journalLines','journalLineDimensions') then
+      if old.collection is distinct from new.collection
+         or old.id is distinct from new.id
+         or old.owner_id is distinct from new.owner_id
+         or old.organization_id is distinct from new.organization_id then
+        raise exception 'FINORA_VOUCHER_IDENTITY_IMMUTABLE: line tenant, owner, collection and id cannot change';
+      end if;
+      if old.data->>'voucherId' is distinct from new.data->>'voucherId'
+         or (old.collection='journalLineDimensions'
+             and old.data->>'journalLineId' is distinct from new.data->>'journalLineId') then
+        raise exception 'FINORA_VOUCHER_LINES_IMMUTABLE: a line cannot be moved to another voucher/line';
+      end if;
+      v_voucher_id := nullif(old.data->>'voucherId','');
+      if v_voucher_id is null then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
+      end if;
+      select coalesce(r.data->>'status','draft'),r.owner_id
+        into v_parent_status,v_parent_owner
+        from public.records r
+       where r.organization_id=old.organization_id
+         and r.collection='journalVouchers' and r.id=v_voucher_id;
+      if not found or v_parent_owner is distinct from old.owner_id then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
+      end if;
+      if v_parent_status<>'draft' then
+        raise exception 'FINORA_VOUCHER_LINES_IMMUTABLE: lines of a submitted/reviewed/posted voucher are immutable';
+      end if;
+      if old.collection='journalLineDimensions' and not exists(
+        select 1 from public.records l
+         where l.organization_id=old.organization_id and l.owner_id=old.owner_id
+           and l.collection='journalLines' and l.id=old.data->>'journalLineId'
+           and l.data->>'voucherId'=v_voucher_id
+      ) then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: dimension must reference a line in the same voucher';
+      end if;
+      return new;
+    end if;
+
     if old.collection<>'journalVouchers' and new.collection<>'journalVouchers' then
       return new;
     end if;
@@ -1258,6 +1333,9 @@ begin
     end if;
     if v_trusted then
       return new;
+    end if;
+    if auth.uid() is null then
+      raise exception 'FINORA_AUTH_REQUIRED: authentication is required to edit a voucher draft';
     end if;
     if new.data is not distinct from old.data then
       return new;
@@ -1295,6 +1373,39 @@ begin
   end if;
 
   if tg_op='DELETE' then
+    if old.collection in ('journalLines','journalLineDimensions') then
+      v_voucher_id := nullif(old.data->>'voucherId','');
+      if v_voucher_id is null then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
+      end if;
+      select coalesce(r.data->>'status','draft'),r.owner_id
+        into v_parent_status,v_parent_owner
+        from public.records r
+       where r.organization_id=old.organization_id
+         and r.collection='journalVouchers' and r.id=v_voucher_id;
+      if not found or v_parent_owner is distinct from old.owner_id then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
+      end if;
+      if v_parent_status<>'draft' then
+        raise exception 'FINORA_VOUCHER_LINES_IMMUTABLE: lines of a submitted/reviewed/posted voucher are immutable';
+      end if;
+      if old.collection='journalLineDimensions' and not exists(
+        select 1 from public.records l
+         where l.organization_id=old.organization_id and l.owner_id=old.owner_id
+           and l.collection='journalLines' and l.id=old.data->>'journalLineId'
+           and l.data->>'voucherId'=v_voucher_id
+      ) then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: dimension must reference a line in the same voucher';
+      end if;
+      if old.collection='journalLines' and exists(
+        select 1 from public.records d
+         where d.organization_id=old.organization_id and d.owner_id=old.owner_id
+           and d.collection='journalLineDimensions' and d.data->>'journalLineId'=old.id
+      ) then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: remove line dimensions before deleting the line';
+      end if;
+      return old;
+    end if;
     if old.collection<>'journalVouchers' then
       return old;
     end if;
@@ -1312,7 +1423,7 @@ end
 $fn$;
 
 comment on function public.finora_voucher_write_guard() is
-  'جلوگیری از دور زدن گردش سند از مسیر sync/REST؛ فقط RPCهای SECURITY DEFINER مجاز به تغییر وضعیت یا حذف هستند.';
+  'حفاظت گردش سند و آرتیکل‌ها: تغییر وضعیت/حذف سند فقط از RPC ممیزی‌شده و آرتیکل‌ها فقط تا پیش‌نویس؛ sync/REST نمی‌تواند تاریخچهٔ قطعی را تغییر دهد.';
 
 drop trigger if exists trg_finora_voucher_write_guard on public.records;
 create trigger trg_finora_voucher_write_guard
