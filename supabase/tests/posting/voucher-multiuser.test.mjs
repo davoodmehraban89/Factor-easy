@@ -20,6 +20,7 @@ import {installSupabaseCompat, installRecordsSchema,
 
 const M = (f) => readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8');
 const ORG = '0f000000-0000-4000-8000-000000000001';
+const ORG3 = '0f000000-0000-4000-8000-000000000003';
 const CO = 'CO-MU';
 const FY = '55555555-5555-4555-8555-555555555555';
 const PREPARER = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -470,13 +471,19 @@ const settingRow = (await db.query(
 check('MU-15', 'تنظیم گردش سند از شرکت خوانده می‌شود (نه مقدار ثابت)',
   settingRow === false, `requireReview=${settingRow}`);
 
-// ---- MU-16: ردیف سند بی‌سازمان صریح رد می‌شود ----
-await db.query(`insert into public.records(owner_id,collection,id,data)
-                values($1,'journalVouchers','V-NOORG',$2::jsonb)`,
-  [PREPARER, JSON.stringify({id: 'V-NOORG', ownerUserId: PREPARER, companyId: CO,
-    fiscalYearId: FY, status: 'draft', createdBy: PREPARER})]);
-r = await attempt(() => transition('V-NOORG', 'submit', null));
-check('MU-16', 'سند بدون سازمان قابل انتقال نیست (مرز امنیتی صریح)',
+// ---- MU-16: سند یک سازمان دیگر، بدون عضویت فعال، قابل انتقال نیست ----
+await db.query(`insert into public.organizations(id,name,status,owner_user_id)
+  values($1,'سازمان خارج از عضویت','active',$2) on conflict do nothing`,[ORG3,OUTSIDER]);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+  values('bbbbbbbb-0000-4000-8000-000000000030',$1,$2,'active',true) on conflict do nothing`,
+  [ORG3,OUTSIDER]);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-FOREIGN-ORG',$3::jsonb)`,
+  [OUTSIDER,ORG3,JSON.stringify({id:'V-FOREIGN-ORG',ownerUserId:OUTSIDER,companyId:CO,
+    fiscalYearId:FY,status:'draft',createdBy:OUTSIDER})]);
+await as(PREPARER);
+r = await attempt(() => transition('V-FOREIGN-ORG', 'submit', null));
+check('MU-16', 'سند سازمانی که کاربر عضو آن نیست قابل انتقال نیست (مرز امنیتی صریح)',
   !r.ok && /ORGANIZATION_MEMBERSHIP_REQUIRED/.test(r.error), r.error);
 
 
