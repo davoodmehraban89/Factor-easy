@@ -1208,7 +1208,7 @@ begin
     if v_voucher_id is null then
       raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
     end if;
-    select coalesce(r.data->>'status','draft'),r.owner_id
+    select coalesce(r.data->>'status',''),r.owner_id
       into v_parent_status,v_parent_owner
       from public.records r
      where r.organization_id=new.organization_id
@@ -1300,7 +1300,7 @@ begin
       if v_voucher_id is null then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
       end if;
-      select coalesce(r.data->>'status','draft'),r.owner_id
+      select coalesce(r.data->>'status',''),r.owner_id
         into v_parent_status,v_parent_owner
         from public.records r
        where r.organization_id=old.organization_id
@@ -1378,7 +1378,7 @@ begin
       if v_voucher_id is null then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
       end if;
-      select coalesce(r.data->>'status','draft'),r.owner_id
+      select coalesce(r.data->>'status',''),r.owner_id
         into v_parent_status,v_parent_owner
         from public.records r
        where r.organization_id=old.organization_id
