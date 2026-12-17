@@ -114,8 +114,9 @@ async function main() {
     try { await w.FinoraPostingEngine.reverseVoucher('JV1', '   '); } catch (e) { err = e; }
     check('CLI-12', 'برگشت بدون دلیل رد می‌شود', err && err.code === 'FINORA_REVERSAL_REASON_REQUIRED');
     const r = await w.FinoraPostingEngine.reverseVoucher('JV1', 'اشتباه مبلغ', '1405/05/13');
-    check('CLI-13', 'برگشت با نام و پارامترهای درست RPC', captured.fn === 'finora_reverse_voucher'
-      && captured.args.p_voucher_id === 'JV1' && captured.args.p_reason === 'اشتباه مبلغ');
+    check('CLI-13', 'برگشت با نام و پارامترهای درست state-machine RPC', captured.fn === 'finora_voucher_transition'
+      && captured.args.p_voucher_id === 'JV1' && captured.args.p_action === 'reverse'
+      && captured.args.p_reason === 'اشتباه مبلغ');
     check('CLI-14', 'کد سند جبرانی برمی‌گردد', r.reversalVoucherId === 'JV2');
   }
 
