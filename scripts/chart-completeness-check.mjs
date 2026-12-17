@@ -43,8 +43,9 @@ for(const damage of ['conflict','inactive','bad-parent','posting-parent','missin
  if(['stale','denied','switch-company'].includes(damage)){preview=plan(x);if(damage==='stale')x.datastore.accounts.find(a=>a.code==='11').title='Changed';if(damage==='denied')x.requireWrite=()=>false;if(damage==='switch-company')x.settings.default_company_id='C2';}
  const before=JSON.stringify(x.datastore);assert.equal(apply(x,preview||plan(x)).ok,false,`${damage}: should reject`);assert.equal(JSON.stringify(x.datastore),before,`${damage}: partial mutation`);
 }
-const ui=legacy(),previewBox={innerHTML:''};ui.document={addEventListener:()=>{},getElementById:id=>id==='af-chart-upgrade-preview'?previewBox:null};ui.esc=v=>String(v).replaceAll('<','&lt;').replaceAll('>','&gt;');
+const ui=legacy(),previewBox={innerHTML:''};let uiDomReadyCallback=null;ui.document={readyState:'loading',addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')uiDomReadyCallback=fn;},getElementById:id=>id==='af-chart-upgrade-preview'?previewBox:null};ui.esc=v=>String(v).replaceAll('<','&lt;').replaceAll('>','&gt;');
 vm.runInContext(fs.readFileSync('js/accounting-foundation-ui.js','utf8'),ui);
+assert.equal(typeof uiDomReadyCallback,'function','accounting foundation UI must defer view creation until DOMContentLoaded');
 const uiBefore=JSON.stringify(ui.datastore.accounts);vm.runInContext("if(typeof afPreviewChartUpgrade==='function')afPreviewChartUpgrade()",ui);
 assert.ok(previewBox.innerHTML.includes('دارایی‌های غیرجاری'),'upgrade UI must show proposed noncurrent assets before applying');assert.equal(JSON.stringify(ui.datastore.accounts),uiBefore);
 vm.runInContext('afApplyChartUpgradeFromUi()',ui);assert.ok(previewBox.innerHTML.includes('سوابق قبلی حفظ شدند'));assert.ok(ui.datastore.accounts.some(a=>a.code==='1201'));
