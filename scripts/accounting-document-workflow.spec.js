@@ -590,22 +590,22 @@ test('organization-scoped runSync reports success when server accepts pending wr
   syncPending=true;syncRunning=false;syncLastError=null;
   if(typeof syncTimer!=='undefined')clearTimeout(syncTimer);
   const oldCompute=computeDiff,oldRpc=sb.rpc;
-  let computeCalls=0,syncCalls=0;
+  let computeCalls=0,syncCalls=0,syncOrgId=null;
   computeDiff=()=>++computeCalls===1
    ? {up:[{coll:'contacts',id:'QA_CONTACT',key:'contacts|QA_CONTACT',s:'server-accepted',payload:{id:'QA_CONTACT'}}],del:[]}
    : {up:[],del:[]};
   sb.rpc=async(name,args)=>{
-   if(name==='finora_sync_records'){syncCalls++;return {data:{ok:true},error:null};}
+   if(name==='finora_sync_records'){syncCalls++;syncOrgId=args.p_organization_id;return {data:{ok:true},error:null};}
    return oldRpc(name,args);
   };
   try{
    await jeFlushPendingWrites(1200);
-   return {ok:true,syncCalls,syncPending,error:String(syncLastError||'')};
+   return {ok:true,syncCalls,syncOrgId,syncPending,error:String(syncLastError||'')};
   }catch(error){
    return {ok:false,syncCalls,syncPending,error:String(error?.message||error)};
   }finally{computeDiff=oldCompute;sb.rpc=oldRpc;}
  });
- expect(observed).toMatchObject({ok:true,syncCalls:1,syncPending:false,error:''});
+ expect(observed).toMatchObject({ok:true,syncCalls:1,syncOrgId:'QA_ORG',syncPending:false,error:''});
 });
 
 test('rejected voucher returns to draft through the transition RPC',async({page})=>{
