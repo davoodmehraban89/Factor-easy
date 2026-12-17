@@ -213,8 +213,8 @@ check('MU-07', 'دارندهٔ اختیار قدیمی approve هنوز می‌�
 // ---- MU-08: صف بازبینی فقط submitted را نشان می‌دهد ----
 await putVoucher('V3', PREPARER);
 await as(PREPARER); await attempt(() => transition('V3', 'submit', null));
-const reviewQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,'review')`, [PREPARER, CO]);
-const finalizeQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,'finalize')`, [PREPARER, CO]);
+const reviewQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`, [ORG, PREPARER, CO]);
+const finalizeQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'finalize')`, [ORG, PREPARER, CO]);
 check('MU-08', 'صف بازبینی فقط سندهای ارسال‌شده و صف قطعی‌سازی فقط بازبینی‌شده‌ها را دارد',
   reviewQueue.rows.length === 1 && reviewQueue.rows[0].voucher_id === 'V3'
   && finalizeQueue.rows.length === 1 && finalizeQueue.rows[0].voucher_id === 'V2',
@@ -364,6 +364,20 @@ check('MU-19', 'sourceType/voucherType/isReversal ناسازگار از دروا
   `${badType.error} | ${badFlag.error}`);
 
 // ---- MU-20: صف هر مرحله فقط برای نقش مجاز همان مرحله قابل مشاهده است ----
+const ORG2='0f000000-0000-4000-8000-000000000002';
+await db.query(`insert into public.organizations(id,name,status,owner_user_id)
+  values($1,'سازمان دوم','active',$2) on conflict do nothing`,[ORG2,OUTSIDER]);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+  values('bbbbbbbb-0000-4000-8000-000000000020',$1,$2,'active',true) on conflict do nothing`,[ORG2,OUTSIDER]);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+  values('bbbbbbbb-0000-4000-8000-000000000021',$1,$2,'active',false) on conflict do nothing`,[ORG2,PREPARER]);
+await db.query(`insert into public.member_module_permissions(id,organization_id,member_id,module_key,capabilities)
+  values('bbbbbbbb-0000-4000-8000-000000000022',$1,'bbbbbbbb-0000-4000-8000-000000000020','accounting',array['review'])
+  on conflict do nothing`,[ORG2]);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-QUEUE-ORG2',$3::jsonb)`,
+  [PREPARER,ORG2,JSON.stringify({id:'V-QUEUE-ORG2',ownerUserId:PREPARER,companyId:CO,
+    fiscalYearId:FY,status:'submitted',createdBy:PREPARER,totalDebit:1000,totalCredit:1000})]);
 await as(PREPARER);
 await putVoucher('V-QUEUE-REVIEW',PREPARER);
 await transition('V-QUEUE-REVIEW','submit',null);
@@ -375,13 +389,16 @@ const finalizeHidden = await db.query(`select * from public.finora_voucher_queue
 check('MU-20', 'دارندهٔ فقط review صف بازبینی را می‌بیند، نه صف قطعی‌سازی را',
   reviewOnly.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW') && finalizeHidden.rows.length===0,
   `review=${reviewOnly.rows.map(x=>x.voucher_id)} finalize=${finalizeHidden.rows.map(x=>x.voucher_id)}`);
+const queueOrg1=await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG,PREPARER,CO]);
+const queueOrg2=await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG2,PREPARER,CO]);
+check('MU-20A', 'صف هر سازمان، فقط ردیف همان سازمان را برمی‌گرداند',
+  queueOrg1.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW')
+    && !queueOrg1.rows.some(x=>x.voucher_id==='V-QUEUE-ORG2')
+    && queueOrg2.rows.some(x=>x.voucher_id==='V-QUEUE-ORG2')
+    && !queueOrg2.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW'),
+  `org1=${queueOrg1.rows.map(x=>x.voucher_id)} org2=${queueOrg2.rows.map(x=>x.voucher_id)}`);
 
 // ---- MU-21: شناسهٔ تکراری میان دو سازمان عضو مشترک مبهم است ----
-const ORG2='0f000000-0000-4000-8000-000000000002';
-await db.query(`insert into public.organizations(id,name,status,owner_user_id)
-  values($1,'سازمان دوم','active',$2) on conflict do nothing`,[ORG2,OUTSIDER]);
-await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
-  values('bbbbbbbb-0000-4000-8000-000000000021',$1,$2,'active',false) on conflict do nothing`,[ORG2,PREPARER]);
 await putVoucher('V-AMBIGUOUS',PREPARER);
 await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
   values($1,$2,'journalVouchers','V-AMBIGUOUS',$3::jsonb)`,
