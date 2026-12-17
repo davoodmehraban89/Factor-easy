@@ -76,16 +76,28 @@ window.finoraMarkOrganizationContextReady=()=>finoraOrganizationContextResolve()
 window.finoraMarkAppAssetsReady=()=>finoraAppAssetsResolve();
 window.finoraMarkAppAssetsFailed=()=>finoraAppAssetsReject(new Error('FINORA_APP_ASSETS_UNAVAILABLE'));
 
+function finoraRememberFailedPagesAsset(source){
+  try{
+    const name=new URL(source,window.location.href).pathname.split('/').pop();
+    if(!/^finora-pages-(?:foundation|business|accounting)\.js$/.test(name))return;
+    const state=window.FinoraStartupStatus;
+    const failed=Array.isArray(state.failedAssets)?state.failedAssets:[];
+    if(!failed.includes(name))failed.push(name);
+    state.failedAssets=failed.slice(-8);
+  }catch(_){}
+}
 window.addEventListener('error',event=>{
   const target=event.target;
   if(target?.tagName!=='SCRIPT')return;
   const source=String(target.src||'');
   if(!/\/finora-pages-(?:foundation|business|accounting)\.js(?:\?|$)/.test(source))return;
   window.FinoraStartupStatus.blockingPagesAssetFailed=true;
+  window.FinoraStartupStatus.assetFailureKind='required-pages-bundle';
+  finoraRememberFailedPagesAsset(source);
   window.finoraMarkAppAssetsFailed();
 },true);
 
-window.FinoraStartupStatus={authFormReady:false,authSessionChecked:false,authChecked:false,extensionsReady:false};
+window.FinoraStartupStatus={authFormReady:false,authSessionChecked:false,authChecked:false,extensionsReady:false,blockingPagesAssetFailed:false,failedAssets:[]};
 function setAuthLoginStatus(message,state){
   const el=document.getElementById('auth-login-status');
   if(el){el.textContent=message;el.dataset.state=state||'ready';}
@@ -722,11 +734,14 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
     const timedOut=controller.signal.aborted||err?.message==='FINORA_LOGIN_READ_TIMEOUT';
     // مرحلهٔ شکست از همان نشانگرهای مسیر خواندن استخراج می‌شود تا در گزارش
     // ورود بماند و «موفق» هرگز برای محیط نیمه‌کاره ثبت نشود.
+    const appAssetsFailed=err?.message==='FINORA_APP_ASSETS_UNAVAILABLE';
     const failedAt=timeoutStageCodes.length?timeoutStageCodes:finoraPendingLoginStages();
-    const failedStage=failedAt.includes('APP_ASSETS')?'APP_ASSETS':(failedAt.includes('TENANT_RECORDS')?'TENANT_RECORDS':'ACCOUNT_CONTEXT');
+    // APP_ASSETS is removed from the pending tracker before this catch runs;
+    // classify the rejected readiness promise from its stable error code.
+    const failedStage=appAssetsFailed?'APP_ASSETS':(failedAt.includes('TENANT_RECORDS')?'TENANT_RECORDS':'ACCOUNT_CONTEXT');
     let code='BOOT_ENTER_APP_FAILED';
     if(timedOut)code='BOOT_'+failedStage+'_TIMEOUT';
-    else if(err?.message==='FINORA_APP_ASSETS_UNAVAILABLE')code='BOOT_APP_ASSETS_FAILED';
+    else if(appAssetsFailed)code='BOOT_APP_ASSETS_FAILED';
     else {const [accountCode]=finoraAccountReadFailure(err);code=accountCode;}
     if(timedOut){
       console.warn('Finora login read timed out (no identity or private data logged).');
@@ -734,7 +749,7 @@ async function enterAppInner(authUser,{timeoutMs=25000,autoRestore=false}={}){
       const safeCodes=stages.length?stages.join(','):'UNKNOWN';
       const subject=stages.includes('APP_ASSETS')?'دریافت اجزای نرم‌افزار':'دریافت اطلاعات حساب';
       setAuthLoginStatus(subject+' بیش از حد طول کشید. مرحله معطل: '+finoraLoginStageDescription(stages)+' (BOOT_'+safeCodes+'). اتصال را بررسی کنید و دوباره تلاش کنید.','error');
-    }else if(err?.message==='FINORA_APP_ASSETS_UNAVAILABLE'){
+    }else if(appAssetsFailed){
       setAuthLoginStatus('برخی اجزای نرم‌افزار از این شبکه دریافت نشدند (BOOT_APP_ASSETS_FAILED). برای جلوگیری از نمایش اطلاعات ناقص، محیط کار باز نشد. اتصال را تغییر دهید و صفحه را دوباره بارگذاری کنید.','error');
     }else{
       const [code,message]=finoraAccountReadFailure(err);
