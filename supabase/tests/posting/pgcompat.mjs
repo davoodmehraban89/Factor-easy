@@ -30,7 +30,7 @@ export async function setSession(db, { uid, license = 'on' }) {
 }
 
 // اسکیمای پایهٔ records دقیقاً مطابق مخزن (جدول + محدودیت collection فعلی + owner_id/updated_at)
-export async function installRecordsSchema(db) {
+export async function installRecordsSchema(db, {legacyOwnerKey = false} = {}) {
   await db.exec(`
     create table if not exists public.records (
       owner_id uuid not null default auth.uid(),
@@ -40,7 +40,7 @@ export async function installRecordsSchema(db) {
       updated_at timestamptz not null default now(),
       -- Test-only default for legacy fixtures; Production requires an explicit organization_id.
       organization_id uuid not null default '00000000-0000-4000-8000-000000000000',
-      primary key (organization_id, collection, id)
+      primary key (${legacyOwnerKey ? 'owner_id, collection, id' : 'organization_id, collection, id'})
     );
 
     -- همان فهرست collectionهای آخرین مهاجرت مخزن (20260930025546)
