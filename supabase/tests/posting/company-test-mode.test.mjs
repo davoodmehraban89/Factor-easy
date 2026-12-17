@@ -134,6 +134,24 @@ async function seedPosted(id, {co = CO1, createdBy = OWNER} = {}) {
     await db.exec('set session_replication_role = origin;');
   }
 }
+async function seedDraft(id, {co = CO1, createdBy = OWNER} = {}) {
+  const r = (await db.query(
+    `select public.finora_voucher_next_number_internal($1,$2,'','ref') n`, [OWNER, co])).rows[0].n;
+  const d = (await db.query(
+    `select public.finora_voucher_next_number_internal($1,$2,$3,'draft') n`, [OWNER, co, FY])).rows[0].n;
+  await db.query(
+    `insert into public.records(owner_id,organization_id,collection,id,data)
+     values($1,$2,'journalVouchers',$3,$4::jsonb)`,
+    [OWNER, ORG, id, JSON.stringify({id, ownerUserId: OWNER, companyId: co, fiscalYearId: FY,
+      status: 'draft', refNumber: String(r), draftNumber: String(d), finalNumber: '',
+      number: String(d), createdBy, date: '1405/09/01', description: 'سند ' + id,
+      totalDebit: 100, totalCredit: 100})]);
+  await db.query(
+    `insert into public.records(owner_id,organization_id,collection,id,data)
+     values($1,$2,'journalLines',$3,$4::jsonb)`,
+    [OWNER, ORG, id + '-L', JSON.stringify({id: id + '-L', ownerUserId: OWNER,
+      companyId: co, voucherId: id, accountId: 'A1', debit: 100, credit: 0})]);
+}
 
 const statusOf = async (id) => (await db.query(
   `select data from public.records where collection='journalVouchers' and id=$1`, [id])).rows[0]?.data;
@@ -176,18 +194,18 @@ async function main() {
   // حالت آزمون به‌تنهایی مجوز حسابداری نیست؛ هر دو RPC پرخطر باید
   // اختیار configure/finalize را در خود سرور بررسی کنند.
   await seedPosted('AUTH-RETURN', {co: CO1});
-  await seedPosted('AUTH-DELETE', {co: CO1});
+  await seedDraft('AUTH-DELETE', {co: CO1});
   await setSession(db, {uid: ACCOUNTANT, license: 'on'});
-  const unauthorizedReturn = await attempt(() => db.query(
-    `select public.finora_voucher_return_to_draft('AUTH-RETURN','تلاش بدون اختیار') r`));
-  const unauthorizedDelete = await attempt(() => db.query(
-    `select public.finora_voucher_direct_delete('AUTH-DELETE','تلاش بدون اختیار') r`));
+  const unauthorizedReturn = (await db.query(
+    `select public.finora_test_try_return('AUTH-RETURN') e`)).rows[0].e;
+  const unauthorizedDelete = (await db.query(
+    `select public.finora_test_try_delete('AUTH-DELETE') e`)).rows[0].e;
   check('TM-05A', 'عضو فاقد configure/finalize نمی‌تواند RPC بازگشایی یا حذف مستقیم را دور بزند',
-    !unauthorizedReturn.ok && /FINORA_CAPABILITY_REQUIRED/.test(unauthorizedReturn.error)
-    && !unauthorizedDelete.ok && /FINORA_CAPABILITY_REQUIRED/.test(unauthorizedDelete.error)
+    /FINORA_CAPABILITY_REQUIRED/.test(unauthorizedReturn)
+    && /FINORA_CAPABILITY_REQUIRED/.test(unauthorizedDelete)
     && (await statusOf('AUTH-RETURN'))?.status === 'posted'
-    && (await statusOf('AUTH-DELETE'))?.status === 'posted',
-    `return=${unauthorizedReturn.error} delete=${unauthorizedDelete.error}`);
+    && (await statusOf('AUTH-DELETE'))?.status === 'draft',
+    `return=${unauthorizedReturn} delete=${unauthorizedDelete}`);
   await setSession(db, {uid: OWNER, license: 'on'});
 
   // اختیار بالا به‌تنهایی نباید اجازهٔ عملیات آزمایشی مالک‌محور را به عضو بدهد.
@@ -199,27 +217,27 @@ async function main() {
     values('TM-ACCOUNTANT-PRIV',$1,$2,'accounting',array['configure','finalize'])`,
     [ORG,accountantMemberId]);
   await seedPosted('OWNER-RETURN');
-  await seedPosted('OWNER-DELETE');
+  await seedDraft('OWNER-DELETE');
   await setSession(db, {uid: ACCOUNTANT, license: 'on'});
-  const privilegedNonOwnerReturn=await attempt(()=>db.query(
-    `select public.finora_voucher_return_to_draft('OWNER-RETURN','تلاش عضو دارای اختیار')`));
-  const privilegedNonOwnerDelete=await attempt(()=>db.query(
-    `select public.finora_voucher_direct_delete('OWNER-DELETE','تلاش عضو دارای اختیار')`));
+  const privilegedNonOwnerReturn=(await db.query(
+    `select public.finora_test_try_return('OWNER-RETURN') e`)).rows[0].e;
+  const privilegedNonOwnerDelete=(await db.query(
+    `select public.finora_test_try_delete('OWNER-DELETE') e`)).rows[0].e;
   check('TM-05B', 'عضو غیرمالک حتی با configure/finalize نمی‌تواند بازگشایی یا حذف آزمایشی کند',
-    !privilegedNonOwnerReturn.ok && /FINORA_OWNER_ONLY/.test(privilegedNonOwnerReturn.error)
-    && !privilegedNonOwnerDelete.ok && /FINORA_OWNER_ONLY/.test(privilegedNonOwnerDelete.error)
+    /FINORA_OWNER_ONLY/.test(privilegedNonOwnerReturn)
+    && /FINORA_OWNER_ONLY/.test(privilegedNonOwnerDelete)
     && (await statusOf('OWNER-RETURN'))?.status==='posted'
-    && (await statusOf('OWNER-DELETE'))?.status==='posted',
-    `return=${privilegedNonOwnerReturn.error} delete=${privilegedNonOwnerDelete.error}`);
+    && (await statusOf('OWNER-DELETE'))?.status==='draft',
+    `return=${privilegedNonOwnerReturn} delete=${privilegedNonOwnerDelete}`);
   await setSession(db, {uid: OWNER, license: 'on'});
 
   await seedPosted('POSTED-BYPASS');
-  const postedDirectDelete=await attempt(()=>db.query(
-    `select public.finora_voucher_direct_delete('POSTED-BYPASS','حذف پیش از بازگشایی')`));
+  const postedDirectDelete=(await db.query(
+    `select public.finora_test_try_delete('POSTED-BYPASS') e`)).rows[0].e;
   check('TM-05C', 'حذف مستقیم سند posted بدون بازگشت به draft رد می‌شود',
-    !postedDirectDelete.ok && /FINORA_VOUCHER_MUST_BE_DRAFT/.test(postedDirectDelete.error)
+    /FINORA_VOUCHER_MUST_BE_DRAFT/.test(postedDirectDelete)
     && (await statusOf('POSTED-BYPASS'))?.status==='posted',
-    postedDirectDelete.error || 'حذف مستقیم باید رد شود');
+    postedDirectDelete || 'حذف مستقیم باید رد شود');
 
   // ================= ۴) در حالت روشن، عمل‌ها مجازند =================
   await seedPosted('P1', {co: CO1});
@@ -464,12 +482,12 @@ async function main() {
   await db.query(`update public.records set data=data || '{"sourceType":"cheque_event","sourceId":"CHQ-MISSING:registration"}'::jsonb
     where collection='journalVouchers' and id='SD5'`);
   await db.exec('set session_replication_role = origin;');
-  const missingSourceReset = await attempt(() => db.query(
-    `select public.finora_voucher_return_to_draft('SD5','آزمون منبع ناموجود') r`));
+  const missingSourceReset = (await db.query(
+    `select public.finora_test_try_return('SD5') e`)).rows[0].e;
   check('TM-32', 'بازگشایی بدون تأیید reset منبع rollback می‌شود',
-    !missingSourceReset.ok && /FINORA_SOURCE_RESET_NOT_CONFIRMED/.test(missingSourceReset.error)
+    /FINORA_SOURCE_RESET_NOT_CONFIRMED/.test(missingSourceReset)
       && (await statusOf('SD5'))?.status === 'posted',
-    missingSourceReset.error || 'سند باید posted باقی بماند');
+    missingSourceReset || 'سند باید posted باقی بماند');
 
   // بازگشایی گروهی باید voucher برگشت را هم بشناسد؛ sourceType=reversal منبع عملیاتی نیست.
   await setSession(db, {uid: OWNER, license: 'on'});
