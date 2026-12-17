@@ -29,15 +29,15 @@ do $$ begin
 end $$;
 create schema if not exists auth;
 create schema if not exists private;
-create or replace function auth.uid() returns uuid language sql stable as $
+create or replace function auth.uid() returns uuid language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
-    nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid $;
-create or replace function auth.role() returns text language sql stable as $
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid $$;
+create or replace function auth.role() returns text language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''),
-    nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'role', 'anon') $;
-create or replace function auth.jwt() returns jsonb language sql stable as $
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'role', 'anon') $$;
+create or replace function auth.jwt() returns jsonb language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claim.jwt', true), '')::jsonb,
-    nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $;
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
 `;
 
 // اجرای یک دستور به‌عنوان نقش authenticated با claim مشخص، در تراکنش خودش.
