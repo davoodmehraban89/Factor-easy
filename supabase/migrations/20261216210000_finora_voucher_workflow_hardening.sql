@@ -221,6 +221,7 @@ declare
   v_uid uuid := auth.uid();
   v_orig record;
   v_new text;
+  v_draft text;
   v_count integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
@@ -252,6 +253,8 @@ begin
   if v_count=0 then raise exception 'FINORA_VOUCHER_HAS_NO_LINES: %',p_voucher_id; end if;
 
   v_new := 'JVR' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,20));
+  v_draft := public.finora_voucher_next_number_internal(v_orig.owner_id,
+    coalesce(v_orig.data->>'companyId',''),coalesce(v_orig.data->>'fiscalYearId',''),'draft')::text;
   insert into public.records(owner_id,organization_id,collection,id,data)
   values(v_orig.owner_id,v_orig.organization_id,'journalVouchers',v_new,
     (v_orig.data
@@ -262,10 +265,8 @@ begin
       'id',v_new,
       'refNumber',public.finora_voucher_next_number_internal(v_orig.owner_id,
         coalesce(v_orig.data->>'companyId',''),'','ref')::text,
-      'draftNumber',public.finora_voucher_next_number_internal(v_orig.owner_id,
-        coalesce(v_orig.data->>'companyId',''),coalesce(v_orig.data->>'fiscalYearId',''),'draft')::text,
-      'number',public.finora_voucher_next_number_internal(v_orig.owner_id,
-        coalesce(v_orig.data->>'companyId',''),coalesce(v_orig.data->>'fiscalYearId',''),'draft')::text,
+      'draftNumber',v_draft,
+      'number',v_draft,
       'status','draft',
       'voucherType','reversal',
       'sourceType','reversal',
@@ -568,6 +569,7 @@ begin
   if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
   end if;
+  perform public.finora_require_org_owner(v_rec.org,'بازگشایی سند قطعی به موقت');
   perform public.finora_require_test_mode(v_rec.org,v_rec.company,'بازگشت سند قطعی به موقت');
   if v_rec.status<>'posted' then
     raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: فقط سند قطعی به موقت برمی‌گردد (وضعیت %)',v_rec.status;
@@ -658,7 +660,11 @@ begin
   if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
   end if;
+  perform public.finora_require_org_owner(v_rec.org,'حذف مستقیم سند آزمایشی');
   perform public.finora_require_test_mode(v_rec.org,v_rec.company,'حذف مستقیم سند');
+  if v_rec.status<>'draft' then
+    raise exception 'FINORA_VOUCHER_MUST_BE_DRAFT: ابتدا سند باید به draft بازگردد';
+  end if;
   v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
 
   if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
