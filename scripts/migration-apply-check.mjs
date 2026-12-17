@@ -66,23 +66,134 @@ if (boot.status !== 0) {
 }
 
 let ok = 0;
+let rollbackChecks = 0;
 const failures = [];
+const preflightFailures = [];
+
+// Supabase's migration tracker requires a unique version prefix. Raw psql can
+// apply duplicate timestamps, so detect this separately instead of calling
+// that raw apply a successful tracker validation.
+const versions = new Map();
 for (const file of files) {
-  const r = psql(['-f', join(dir, file)]);
-  if (r.status === 0) { ok += 1; continue; }
-  failures.push({ file, detail: (r.stderr || r.stdout || '').split('\n').filter(Boolean).slice(0, 4).join(' | ') });
+  const version = file.split('_')[0];
+  const group = versions.get(version) || [];
+  group.push(file);
+  versions.set(version, group);
+}
+for (const [version, group] of versions) {
+  if (group.length > 1) {
+    preflightFailures.push({
+      file: 'Supabase migration tracker preflight',
+      detail: `duplicate version ${version}: ${group.join(', ')}`
+    });
+  }
+}
+
+const rollbackCandidate = '20261216210000_finora_voucher_workflow_hardening.sql';
+const rollbackFile = 'supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql';
+const snapshotSql = `
+with target(sig) as (values
+ ('public.finora_voucher_transition(text,text,text)'),
+ ('public.finora_voucher_queue(uuid,text,text)'),
+ ('public.finora_voucher_delete(text,text)'),
+ ('public.finora_voucher_return_to_draft(text,text)'),
+ ('public.finora_voucher_direct_delete(text,text)'),
+ ('public.finora_reopen_all_posted(uuid,boolean,text,text)'),
+ ('public.finora_post_reversal_event(text,text)'),
+ ('public.finora_voucher_assign_final_number_for(text)'),
+ ('public.finora_voucher_has_any(uuid,uuid,text,text[])')
+)
+select string_agg(
+  sig || E'\\n' ||
+  coalesce(pg_get_functiondef(to_regprocedure(sig)::oid),'MISSING') ||
+  E'\\nACL=' ||
+  coalesce((select p.proacl::text from pg_proc p where p.oid=to_regprocedure(sig)::oid),'MISSING'),
+  E'\\n---\\n' order by sig
+) from target
+`;
+
+function functionSnapshot() {
+  const result = psql(['-tAc', snapshotSql]);
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || 'function snapshot failed');
+  }
+  return (result.stdout || '').trim();
+}
+
+if (!files.includes(rollbackCandidate)) {
+  preflightFailures.push({
+    file: 'migration rollback test',
+    detail: `candidate migration missing: ${rollbackCandidate}`
+  });
+}
+
+for (const file of files) {
+  if (file === rollbackCandidate) {
+    let before;
+    try {
+      before = functionSnapshot();
+    } catch (error) {
+      failures.push({ file: file + ' rollback baseline', detail: String(error.message || error) });
+    }
+
+    const applied = psql(['-f', join(dir, file)]);
+    if (applied.status !== 0) {
+      failures.push({ file, detail: (applied.stderr || applied.stdout || '').split('\\n').filter(Boolean).slice(0, 4).join(' | ') });
+      continue;
+    }
+    ok += 1;
+
+    const rollback = psql(['-f', rollbackFile]);
+    if (rollback.status !== 0) {
+      failures.push({
+        file: rollbackFile,
+        detail: (rollback.stderr || rollback.stdout || '').split('\\n').filter(Boolean).slice(0, 8).join(' | ')
+      });
+      continue;
+    }
+
+    try {
+      const after = functionSnapshot();
+      if (before === undefined || after !== before) {
+        failures.push({
+          file: rollbackFile,
+          detail: 'rollback did not restore the pre-candidate function definitions and ACL snapshot exactly'
+        });
+      } else {
+        rollbackChecks += 1;
+      }
+    } catch (error) {
+      failures.push({ file: rollbackFile, detail: String(error.message || error) });
+    }
+
+    // Re-apply the candidate so the disposable database remains at the full
+    // migration head for any later migrations/checks in this same job.
+    const reapplied = psql(['-f', join(dir, file)]);
+    if (reapplied.status !== 0) {
+      failures.push({
+        file: file + ' reapply after rollback',
+        detail: (reapplied.stderr || reapplied.stdout || '').split('\\n').filter(Boolean).slice(0, 6).join(' | ')
+      });
+    }
+    continue;
+  }
+
+  const result = psql(['-f', join(dir, file)]);
+  if (result.status === 0) { ok += 1; continue; }
+  failures.push({ file, detail: (result.stderr || result.stdout || '').split('\\n').filter(Boolean).slice(0, 4).join(' | ') });
 }
 
 // شمارش واقعی اثر مهاجرت‌ها، نه ادعای فایل‌ها.
 const count = psql(['-tAc', `select count(*) from information_schema.tables where table_schema='public'`]);
 const funcs = psql(['-tAc', `select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private')`]);
 
-console.log(`migrations=${files.length} applied=${ok} failed=${failures.length}`);
+console.log(`migrations=${files.length} applied=${ok} failed=${failures.length} rollback_checks=${rollbackChecks}`);
 console.log(`public tables=${(count.stdout || '').trim()} functions(public+private)=${(funcs.stdout || '').trim()}`);
 for (const f of failures) console.log(`FAIL ${f.file}: ${f.detail}`);
+for (const f of preflightFailures) console.log(`BLOCKED ${f.file}: ${f.detail}`);
 
-if (failures.length) {
+if (failures.length || preflightFailures.length || rollbackChecks !== 1) {
   console.error(`\n${failures.length} مهاجرت روی پایگاه‌دادهٔ خالی اجرا نمی‌شود: یک نصب تازهٔ Supabase با همین ترتیب شکست می‌خورد.`);
   process.exit(1);
 }
-console.log('PASS: همهٔ مهاجرت‌ها به ترتیب روی پایگاه‌دادهٔ خالی و دورریختنی اجرا شدند.');
+console.log('PASS: همهٔ مهاجرت‌ها اجرا شدند و rollback کاندیدا روی پایگاه‌دادهٔ دورریختنی دقیقاً به snapshot قبلی برگشت.');
