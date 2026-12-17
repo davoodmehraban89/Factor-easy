@@ -1178,6 +1178,48 @@ grant execute on function public.finora_voucher_direct_delete(text,text) to auth
 
 
 -- ---------------------------------------------------------------------------
+-- ۸) finora_post_event remains SECURITY INVOKER, but posted mode is callable
+--    only from source-validated RPCs. Draft mode remains available for editors.
+--    Remove postedAt/postedBy from draft INSERT; they are written only at posting.
+-- ---------------------------------------------------------------------------
+do $migration$
+declare
+  v_def text;
+  v_original text;
+  v_guard text := E'\n  if v_mode = ''posted''\n     and position(''finora_post_source_event'' in lower(coalesce(current_query(),''''))) = 0\n     and position(''finora_post_sale'' in lower(coalesce(current_query(),''''))) = 0 then\n    raise exception ''%'' , public.finora_ledger_error(''FINORA_POST_SOURCE_EVENT_REQUIRED'') using errcode=''42501'';\n  end if;';
+begin
+  select pg_get_functiondef('public.finora_post_event(jsonb)'::regprocedure) into v_def;
+  if v_def is null then
+    raise exception 'FINORA_POST_EVENT_MISSING: expected the draft-mode posting function';
+  end if;
+  v_original := v_def;
+  v_def := regexp_replace(
+    v_def,
+    E'(if v_mode not in \\(''posted'',''draft''\\) then.*?end if;)',
+    E'\\1' || v_guard,
+    'n'
+  );
+  if v_def=v_original or position('FINORA_POST_SOURCE_EVENT_REQUIRED' in v_def)=0 then
+    raise exception 'FINORA_POST_EVENT_GUARD_PATCH_FAILED: mode gate not found';
+  end if;
+  v_original := v_def;
+  v_def := regexp_replace(
+    v_def,
+    E'\n[[:space:]]*''postedAt'', now\\(\\),\n[[:space:]]*''postedBy'', v_uid,\n',
+    E'\n',
+    'g'
+  );
+  if v_def=v_original then
+    raise exception 'FINORA_POST_EVENT_DRAFT_METADATA_PATCH_FAILED: draft INSERT postedAt/postedBy not found';
+  end if;
+  execute v_def;
+  if (select prosecdef from pg_proc where oid='public.finora_post_event(jsonb)'::regprocedure) then
+    raise exception 'FINORA_POST_EVENT_SECURITY_REGRESSION: SECURITY INVOKER must be preserved';
+  end if;
+end
+$migration$;
+
+-- ---------------------------------------------------------------------------
 -- ۹) بستن مسیر عمومی sync برای تغییر/حذف مستقیم گردش اسناد
 --     current_user مرز اعتماد است؛ GUC قابل جعل توسط کلاینت نیست.
 -- ---------------------------------------------------------------------------
@@ -1189,6 +1231,13 @@ set search_path = ''
 as $fn$
 declare
   v_trusted boolean := current_user in ('postgres','service_role','supabase_admin','supabase_migrations_admin');
+  v_query text := lower(coalesce(current_query(),''));
+  v_post_event_rpc boolean := position('finora_post_event' in lower(coalesce(current_query(),'')))>0
+    or position('finora_post_source_event' in lower(coalesce(current_query(),'')))>0
+    or position('finora_post_sale' in lower(coalesce(current_query(),'')))>0
+    or position('finora_cheque_register_draft' in lower(coalesce(current_query(),'')))>0;
+  v_source_posting_rpc boolean := position('finora_post_source_event' in lower(coalesce(current_query(),'')))>0
+    or position('finora_post_sale' in lower(coalesce(current_query(),'')))>0;
   v_uid uuid;
   v_created_by text;
   v_old_status text;
@@ -1201,8 +1250,6 @@ declare
   v_parent_owner uuid;
 begin
   -- آرتیکل و تفصیلی فقط تا زمانی قابل تغییرند که سند والد draft باشد.
-  -- این قاعده حتی برای نقش‌های privileged نیز برقرار است: قطعی‌شده فقط با
-  -- سند اصلاحی/برگشت اصلاح می‌شود، نه با دستکاری آرتیکل تاریخی.
   if tg_op='INSERT' and new.collection in ('journalLines','journalLineDimensions') then
     v_voucher_id := nullif(new.data->>'voucherId','');
     if v_voucher_id is null then
@@ -1211,7 +1258,7 @@ begin
     select coalesce(r.data->>'status',''),r.owner_id
       into v_parent_status,v_parent_owner
       from public.records r
-     where r.organization_id=new.organization_id
+     where r.organization_id is not distinct from new.organization_id
        and r.collection='journalVouchers' and r.id=v_voucher_id;
     if not found or v_parent_owner is distinct from new.owner_id then
       raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
@@ -1223,7 +1270,7 @@ begin
       nullif(new.data->>'journalLineId','') is null
       or not exists(
         select 1 from public.records l
-         where l.organization_id=new.organization_id and l.owner_id=new.owner_id
+         where l.organization_id is not distinct from new.organization_id and l.owner_id=new.owner_id
            and l.collection='journalLines' and l.id=new.data->>'journalLineId'
            and l.data->>'voucherId'=v_voucher_id
       )
@@ -1253,6 +1300,13 @@ begin
        or lower(coalesce(new.data->>'sourceType',''))='reversal'
        or nullif(new.data->>'reversalOf','') is not null then
       raise exception 'FINORA_REVERSAL_RPC_REQUIRED: reversal drafts must be created by the server reversal RPC';
+    end if;
+    if (nullif(new.data->>'postingTxnId','') is not null
+        or nullif(new.data->>'postingEngine','') is not null)
+       and (not v_post_event_rpc
+         or new.data->>'postingEngine'<>'finora_post_event/v1'
+         or nullif(new.data->>'postingTxnId','') is null) then
+      raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: posting engine metadata is server-managed';
     end if;
     if nullif(new.data->>'reviewedBy','') is not null
        or nullif(new.data->>'finalizedBy','') is not null
@@ -1303,7 +1357,7 @@ begin
       select coalesce(r.data->>'status',''),r.owner_id
         into v_parent_status,v_parent_owner
         from public.records r
-       where r.organization_id=old.organization_id
+       where r.organization_id is not distinct from old.organization_id
          and r.collection='journalVouchers' and r.id=v_voucher_id;
       if not found or v_parent_owner is distinct from old.owner_id then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
@@ -1313,7 +1367,7 @@ begin
       end if;
       if old.collection='journalLineDimensions' and not exists(
         select 1 from public.records l
-         where l.organization_id=old.organization_id and l.owner_id=old.owner_id
+         where l.organization_id is not distinct from old.organization_id and l.owner_id=old.owner_id
            and l.collection='journalLines' and l.id=old.data->>'journalLineId'
            and l.data->>'voucherId'=v_voucher_id
       ) then
@@ -1343,6 +1397,22 @@ begin
 
     v_old_status := coalesce(old.data->>'status','draft');
     v_new_status := coalesce(new.data->>'status','draft');
+
+    -- تنها دو مسیر عملیاتیِ اعتبارسنجی‌شده اجازهٔ draft→posted دارند:
+    -- finora_post_source_event و finora_post_sale. finora_post_event مستقیم
+    -- و sync عمومی مجاز نیستند.
+    if v_source_posting_rpc
+       and v_old_status='draft' and v_new_status='posted'
+       and old.data->>'postingEngine'='finora_post_event/v1'
+       and new.data->>'postingEngine'='finora_post_event/v1'
+       and nullif(old.data->>'postingTxnId','') is not null
+       and new.data->>'postingTxnId'=old.data->>'postingTxnId'
+       and new.data->>'postedBy'=auth.uid()::text
+       and nullif(new.data->>'postedAt','') is not null
+       and coalesce(new.data->>'sourceType','') not in ('manual','reversal') then
+      return new;
+    end if;
+
     if v_new_status is distinct from v_old_status then
       raise exception 'FINORA_VOUCHER_TRANSITION_RPC_REQUIRED: status changes must use finora_voucher_transition';
     end if;
@@ -1355,7 +1425,8 @@ begin
       'finalNumber','reversalVoucherId','reversedAt','statusReason','statusChangedAt',
       'sourceType','sourceId','voucherType','isReversal','reversalOf',
       'number','draftNumber','refNumber','submittedAt','reviewedAt','finalizedAt',
-      'returnedToDraftAt','returnedToDraftBy','reopenedAt','reopenedBy'
+      'returnedToDraftAt','returnedToDraftBy','reopenedAt','reopenedBy',
+      'postingTxnId','postingEngine'
     ] loop
       v_old_value := old.data->v_key;
       v_new_value := new.data->v_key;
@@ -1381,7 +1452,7 @@ begin
       select coalesce(r.data->>'status',''),r.owner_id
         into v_parent_status,v_parent_owner
         from public.records r
-       where r.organization_id=old.organization_id
+       where r.organization_id is not distinct from old.organization_id
          and r.collection='journalVouchers' and r.id=v_voucher_id;
       if not found or v_parent_owner is distinct from old.owner_id then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
@@ -1391,7 +1462,7 @@ begin
       end if;
       if old.collection='journalLineDimensions' and not exists(
         select 1 from public.records l
-         where l.organization_id=old.organization_id and l.owner_id=old.owner_id
+         where l.organization_id is not distinct from old.organization_id and l.owner_id=old.owner_id
            and l.collection='journalLines' and l.id=old.data->>'journalLineId'
            and l.data->>'voucherId'=v_voucher_id
       ) then
@@ -1399,7 +1470,7 @@ begin
       end if;
       if old.collection='journalLines' and exists(
         select 1 from public.records d
-         where d.organization_id=old.organization_id and d.owner_id=old.owner_id
+         where d.organization_id is not distinct from old.organization_id and d.owner_id=old.owner_id
            and d.collection='journalLineDimensions' and d.data->>'journalLineId'=old.id
       ) then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: remove line dimensions before deleting the line';
