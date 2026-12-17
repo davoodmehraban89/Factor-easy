@@ -238,6 +238,23 @@ async function main() {
     `return=${privilegedNonOwnerReturn} delete=${privilegedNonOwnerDelete}`);
   await setSession(db, {uid: OWNER, license: 'on'});
 
+  // Legacy public delete RPC must retain its explicit posted-document denial.
+  await seedPosted('LEGACY-POSTED-DELETE');
+  const legacyPostedDelete = await attempt(() => db.query(
+    `select public.finora_voucher_delete('LEGACY-POSTED-DELETE','حذف سند قطعی') r`));
+  check('TM-05C0', 'RPC قدیمی حذف، سند قطعی را با کد قراردادی رد می‌کند',
+    !legacyPostedDelete.ok && /FINORA_VOUCHER_NOT_DELETABLE/.test(legacyPostedDelete.error)
+      && (await statusOf('LEGACY-POSTED-DELETE'))?.status === 'posted',
+    legacyPostedDelete.error || 'سند قطعی نباید حذف شود');
+
+  // The finalizer is intentionally callable only as a guarded internal step;
+  // its empty-context branch is tested directly so the server error is not dead code.
+  const missingPostingContext = await attempt(() => db.query(
+    `select private.finora_post_event_finalize('', $1, '', 100, 100)`, [OWNER]));
+  check('TM-05C1', 'finalizer بدون شناسه یا تراکنش، کد FINORA_POSTING_CONTEXT_REQUIRED می‌دهد',
+    !missingPostingContext.ok && /FINORA_POSTING_CONTEXT_REQUIRED/.test(missingPostingContext.error),
+    missingPostingContext.error || 'context خالی باید رد شود');
+
   await seedPosted('POSTED-BYPASS');
   const postedDirectDelete=(await db.query(
     `select public.finora_test_try_delete('POSTED-BYPASS') e`)).rows[0].e;
@@ -502,8 +519,47 @@ async function main() {
       && (await statusOf('SD5'))?.status === 'posted',
     missingSourceReset || 'سند باید posted باقی بماند');
 
-  // بازگشایی گروهی باید voucher برگشت را هم بشناسد؛ sourceType=reversal منبع عملیاتی نیست.
+  // Guard individual reversal transitions: a reversal is reopened/deleted only
+  // together with its original through the organization-level operation.
   await setSession(db, {uid: OWNER, license: 'on'});
+  await db.query(`select public.finora_test_mode_set($1,$2,true,'گیت برگشت سازمانی')`,[ORG,CO_BULK]);
+  await seedPosted('BULK-GUARD-ORIG',{co:CO_BULK});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records
+    set data=data || jsonb_build_object('status','reversed','reversalVoucherId','BULK-GUARD-POSTED-REV')
+    where organization_id=$1 and collection='journalVouchers' and id='BULK-GUARD-ORIG'`,[ORG]);
+  await db.exec('set session_replication_role = origin;');
+
+  await seedPosted('BULK-GUARD-POSTED-REV',{co:CO_BULK});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records
+    set data=data || jsonb_build_object('sourceType','reversal','sourceId','BULK-GUARD-ORIG',
+      'isReversal',true,'reversalOf','BULK-GUARD-ORIG')
+    where organization_id=$1 and collection='journalVouchers' and id='BULK-GUARD-POSTED-REV'`,[ORG]);
+  await db.exec('set session_replication_role = origin;');
+  const individualReversalReturn=(await db.query(
+    `select public.finora_test_try_return('BULK-GUARD-POSTED-REV') e`)).rows[0].e;
+  check('TM-34C','سند برگشت قطعی جداگانه بازگشایی نمی‌شود',
+    /FINORA_REVERSAL_REQUIRES_ORG_REOPEN/.test(individualReversalReturn)
+      && (await statusOf('BULK-GUARD-POSTED-REV'))?.status==='posted',
+    individualReversalReturn || 'سند برگشت باید با سند اصلی بازگشایی شود');
+
+  await seedDraft('BULK-GUARD-DRAFT-REV',{co:CO_BULK});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records
+    set data=data || jsonb_build_object('sourceType','reversal','sourceId','BULK-GUARD-ORIG',
+      'isReversal',true,'reversalOf','BULK-GUARD-ORIG')
+    where organization_id=$1 and collection='journalVouchers' and id='BULK-GUARD-DRAFT-REV'`,[ORG]);
+  await db.exec('set session_replication_role = origin;');
+  const prematureReversalDelete=(await db.query(
+    `select public.finora_test_try_delete('BULK-GUARD-DRAFT-REV') e`)).rows[0].e;
+  check('TM-34D','سند برگشت موقت تا بازگشایی سند اصلی قابل حذف نیست',
+    /FINORA_REVERSAL_ORIGINAL_NOT_REOPENED/.test(prematureReversalDelete)
+      && (await statusOf('BULK-GUARD-ORIG'))?.status==='reversed'
+      && (await statusOf('BULK-GUARD-DRAFT-REV'))?.status==='draft',
+    prematureReversalDelete || 'سند اصلی هنوز بازگشایی نشده است');
+
+  // بازگشایی گروهی باید voucher برگشت را هم بشناسد؛ sourceType=reversal منبع عملیاتی نیست.
   await seedPosted('BULK-ORIG', {co:CO_BULK});
   await db.exec('set session_replication_role = replica;');
   await db.query(`update public.records
