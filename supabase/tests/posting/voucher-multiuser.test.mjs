@@ -59,6 +59,15 @@ async function boot() {
   // را به خطای «function does not exist» می‌برد، نه به نقص واقعی.
   for (const f of [
     '20261206000000_finora_atomic_posting_engine.sql',
+    '20261206140000_finora_birth_not_posted.sql',
+    '20261206160000_finora_posting_helper_privileges.sql',
+    '20261206170000_finora_post_source_event.sql',
+    '20261208000000_finora_posting_rls_organization.sql',
+    '20261211020000_finora_post_event_posting_contract.sql',
+    '20261211030000_finora_update_event_posting_contract.sql',
+    '20261211050000_finora_post_event_direction_guard.sql',
+    '20261211080000_finora_post_event_direction_lowest_layer.sql',
+    '20261211110000_finora_post_event_draft_mode.sql',
     '20261212120000_finora_voucher_numbering.sql',
     '20261212130000_finora_voucher_number_backfill.sql',
     '20261212140000_finora_voucher_lifecycle.sql',
@@ -87,11 +96,19 @@ async function boot() {
   const mr = await member('bbbbbbbb-0000-4000-8000-000000000002', REVIEWER);
   const mf = await member('bbbbbbbb-0000-4000-8000-000000000003', FINALIZER);
   const mo = await member('bbbbbbbb-0000-4000-8000-000000000004', OUTSIDER);
-  await grant(mp, ['create', 'read']);
+  await grant(mp, ['create', 'read', 'edit', 'delete']);
   await grant(mr, ['review', 'read']);
-  await grant(mf, ['finalize', 'read']);
+  await grant(mf, ['finalize', 'read', 'edit', 'delete']);
   await grant(mo, ['read']);
   await as(PREPARER);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
+    ($1,$2,'companies',$3,'{}'::jsonb),
+    ($1,$2,'fiscalYears',$4,'{"status":"open"}'::jsonb),
+    ($1,$2,'accounts','A1','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
+    ($1,$2,'accounts','A2','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
+    ($1,$2,'postingProfiles','PP-SALE','{"companyId":"CO-MU","kind":"sale","debitAccountId":"A1","creditAccountId":"A2","active":true}'::jsonb),
+    ($1,$2,'invoices','INV-MU-1','{"companyId":"CO-MU","grandTotal":100,"accountingStatus":"draft"}'::jsonb)
+  `,[PREPARER,ORG,CO,FY]);
   return db;
 }
 let activeUid = PREPARER;
