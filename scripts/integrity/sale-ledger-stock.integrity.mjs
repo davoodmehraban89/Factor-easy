@@ -232,13 +232,13 @@ async function main(){
       (await voucherCount('DIRECT-BYPASS'))===0,
       `vouchers=${await voucherCount('DIRECT-BYPASS')}`);
 
-    const helperAcl=await psql(`select
+    const helperAcl=await psql(env,'integrity',`select
       has_function_privilege('authenticated','private.finora_post_event_finalize(text,uuid,text,numeric,numeric)','EXECUTE')::text
       || '|' ||
       has_function_privilege('anon','private.finora_post_event_finalize(text,uuid,text,numeric,numeric)','EXECUTE')::text;`);
     check('finalizer داخلی فقط برای authenticated قابل اجراست و برای anon بسته است',
-      helperAcl.status===0&&helperAcl.stdout.trim()==='true|false',
-      helperAcl.stdout.trim()||helperAcl.stderr.slice(0,160));
+      helperAcl.code===0&&helperAcl.out.trim()==='true|false',
+      helperAcl.out.trim()||helperAcl.err.slice(0,160));
 
 
 
