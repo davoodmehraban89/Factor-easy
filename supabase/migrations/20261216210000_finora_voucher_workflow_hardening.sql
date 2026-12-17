@@ -725,6 +725,425 @@ comment on function public.finora_voucher_direct_delete(text,text) is
   'حذف مستقیم در حالت آزمون با قفل ردیف، reset تأییدشدهٔ منبع و حذف tenant-scoped.';
 
 -- ---------------------------------------------------------------------------
+-- ۶) SECURITY DEFINER helper chain: every object is schema-qualified and
+-- search_path is empty, including the owner/test-mode/source-reset helpers.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_require_org_owner(
+  p_organization uuid, p_action text)
+returns void
+language plpgsql
+security definer
+stable
+set search_path = ''
+as $
+declare v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+
+  if p_organization is null then
+    raise exception 'FINORA_ORGANIZATION_REQUIRED: % باید به یک سازمان محدود باشد', p_action;
+  end if;
+
+  if not exists (select 1 from public.organization_members m
+                  where m.organization_id = p_organization
+                    and m.user_id = v_uid
+                    and m.status = 'active'
+                    and m.is_owner = true) then
+    -- عمداً یک پیام برای «عضو غیرمالک» و «عضو سازمان دیگر»: تفکیک این دو
+    -- به فراخوان می‌گوید سازمانی وجود دارد که او عضو آن نیست — نشت اطلاعات.
+    raise exception 'FINORA_OWNER_ONLY: % فقط با مالک فعال همان سازمان', p_action;
+  end if;
+end $;
+
+create or replace function public.finora_reopen_plan(p_organization uuid default null)
+returns table (
+  organization_id uuid,
+  company_id      text,
+  fiscal_year_id  text,
+  total           integer,
+  posted          integer,
+  reversed        integer,
+  reversal        integer,
+  eligible        integer,
+  highest_final   integer,
+  lowest_final    integer)
+language plpgsql
+security definer
+stable
+set search_path = ''
+as $
+begin
+  perform public.finora_require_org_owner(p_organization, 'برنامهٔ بازگشایی');
+  return query
+    select
+      r.organization_id,
+      coalesce(r.data->>'companyId','')     as company_id,
+      coalesce(r.data->>'fiscalYearId','')  as fiscal_year_id,
+      count(*)::int,
+      count(*) filter (where r.data->>'status' = 'posted')::int,
+      count(*) filter (where r.data->>'status' = 'reversed')::int,
+      count(*) filter (where coalesce(r.data->>'isReversal','false') = 'true')::int,
+      count(*) filter (where r.data->>'status' in ('posted','reversed'))::int,
+      coalesce(max(nullif(r.data->>'finalNumber','')::int), 0)::int,
+      coalesce(min(nullif(r.data->>'finalNumber','')::int), 0)::int
+    from public.records r
+    where r.collection = 'journalVouchers'
+      -- دامنهٔ سازمان، همیشه. null فقط برای نقش سرویس.
+      and r.organization_id = p_organization
+    group by 1, 2, 3
+    order by 2, 3;
+end $;
+
+create or replace function public.finora_reopen_verify(p_organization uuid default null)
+returns jsonb
+language plpgsql
+security definer
+stable
+set search_path = ''
+as $
+declare v jsonb;
+begin
+  perform public.finora_require_org_owner(p_organization, 'بررسی بازگشایی');
+  select jsonb_build_object(
+    'ok', count(*) = 0,
+    'leftover', count(*),
+    'ids', coalesce(jsonb_agg(id order by id), '[]'::jsonb))
+    into v
+  from (select r.id from public.records r
+         where r.collection = 'journalVouchers'
+           and coalesce(r.data->>'status','') in ('posted','reversed')
+           and r.organization_id = p_organization
+         limit 50) x;
+  return v;
+end $;
+
+create or replace function public.finora_test_mode_enabled(
+  p_organization uuid, p_company text)
+returns boolean
+language sql
+security definer
+stable
+set search_path = ''
+as $
+  select coalesce((select t.enabled from public.finora_company_test_mode t
+                    where t.organization_id = p_organization
+                      and t.company_id = p_company), false);
+$;
+
+create or replace function public.finora_require_test_mode(
+  p_organization uuid, p_company text, p_action text)
+returns void
+language plpgsql
+security definer
+stable
+set search_path = ''
+as $
+begin
+  if not public.finora_test_mode_enabled(p_organization, p_company) then
+    raise exception 'FINORA_TEST_MODE_REQUIRED: % فقط در حالت آزمون همان شرکت مجاز است', p_action;
+  end if;
+end $;
+
+create or replace function public.finora_test_mode_set(
+  p_organization uuid,
+  p_company      text,
+  p_enabled      boolean,
+  p_note         text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_uid uuid := auth.uid();
+  v_was boolean;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if coalesce(btrim(p_company),'') = '' then
+    raise exception 'FINORA_COMPANY_REQUIRED';
+  end if;
+  if p_organization is null then
+    raise exception 'FINORA_ORGANIZATION_REQUIRED: حالت آزمون باید برای یک سازمان مشخص روشن شود';
+  end if;
+
+  -- مالکیتِ **همان** سازمان. پیش‌تر «اولین عضویت مالک» انتخاب می‌شد، یعنی
+  -- برای مالک دو سازمان، پرچم ممکن بود در سازمان اشتباه بنشیند.
+  perform public.finora_require_org_owner(p_organization, 'تغییر حالت آزمون');
+
+  -- شرکت باید واقعاً به همین سازمان تعلق داشته باشد؛ وگرنه پرچمی برای شرکت
+  -- سازمان دیگر ساخته می‌شود و دروازه هرگز روشن نمی‌شود — خطای خاموش.
+  if not exists (select 1 from public.records r
+                  where r.collection = 'companies'
+                    and r.id = p_company
+                    and r.organization_id = p_organization) then
+    raise exception 'FINORA_COMPANY_NOT_IN_ORGANIZATION: %', p_company;
+  end if;
+
+  select t.enabled into v_was from public.finora_company_test_mode t
+   where t.organization_id = p_organization and t.company_id = p_company;
+
+  insert into public.finora_company_test_mode as t
+    (organization_id, company_id, enabled, enabled_by, enabled_at,
+     disabled_by, disabled_at, note)
+  values (p_organization, p_company, coalesce(p_enabled,false),
+          case when p_enabled then v_uid end,
+          case when p_enabled then now() end,
+          case when not p_enabled then v_uid end,
+          case when not p_enabled then now() end,
+          nullif(btrim(coalesce(p_note,'')),''))
+  on conflict (organization_id, company_id) do update
+    set enabled     = excluded.enabled,
+        note        = coalesce(excluded.note, t.note),
+        enabled_by  = case when excluded.enabled then v_uid else t.enabled_by end,
+        enabled_at  = case when excluded.enabled then now() else t.enabled_at end,
+        disabled_by = case when excluded.enabled then t.disabled_by else v_uid end,
+        disabled_at = case when excluded.enabled then t.disabled_at else now() end;
+
+  return jsonb_build_object('ok', true, 'companyId', p_company,
+    'was', coalesce(v_was,false), 'enabled', coalesce(p_enabled,false),
+    'organizationId', p_organization);
+end $;
+
+create or replace function public.finora_reset_linked_source(
+  p_source_type text, p_source_id text, p_organization uuid, p_actor uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_fields     text[];
+  v_collection text;
+  v_source_id  text;
+  v_rows       integer := 0;
+begin
+  if coalesce(btrim(p_source_id),'') = '' or coalesce(btrim(p_source_type),'') = '' then
+    return false;
+  end if;
+
+  v_collection := public.finora_source_collection(p_source_type);
+  -- رویداد ثبت چک منبعی با وضعیت بیرونی است؛ status آن هرگز تغییر نمی‌کند،
+  -- اما accountingStatus سند دفتریِ پیوندی باید هنگام بازگشت به موقت reset شود.
+  if p_source_type in ('cheque_event','cheques') then
+    v_source_id := case when p_source_type='cheque_event'
+      then regexp_replace(p_source_id, ':[^:]+
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_reopen_all_posted(
+  p_organization uuid,
+  p_dry_run      boolean default true,
+  p_company_id   text    default null,
+  p_reason       text    default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid        uuid := auth.uid();
+  v_company    text;
+  v_fiscal     text;
+  v_row        record;
+  v_fields     text[];
+  v_collection text;
+  v_owners     uuid[];
+  v_sources    int := 0;
+  v_links      int := 0;
+  v_skipped    int := 0;
+  v_cheques    int := 0;
+  v_count      int := 0;
+  v_total      int := 0;
+  v_rows       int := 0;
+  v_companies  jsonb := '[]'::jsonb;
+begin
+  perform public.finora_assert_numbering_installed();
+  perform public.finora_require_org_owner(p_organization, 'بازگشایی همهٔ اسناد قطعی');
+
+  if p_dry_run then
+    return (
+      select jsonb_build_object(
+        'dryRun', true, 'applied', false,
+        'eligible', coalesce(sum(eligible),0),
+        'companies', coalesce(jsonb_agg(jsonb_build_object(
+          'organizationId', organization_id,
+          'companyId', company_id,
+          'fiscalYearId', fiscal_year_id,
+          'total', total, 'posted', posted, 'reversed', reversed,
+          'reversal', reversal, 'eligible', eligible,
+          'highestFinal', highest_final, 'lowestFinal', lowest_final)
+          order by company_id, fiscal_year_id), '[]'::jsonb))
+      from public.finora_reopen_plan(p_organization) p
+      where p_company_id is null or p.company_id = p_company_id);
+  end if;
+
+  for v_company, v_fiscal in
+    select distinct coalesce(r.data->>'companyId',''), coalesce(r.data->>'fiscalYearId','')
+      from public.records r
+     where r.collection = 'journalVouchers'
+       and coalesce(r.data->>'status','') in ('posted','reversed')
+       and r.organization_id = p_organization
+       and (p_company_id is null or coalesce(r.data->>'companyId','') = p_company_id)
+     order by 1, 2
+  loop
+    v_count := 0;
+    v_owners := array[]::uuid[];
+
+    for v_row in
+      select r.id, r.owner_id, r.organization_id, r.data
+        from public.records r
+       where r.collection = 'journalVouchers'
+         and coalesce(r.data->>'companyId','') = v_company
+         and coalesce(r.data->>'fiscalYearId','') = v_fiscal
+         and coalesce(r.data->>'status','') in ('posted','reversed')
+         and r.organization_id = p_organization
+       order by nullif(r.data->>'finalNumber','')::int desc nulls last, r.id desc
+    loop
+      v_owners := v_owners || v_row.owner_id;
+
+      if coalesce(v_row.data->>'reversalVoucherId','') <> ''
+         or coalesce(v_row.data->>'reversalOf','') <> '' then
+        insert into public.finora_voucher_events(owner_id, company_id, voucher_id, action,
+          from_status, to_status, actor_id, reason, created_at)
+        values (v_row.owner_id, coalesce(v_row.data->>'companyId',''), v_row.id, 'reopen',
+          v_row.data->>'status', 'draft', v_uid,
+          coalesce(p_reason, 'تبدیل یک‌باره')
+            || ' | پیوند پاک‌شده: reversalVoucherId=' || coalesce(v_row.data->>'reversalVoucherId','—')
+            || ' reversalOf=' || coalesce(v_row.data->>'reversalOf','—'),
+          now());
+        v_links := v_links + 1;
+      end if;
+
+      update public.records
+         set data = (data
+              - 'finalNumber' - 'postedAt' - 'postedBy' - 'reviewedBy' - 'finalizedBy'
+              - 'reversalVoucherId' - 'reversedAt' - 'reversalOf' - 'correctionReversalId')
+              || jsonb_build_object(
+                   'status', 'draft',
+                   'reopenedAt', now(),
+                   'reopenedBy', v_uid,
+                   'statusChangedAt', now())
+       where collection = 'journalVouchers' and id = v_row.id
+         and organization_id = v_row.organization_id and owner_id = v_row.owner_id;
+      get diagnostics v_rows = row_count;
+      if v_rows <> 1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+      insert into public.finora_voucher_events(owner_id, company_id, voucher_id, action,
+        from_status, to_status, actor_id, reason, created_at)
+      values (v_row.owner_id, coalesce(v_row.data->>'companyId',''), v_row.id, 'reopen',
+        v_row.data->>'status', 'draft', v_uid, coalesce(p_reason, 'تبدیل یک‌باره'), now());
+
+      if coalesce(v_row.data->>'sourceId','') <> ''
+         and coalesce(v_row.data->>'sourceType','') <> '' then
+        -- A reversal voucher points to another journal voucher, not an operational source.
+        -- Its original and reversal rows are both reopened in this same organization loop.
+        if v_row.data->>'sourceType' = 'reversal' then
+          null;
+        elsif v_row.data->>'sourceType' in ('cheque_event','cheques') then
+          update public.records c
+             set data = c.data || jsonb_build_object('accountingStatus','draft')
+           where c.owner_id = v_row.owner_id
+             and c.organization_id = p_organization
+             and c.collection = 'cheques'
+             and c.data->>'companyId' = v_company
+             and c.id = case
+               when v_row.data->>'sourceType' = 'cheque_event'
+                 then regexp_replace(v_row.data->>'sourceId', ':[^:]+$', '')
+               else v_row.data->>'sourceId'
+             end;
+          v_cheques := v_cheques + 1;
+        else
+          v_fields := public.finora_source_accounting_fields(v_row.data->>'sourceType');
+          v_collection := public.finora_source_collection(v_row.data->>'sourceType');
+
+          if v_fields is null or v_collection is null then
+            raise exception 'FINORA_SOURCE_TYPE_UNMAPPED: %', v_row.data->>'sourceType';
+          end if;
+
+          update public.records
+             set data = data
+                  || jsonb_build_object('reopenedAt', now(), 'reopenedBy', v_uid)
+                  || (select coalesce(jsonb_object_agg(f, 'draft'), '{}'::jsonb)
+                        from unnest(v_fields) f)
+           where collection = v_collection
+             and id = v_row.data->>'sourceId'
+             and organization_id = p_organization;
+
+          if found then v_sources := v_sources + 1; else v_skipped := v_skipped + 1; end if;
+        end if;
+      end if;
+
+      v_count := v_count + 1;
+    end loop;
+
+    if exists(select from public.records outside where outside.collection='journalVouchers'
+        and outside.organization_id is distinct from p_organization and outside.owner_id=any(v_owners)
+        and outside.data->>'companyId'=v_company and outside.data->>'fiscalYearId'=v_fiscal
+        and nullif(outside.data->>'finalNumber','') is not null) then
+      raise exception 'FINORA_COUNTER_SCOPE_AMBIGUOUS';
+    end if;
+    update public.finora_voucher_counters
+       set last_value = 0, updated_at = now()
+     where company_id = v_company
+       and fiscal_year = v_fiscal
+       and kind = 'final'
+       and owner_id = any(v_owners);
+
+    v_total := v_total + v_count;
+    v_companies := v_companies || jsonb_build_object(
+      'companyId', v_company, 'fiscalYearId', v_fiscal, 'converted', v_count);
+  end loop;
+
+  return jsonb_build_object('dryRun', false, 'applied', true,
+    'converted', v_total, 'sourcesReset', v_sources, 'sourcesSkipped', v_skipped,
+    'chequesLeftAsIs', v_cheques, 'linksCleared', v_links, 'companies', v_companies);
+end $$;
+
+comment on function public.finora_reopen_all_posted(uuid,boolean,text,text) is
+  'بازگشایی سازمان‌محور؛ فقط مالک فعال؛ UPDATE محدود به سازمان و مالک ردیف؛ reversal بدون reset منبع عملیاتی.';
+
+-- ACL نهایی: RPCهای محصول برای authenticated؛ helperهای privileged داخلی.
+revoke all on function public.finora_voucher_transition(text,text,text) from public, anon;
+grant execute on function public.finora_voucher_transition(text,text,text) to authenticated;
+revoke all on function public.finora_voucher_queue(uuid,uuid,text,text) from public, anon;
+grant execute on function public.finora_voucher_queue(uuid,uuid,text,text) to authenticated;
+revoke all on function public.finora_voucher_delete(text,text) from public, anon;
+grant execute on function public.finora_voucher_delete(text,text) to authenticated;
+revoke all on function public.finora_voucher_return_to_draft(text,text) from public, anon;
+grant execute on function public.finora_voucher_return_to_draft(text,text) to authenticated;
+revoke all on function public.finora_voucher_direct_delete(text,text) from public, anon;
+grant execute on function public.finora_voucher_direct_delete(text,text) to authenticated;
+
+-- rollback is executable via supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql.
+, '') else p_source_id end;
+    update public.records
+       set data = data || jsonb_build_object('accountingStatus','draft',
+          'reopenedAt',now(),'reopenedBy',p_actor)
+     where collection='cheques' and id=v_source_id
+       and organization_id=p_organization;
+    get diagnostics v_rows = row_count;
+    return v_rows > 0;
+  end if;
+  v_fields := public.finora_source_accounting_fields(p_source_type);
+
+  if v_fields is null or v_collection is null then
+    -- سند دفتری از منبعی می‌آید که در نگاشت نیست. بی‌صدا رد نمی‌شود: یعنی
+    -- نگاشت ناقص است و باید دیده شود.
+    raise exception 'FINORA_SOURCE_TYPE_UNMAPPED: %', p_source_type;
+  end if;
+
+  update public.records
+     set data = data
+          || jsonb_build_object('reopenedAt', now(), 'reopenedBy', p_actor)
+          || (select coalesce(jsonb_object_agg(f, 'draft'), '{}'::jsonb)
+                from unnest(v_fields) f)
+   where collection = v_collection
+     and id = p_source_id
+     and (p_organization is null or organization_id = p_organization);
+
+  get diagnostics v_rows = row_count;
+  return v_rows > 0;
+end $;
+
+-- ---------------------------------------------------------------------------
 -- ۶) بازگشایی گروهی: همان سازمان/مالک در UPDATE؛ برگشت سند، منبع عملیاتی نیست.
 -- ---------------------------------------------------------------------------
 create or replace function public.finora_reopen_all_posted(
