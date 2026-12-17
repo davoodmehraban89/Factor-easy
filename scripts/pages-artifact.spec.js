@@ -198,6 +198,7 @@ test('Built Pages loads three ordered workspace bundles through deferred asset t
  expect(sourceHtml).not.toMatch(/<script src="js\/finora-pages-/);
  expect(sourceHtml).not.toMatch(/<script src="js\/generated-dynamic-handlers\.js/);
  expect(sourceHtml).toContain('data-finora-pages-asset=');
+ expect(sourceHtml).toMatch(/<link rel="preload" as="script" href="js\/finora-extension-bundle\.js\?v=[0-9a-f]{16}"/);
 });
 
 test('A blocked required core Pages group prevents opening partial financial workspace',async({page})=>{
