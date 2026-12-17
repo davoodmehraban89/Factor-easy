@@ -115,7 +115,7 @@ select string_agg(
   sig || E'\\n' ||
   coalesce(pg_get_functiondef(to_regprocedure(sig)::oid),'MISSING') ||
   E'\\nACL=' ||
-  coalesce((select p.proacl::text from pg_proc p where p.oid=to_regprocedure(sig)::oid),'MISSING'),
+,
   E'\\n---\\n' order by sig
 ) from target
 `;
