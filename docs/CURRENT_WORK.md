@@ -43,20 +43,23 @@
 | اولویت | کار | وضعیت و شرط بسته‌شدن |
 |---|---|---|
 | P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 باز می‌ماند تا مالک دو URL منبع را روی همان iPhone باز کند و سپس ورود واقعی/نمای شرکت را تأیید کند. هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
-| P1 — PR #382 | بازبینی مستقل Voucher RPC Security | Draft/HOLD؛ بررسی کامل diff و Migration candidate، سپس بستهٔ شواهد disposable. تا بستن blockerها و مجوز مستقل rollout، merge/deploy ممنوع. |
-| P2 — Phase 1 | CLI/tracker، duplicate migration، rollback، PostgREST/JWT، Browser، concurrency/replay و security review | BLOCKED؛ هر آزمون روی محیط دورریختنی/clone؛ Production فقط read-only. |
+| P1 — PR #382 | Voucher RPC Security و صحت گردش دفتر | بازبینی مستقل روی head `8053f7f546b666587cad1f539a62e22037b09615` انجام و ۷ finding به‌صورت review در GitHub ثبت شد؛ علاوه بر آن دو blocker قدیمی Phase 1 در reopen/source mapping باز هستند. PR همچنان Draft/HOLD؛ تا اصلاح، آزمون منفی، rollback واقعی و مجوز مستقل rollout، merge/deploy ممنوع. |
+| P2 — Phase 1 | CLI/tracker، duplicate migration، rollback، PostgREST/JWT، Browser، concurrency/replay و security review | BLOCKED؛ هر آزمون روی محیط دورریختنی/clone؛ Production فقط read-only. raw SQL apply یا PGlite جای این شواهد را نمی‌گیرد. |
 | P3 — PR triage | دسته‌بندی ۷۴ PR باز | MERGE-READY / NEEDS-REBASE / DEPENDS-ON-MIGRATION / DRAFT-DO-NOT-MERGE / SUPERSEDED؛ فقط بستن superseded با شاهد و comment پیوندی؛ بدون bulk merge. |
 | P4 — پذیرش مالی | چک‌لیست مالک | backup، ترتیب Migration، dry-run، تست چک ۵۰۰/۱۰۰، و demo سه‌نفرهٔ draft→review→final. |
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P1-A — بازبینی مستقل PR #382 روی head دقیق `8053f7f546b666587cad1f539a62e22037b09615`.**
+**P1-B — اصلاح findingهای مستقل PR #382، روی همان شاخه و بدون تغییر Production.**
 
-1. هر ۱۲ فایل diff را با گزارش Phase 1 و قراردادهای موجود در main تطبیق بده؛ مخصوصاً Migration candidate `20261216210000`، امضاها و overloadهای RPC، `SECURITY DEFINER`، `search_path`، caller/tenant/owner scope، FKهای `NOT VALID`، حذف/بازگشایی test-mode و audit snapshot.
-2. نبود RPCهای تازه در Production را مبنای خطر rollout بگیر؛ هیچ‌کدام را با `db push` یا repair نصب نکن.
-3. بستهٔ disposable بساز: Supabase CLI/tracker با مدیریت duplicate version، apply به ترتیب، rollback واقعی هر Migration روی clone، PostgREST/JWT با command/env/exit و snapshot پیش/پس، browser، source concurrency و HTTP replay.
-4. نتیجهٔ هر گیت را با command، SHA، exit code و artifact ثبت کن؛ نتیجهٔ raw PostgreSQL apply جای tracker یا rollback را نمی‌گیرد.
-5. PR #382 تا تکمیل این موارد Draft/HOLD می‌ماند.
+1. قرارداد `runSync()` را یکدست کن: wrapper سازمانی در موفقیت `true` برگرداند، در شکست `syncLastError` را ثبت کند و flush فقط پس از sync موفق و diff خالی اجازهٔ انتقال بدهد.
+2. RPCهای destructive حالت آزمون را به مالک فعال همان سازمان محدود کن؛ `finora_voucher_direct_delete` فقط draft مجاز باشد و نتواند posted/reversed را دور از reopen-first حذف کند.
+3. helper بازنشانی سند منبع را با `owner_id + organization_id + collection + id` محدود کن و تعداد ردیف‌های تغییرکرده را دقیقاً یک بررسی کن.
+4. شمارهٔ draft برگشت را یک‌بار بساز و همان مقدار را در `draftNumber` و فیلد سازگاری `number` ذخیره کن؛ آزمون برابری و مصرف یک‌بارهٔ شمارنده اضافه شود.
+5. `finora_voucher_queue` را به سازمان صریح و عضویت همان سازمان محدود کن؛ ACL و همهٔ فراخوانی‌ها/آزمون‌ها هم‌زمان اصلاح شوند.
+6. برای Migration candidate rollback اجرایی و قابل آزمون بساز؛ متن توضیحی داخل فایل، rollback محسوب نمی‌شود.
+7. دو blocker باقی‌ماندهٔ Phase 1 را هم در محیط disposable ببند: reset سند منبع در bulk reopen باید owner-scoped باشد؛ سند برگشت نباید به mapper اسناد منبع نامعتبر فرستاده شود.
+8. برای هر finding آزمون منفی‌ای اضافه کن که روی head فعلی fail شود، سپس suiteهای PGlite/Browser و CI کامل را روی SHA جدید اجرا کن. PR #382 تا بسته‌شدن همهٔ findingها Draft/HOLD می‌ماند.
 
 ### ۲.۳ اقدام محدود مالک برای بستن P0
 
