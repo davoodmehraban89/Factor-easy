@@ -1182,6 +1182,190 @@ grant execute on function public.finora_voucher_direct_delete(text,text) to auth
 --    only from source-validated RPCs. Draft mode remains available for editors.
 --    Remove postedAt/postedBy from draft INSERT; they are written only at posting.
 -- ---------------------------------------------------------------------------
+-- The row trigger cannot reliably identify an outer RPC from inside a nested
+-- UPDATE. Run only the final draft->posted write in this narrow SECURITY DEFINER
+-- helper; it revalidates tenant, source, balance and server-issued posting metadata.
+create or replace function private.finora_post_event_finalize(
+  p_voucher_id text,
+  p_owner uuid,
+  p_txn text,
+  p_total_debit numeric,
+  p_total_credit numeric
+) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_org uuid;
+  v_data jsonb;
+  v_source_data jsonb;
+  v_source_collection text;
+  v_source_type text;
+  v_source_id text;
+  v_company text;
+  v_fiscal text;
+  v_matches integer := 0;
+  v_line_count integer := 0;
+  v_line_debit numeric := 0;
+  v_line_credit numeric := 0;
+  v_source_amount numeric;
+  v_rows integer := 0;
+begin
+  if auth.uid() is distinct from p_owner then
+    raise exception 'FINORA_AUTH_REQUIRED';
+  end if;
+  if coalesce(btrim(p_voucher_id),'')='' or coalesce(btrim(p_txn),'')='' then
+    raise exception 'FINORA_POSTING_CONTEXT_REQUIRED';
+  end if;
+  if p_total_debit is null or p_total_credit is null
+     or p_total_debit<=0 or p_total_debit<>p_total_credit then
+    raise exception 'FINORA_VOUCHER_NOT_BALANCED';
+  end if;
+  if nullif(current_setting('finora.txn',true),'') is distinct from p_txn then
+    raise exception 'FINORA_POSTING_CONTEXT_MISMATCH';
+  end if;
+
+  select count(*)::integer into v_matches
+    from public.records r
+   where r.owner_id=p_owner and r.collection='journalVouchers' and r.id=p_voucher_id;
+  if v_matches<>1 then
+    raise exception 'FINORA_VOUCHER_NOT_FOUND_OR_AMBIGUOUS';
+  end if;
+
+  select r.organization_id,r.data
+    into v_org,v_data
+    from public.records r
+   where r.owner_id=p_owner and r.collection='journalVouchers' and r.id=p_voucher_id
+   for update of r;
+  if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if coalesce(v_data->>'status','')<>'draft' then
+    raise exception 'FINORA_VOUCHER_TRANSITION_INVALID';
+  end if;
+  if v_data->>'postingEngine'<>'finora_post_event/v1'
+     or v_data->>'postingTxnId'<>p_txn then
+    raise exception 'FINORA_POSTING_CONTEXT_MISMATCH';
+  end if;
+
+  v_source_type := coalesce(nullif(v_data->>'sourceType',''),'');
+  v_source_id := coalesce(nullif(v_data->>'sourceId',''),'');
+  v_company := coalesce(v_data->>'companyId','');
+  v_fiscal := coalesce(v_data->>'fiscalYearId','');
+  if v_source_type in ('','manual','reversal') or v_source_id='' then
+    raise exception 'FINORA_POST_SOURCE_EVENT_REQUIRED';
+  end if;
+
+  v_source_collection := coalesce(
+    nullif(v_data->>'sourceCollection',''),
+    case v_source_type
+      when 'sale' then 'invoices'
+      when 'invoices' then 'invoices'
+      when 'purchase' then 'purchases'
+      when 'purchases' then 'purchases'
+      when 'receipt' then 'payments'
+      when 'payment' then 'payments'
+      when 'payments' then 'payments'
+      when 'expense' then 'expenses'
+      when 'expenses' then 'expenses'
+      when 'income' then 'payments'
+      else null
+    end
+  );
+  if v_source_collection not in ('invoices','purchases','payments','expenses') then
+    raise exception 'FINORA_SOURCE_COLLECTION_INVALID';
+  end if;
+  if not (
+    (v_source_collection='invoices' and v_source_type in ('sale','invoices'))
+    or (v_source_collection='purchases' and v_source_type in ('purchase','purchases'))
+    or (v_source_collection='payments' and v_source_type in ('receipt','payment','payments','income'))
+    or (v_source_collection='expenses' and v_source_type in ('expense','expenses','income'))
+  ) then
+    raise exception 'FINORA_SOURCE_TYPE_COLLECTION_MISMATCH';
+  end if;
+
+  if not exists (
+    select 1 from public.organization_members m
+     where m.organization_id=v_org and m.user_id=p_owner and m.status='active'
+  ) then
+    raise exception 'FINORA_ORGANIZATION_MEMBERSHIP_REQUIRED';
+  end if;
+  if v_company='' or not exists (
+    select 1 from public.records c
+     where c.organization_id=v_org and c.owner_id=p_owner
+       and c.collection='companies' and c.id=v_company
+  ) then
+    raise exception 'FINORA_COMPANY_NOT_FOUND';
+  end if;
+  if v_fiscal='' or not exists (
+    select 1 from public.records fy
+     where fy.organization_id=v_org and fy.owner_id=p_owner
+       and fy.collection='fiscalYears' and fy.id=v_fiscal
+  ) then
+    raise exception 'FINORA_FISCAL_YEAR_NOT_FOUND';
+  end if;
+
+  select count(*)::integer into v_matches
+    from public.records r
+   where r.organization_id=v_org and r.owner_id=p_owner
+     and r.collection=v_source_collection and r.id=v_source_id;
+  if v_matches<>1 then
+    raise exception 'FINORA_SOURCE_NOT_FOUND_OR_AMBIGUOUS';
+  end if;
+  select r.data into v_source_data
+    from public.records r
+   where r.organization_id=v_org and r.owner_id=p_owner
+     and r.collection=v_source_collection and r.id=v_source_id
+   for update of r;
+  if coalesce(v_source_data->>'companyId','')<>v_company then
+    raise exception 'FINORA_SOURCE_COMPANY_MISMATCH';
+  end if;
+  if coalesce(v_source_data->>'journalVoucherId','') not in ('',p_voucher_id) then
+    raise exception 'FINORA_SOURCE_ALREADY_LINKED';
+  end if;
+  if coalesce(v_source_data->>'accountingStatus','') not in ('','draft') then
+    raise exception 'FINORA_SOURCE_NOT_DRAFT';
+  end if;
+  v_source_amount := public.finora_try_numeric(coalesce(
+    nullif(v_source_data->>'grandTotal',''),
+    nullif(v_source_data->>'amount',''),
+    nullif(v_source_data->>'total','')
+  ));
+  if v_source_amount is not null and v_source_amount<>p_total_debit then
+    raise exception 'FINORA_SOURCE_AMOUNT_MISMATCH';
+  end if;
+
+  select count(*)::integer,
+         coalesce(sum(coalesce(nullif(l.data->>'debit','')::numeric,0)),0),
+         coalesce(sum(coalesce(nullif(l.data->>'credit','')::numeric,0)),0)
+    into v_line_count,v_line_debit,v_line_credit
+    from public.records l
+   where l.organization_id=v_org and l.owner_id=p_owner
+     and l.collection='journalLines' and l.data->>'voucherId'=p_voucher_id;
+  if v_line_count<2 or v_line_debit<>p_total_debit
+     or v_line_credit<>p_total_credit or v_line_debit<>v_line_credit then
+    raise exception 'FINORA_VOUCHER_LINES_NOT_BALANCED';
+  end if;
+
+  update public.records
+     set data=data||jsonb_build_object(
+       'status','posted','postedAt',now(),'postedBy',p_owner,
+       'totalDebit',p_total_debit,'totalCredit',p_total_credit)
+   where organization_id=v_org and owner_id=p_owner
+     and collection='journalVouchers' and id=p_voucher_id
+     and data->>'status'='draft' and data->>'postingTxnId'=p_txn;
+  get diagnostics v_rows=row_count;
+  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+end
+$fn$;
+
+revoke all on function private.finora_post_event_finalize(text,uuid,text,numeric,numeric)
+  from public, anon;
+grant execute on function private.finora_post_event_finalize(text,uuid,text,numeric,numeric)
+  to authenticated;
+
+comment on function private.finora_post_event_finalize(text,uuid,text,numeric,numeric) is
+  'Final server-only draft-to-posted update after source, tenant, posting transaction and balanced lines are revalidated.';
+
 do $migration$
 declare
   v_def text;
@@ -1219,6 +1403,16 @@ begin
   if v_def=v_original then
     raise exception 'FINORA_POST_EVENT_DRAFT_METADATA_PATCH_FAILED: draft INSERT postedAt/postedBy not found';
   end if;
+  v_original := v_def;
+  v_def := regexp_replace(
+    v_def,
+    E'if v_mode = ''posted'' then[[:space:]]+update public.records.*?where owner_id=v_uid and collection=''journalVouchers'' and id=v_voucher_id;[[:space:]]+end if;',
+    'if v_mode = ''posted'' then perform private.finora_post_event_finalize(v_voucher_id, v_uid, v_txn, v_totals.debit, v_totals.credit); end if;',
+    's'
+  );
+  if v_def=v_original or position('private.finora_post_event_finalize' in v_def)=0 then
+    raise exception 'FINORA_POST_EVENT_FINALIZER_PATCH_FAILED: direct posted UPDATE was not replaced';
+  end if;
   execute v_def;
   if (select prosecdef from pg_proc where oid='public.finora_post_event(jsonb)'::regprocedure) then
     raise exception 'FINORA_POST_EVENT_SECURITY_REGRESSION: SECURITY INVOKER must be preserved';
@@ -1238,9 +1432,11 @@ set search_path = ''
 as $fn$
 declare
   v_trusted boolean := current_user in ('postgres','service_role','supabase_admin','supabase_migrations_admin');
-  v_query text;
-  v_post_event_rpc boolean;
-  v_source_posting_rpc boolean;
+  v_query text := lower(coalesce(pg_catalog.current_query(),''));
+  v_post_event_rpc boolean := position('finora_post_event' in v_query)>0
+    or position('finora_post_source_event' in v_query)>0
+    or position('finora_post_sale' in v_query)>0
+    or position('finora_cheque_register_draft' in v_query)>0;
   v_uid uuid;
   v_created_by text;
   v_old_status text;
@@ -1252,18 +1448,6 @@ declare
   v_parent_status text;
   v_parent_owner uuid;
 begin
-  -- current_query() inside a row trigger may describe the inner UPDATE. Read
-  -- pg_stat_activity.query to retain the top-level PostgREST RPC identity.
-  select lower(coalesce(a.query,'')) into v_query
-    from pg_catalog.pg_stat_activity a
-   where a.pid=pg_catalog.pg_backend_pid();
-  if coalesce(v_query,'')='' then v_query := lower(coalesce(pg_catalog.current_query(),'')); end if;
-  v_post_event_rpc := position('finora_post_event' in v_query)>0
-    or position('finora_post_source_event' in v_query)>0
-    or position('finora_post_sale' in v_query)>0
-    or position('finora_cheque_register_draft' in v_query)>0;
-  v_source_posting_rpc := position('finora_post_source_event' in v_query)>0
-    or position('finora_post_sale' in v_query)>0;
   -- آرتیکل و تفصیلی فقط تا زمانی قابل تغییرند که سند والد draft باشد.
   if tg_op='INSERT' and new.collection in ('journalLines','journalLineDimensions') then
     if new.organization_id is null then
@@ -1418,22 +1602,6 @@ begin
 
     v_old_status := coalesce(old.data->>'status','draft');
     v_new_status := coalesce(new.data->>'status','draft');
-
-    -- Trigger باید هویت RPC بیرونی را از pg_stat_activity.query بگیرد؛
-    -- current_query() در این عمق ممکن است فقط UPDATE داخلی را نشان دهد.
-    -- این استثنا فقط برای دو wrapper اعتبارسنجی‌شدهٔ منبع فعال است؛
-    -- فراخوانی مستقیم finora_post_event در خود تابع با v_guard رد می‌شود.
-    if v_source_posting_rpc
-       and v_old_status='draft' and v_new_status='posted'
-       and old.data->>'postingEngine'='finora_post_event/v1'
-       and new.data->>'postingEngine'='finora_post_event/v1'
-       and nullif(old.data->>'postingTxnId','') is not null
-       and new.data->>'postingTxnId'=old.data->>'postingTxnId'
-       and new.data->>'postedBy'=auth.uid()::text
-       and nullif(new.data->>'postedAt','') is not null
-       and coalesce(new.data->>'sourceType','') not in ('manual','reversal') then
-      return new;
-    end if;
 
     if v_new_status is distinct from v_old_status then
       raise exception 'FINORA_VOUCHER_TRANSITION_RPC_REQUIRED: status changes must use finora_voucher_transition';
