@@ -41,13 +41,13 @@ create table if not exists auth.users(
 -- auth.uid()/auth.jwt(): در Supabase از ادعاهای JWT خوانده می‌شوند.
 create or replace function auth.uid() returns uuid
 language sql stable set search_path = ''
-as $ select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
+as $$ select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
   nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid $;
 
 create or replace function auth.jwt() returns jsonb
 language sql stable set search_path = ''
-as $ select coalesce(nullif(current_setting('request.jwt.claim.jwt', true), '')::jsonb,
-  nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $;
+as $$ select coalesce(nullif(current_setting('request.jwt.claim.jwt', true), '')::jsonb,
+  nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
 
 -- storage.buckets/storage.objects: حداقلِ سازگار با سیاست‌های bucket اختصاصات اداری.
 create table if not exists storage.buckets(
