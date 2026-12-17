@@ -1246,6 +1246,12 @@ begin
      or v_data->>'postingTxnId'<>p_txn then
     raise exception 'FINORA_POSTING_CONTEXT_MISMATCH';
   end if;
+  if public.finora_try_numeric(v_data->>'totalDebit') is distinct from p_total_debit
+     or public.finora_try_numeric(v_data->>'totalCredit') is distinct from p_total_credit
+     or nullif(v_data->>'postedAt','') is not null
+     or nullif(v_data->>'postedBy','') is not null then
+    raise exception 'FINORA_POSTING_CONTEXT_MISMATCH';
+  end if;
 
   v_source_type := coalesce(nullif(v_data->>'sourceType',''),'');
   v_source_id := coalesce(nullif(v_data->>'sourceId',''),'');
@@ -1271,7 +1277,7 @@ begin
       else null
     end
   );
-  if v_source_collection not in ('invoices','purchases','payments','expenses') then
+  if v_source_collection is null or v_source_collection not in ('invoices','purchases','payments','expenses') then
     raise exception 'FINORA_SOURCE_COLLECTION_INVALID';
   end if;
   if not (
@@ -1323,6 +1329,9 @@ begin
      or coalesce((v_source_data->>'deleted')::boolean,false) then
     raise exception 'FINORA_SOURCE_DELETED';
   end if;
+  if coalesce(v_source_data->>'documentStatus','') in ('deleted','cancelled','canceled','void') then
+    raise exception 'FINORA_SOURCE_NOT_POSTABLE';
+  end if;
   if coalesce(v_source_data->>'journalVoucherId','') not in ('',p_voucher_id) then
     raise exception 'FINORA_SOURCE_ALREADY_LINKED';
   end if;
@@ -1334,7 +1343,7 @@ begin
     nullif(v_source_data->>'amount',''),
     nullif(v_source_data->>'total','')
   ));
-  if v_source_amount is not null and v_source_amount<>p_total_debit then
+  if v_source_amount is null or v_source_amount<>p_total_debit then
     raise exception 'FINORA_SOURCE_AMOUNT_MISMATCH';
   end if;
 
