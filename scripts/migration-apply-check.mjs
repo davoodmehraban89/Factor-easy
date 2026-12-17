@@ -99,7 +99,6 @@ with target(sig) as (values
  ('public.finora_voucher_return_to_draft(text,text)'),
  ('public.finora_voucher_direct_delete(text,text)'),
  ('public.finora_reopen_all_posted(uuid,boolean,text,text)'),
- ('public.finora_post_reversal_event(text,text)'),
  ('public.finora_voucher_assign_final_number_for(text)'),
  ('public.finora_voucher_has_any(uuid,uuid,text,text[])'),
  ('public.finora_require_org_owner(uuid,text)'),
