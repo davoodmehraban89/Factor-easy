@@ -108,7 +108,7 @@ with target(sig) as (values
  ('public.finora_test_mode_enabled(uuid,text)'),
  ('public.finora_require_test_mode(uuid,text,text)'),
  ('public.finora_test_mode_set(uuid,text,boolean,text)'),
- ('public.finora_reset_linked_source(text,text,uuid,uuid)'),
+ ('public.finora_reset_linked_source(text,text,uuid,uuid)')
 )
 select string_agg(
   sig || E'\\n' ||
