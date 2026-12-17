@@ -478,6 +478,30 @@ async function main() {
     bulkReopen.error || JSON.stringify({original:bulkOriginal?.status,reversal:bulkReversal?.status,
       originalLink:bulkOriginal?.reversalVoucherId,reversalLink:bulkReversal?.reversalOf}));
 
+  // شناسهٔ یکسان در دو سازمان مجاز است؛ بازگشایی سازمان اول نباید ردیف سازمان دوم را تغییر دهد.
+  const ORG2='0f000000-0000-4000-8000-000000000002';
+  await db.query(`insert into public.organizations(id,owner_user_id,name)
+    values($1,$2,'سازمان مستقل دوم') on conflict (id) do nothing`,[ORG2,OUTSIDER]);
+  await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status)
+    values($1,$2,true,'active') on conflict do nothing`,[ORG2,OUTSIDER]);
+  await seedPosted('BULK-COLLIDE',{co:'CO-TM4'});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'journalVouchers','BULK-COLLIDE',$3::jsonb)`,
+    [OUTSIDER,ORG2,JSON.stringify({id:'BULK-COLLIDE',ownerUserId:OUTSIDER,companyId:'CO-TM4',
+      fiscalYearId:FY,status:'posted',sourceType:'manual',sourceId:'',refNumber:'2',
+      draftNumber:'2',number:'2',finalNumber:'2',totalDebit:100,totalCredit:100})]);
+  await db.exec('set session_replication_role = origin;');
+  const scopedBulk=await attempt(()=>db.query(
+    `select public.finora_reopen_all_posted($1,false,$2,'آزمون مرز سازمان') r`,[ORG,'CO-TM4']));
+  const org1Collision=(await db.query(
+    `select data->>'status' s from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-COLLIDE'`,[ORG])).rows[0]?.s;
+  const org2Collision=(await db.query(
+    `select data->>'status' s from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-COLLIDE'`,[ORG2])).rows[0]?.s;
+  check('TM-35', 'بازگشایی گروهی با شناسهٔ تکراری، فقط همان سازمان را تغییر می‌دهد',
+    scopedBulk.ok && org1Collision==='draft' && org2Collision==='posted',
+    scopedBulk.error || `org1=${org1Collision} org2=${org2Collision}`);
+
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
   console.log(`\nTOTAL ${results.length} | PASS ${pass} | FAIL ${fail}`);
