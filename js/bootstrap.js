@@ -19,32 +19,68 @@ const FINORA_EXTENSION_SCRIPTS=[
   "js/taxpayer-print.js?v=20261003-reference-v2"
 ];
 const FINORA_EXTENSION_BUNDLE_URL=null;
-const FINORA_EXTENSION_WAIT_MS=6500;
-const FINORA_EXTENSION_MAX_ATTEMPTS=2;
-function finoraLoadScriptOnce(src){
+const FINORA_ASSET_FIRST_WAIT_MS=7000;
+const FINORA_ASSET_RETRY_WAIT_MS=40000;
+const FINORA_ASSET_MAX_ATTEMPTS=2;
+function finoraAssetName(src){return String(src||'').split('/').pop().split('?')[0];}
+function finoraRetryUrl(src,attempt){
+  if(attempt===1)return src;
+  return src+(String(src).includes('?')?'&':'?')+'finora_retry='+attempt;
+}
+function finoraSetAssetProgress(src,attempt,index,total){
+  const state=window.FinoraStartupStatus=window.FinoraStartupStatus||{};
+  const name=finoraAssetName(src);
+  state.pendingStage='APP_ASSETS';
+  state.pendingAsset=name;
+  state.pendingAssetAttempt=attempt;
+  state.assetIndex=index;
+  state.assetCount=total;
+  const current=window.finoraLoginAttempts?.current?.();
+  const status=document.getElementById('auth-login-status');
+  if((current&&current.stage==='ENTER_APP')||(!current&&status?.dataset.state!=='error')){
+    if(status){
+      status.textContent='در حال دریافت اجزای نرم‌افزار ('+index+'/'+total+'): '+name+' · تلاش '+attempt+'/'+FINORA_ASSET_MAX_ATTEMPTS;
+      status.dataset.state='loading';
+    }
+  }
+}
+function finoraLoadScriptOnce(src,timeoutMs){
   return new Promise((resolve,reject)=>{
     const script=document.createElement('script');
     script.async=false;
+    script.dataset.finoraAsset=finoraAssetName(src);
     script.src=src;
     let complete=false;
     const finish=(error)=>{
       if(complete)return;
       complete=true;clearTimeout(timeout);
       script.onload=null;script.onerror=null;
-      if(error){script.remove();reject(new Error('FINORA_EXTENSION_LOAD_FAILED'));}
+      if(error){script.remove();reject(new Error('FINORA_ASSET_LOAD_FAILED'));}
       else resolve(src);
     };
-    const timeout=setTimeout(()=>finish(true),FINORA_EXTENSION_WAIT_MS);
+    const timeout=setTimeout(()=>finish(true),timeoutMs);
     script.onload=()=>finish(false);
     script.onerror=()=>finish(true);
     document.head.appendChild(script);
   });
 }
-async function finoraLoadScript(src){
-  for(let attempt=1;attempt<=FINORA_EXTENSION_MAX_ATTEMPTS;attempt++){
-    try{return await finoraLoadScriptOnce(src);}
-    catch(error){
-      if(attempt===FINORA_EXTENSION_MAX_ATTEMPTS)throw error;
+async function finoraLoadScript(src,index,total){
+  const name=finoraAssetName(src);
+  for(let attempt=1;attempt<=FINORA_ASSET_MAX_ATTEMPTS;attempt++){
+    finoraSetAssetProgress(src,attempt,index,total);
+    try{
+      const loaded=await finoraLoadScriptOnce(finoraRetryUrl(src,attempt),attempt===1?FINORA_ASSET_FIRST_WAIT_MS:FINORA_ASSET_RETRY_WAIT_MS);
+      const state=window.FinoraStartupStatus;
+      state.lastLoadedAsset=name;
+      if(state.lastFailedAsset===name)state.lastFailedAsset=null;
+      state.pendingAsset=null;
+      state.pendingAssetAttempt=0;
+      return loaded;
+    }catch(error){
+      const state=window.FinoraStartupStatus;
+      state.lastFailedAsset=name;
+      state.assetRetryCount=(state.assetRetryCount||0)+1;
+      if(attempt===FINORA_ASSET_MAX_ATTEMPTS)throw new Error('FINORA_ASSET_LOAD_FAILED:'+name);
     }
   }
 }
@@ -73,28 +109,68 @@ function finoraLoadLoginPerf(){
 }
 window.addEventListener('DOMContentLoaded',async()=>{
   const started=performance.now();
-  // موازی، نه سریالی: سنجش نباید در مسیر راه‌اندازی تأخیر بیندازد.
+  // The parser must reach DOMContentLoaded before any optional workspace bundle
+  // is requested. Sequential insertion preserves the original dependency order;
+  // every asset has its own bounded timeout and one retry.
   finoraLoadLoginPerf();
-  const sources=FINORA_EXTENSION_BUNDLE_URL?[FINORA_EXTENSION_BUNDLE_URL]:FINORA_EXTENSION_SCRIPTS;
-  const results=await Promise.allSettled(sources.map(finoraLoadScript));
-  const failed=results.flatMap((r,i)=>r.status==='rejected'?[sources[i]]:[]);
-  Object.assign(window.FinoraStartupStatus,{
+  const pageAssets=Array.from(document.querySelectorAll('template[data-finora-pages-asset]'))
+    .map(template=>template.dataset.finoraPagesAsset).filter(Boolean);
+  const extensionSources=FINORA_EXTENSION_BUNDLE_URL?[FINORA_EXTENSION_BUNDLE_URL]:FINORA_EXTENSION_SCRIPTS;
+  const sources=[...pageAssets,...extensionSources];
+  const failed=[];
+  const state=window.FinoraStartupStatus=window.FinoraStartupStatus||{};
+  state.pendingStage='APP_ASSETS';
+  state.assetCount=sources.length;
+  if(FINORA_EXTENSION_BUNDLE_URL||pageAssets.length){
+    // Production: page chunks and the pinned extension bundle are sequential
+    // because later bundles depend on declarations from earlier ones.
+    for(let i=0;i<sources.length;i++){
+      try{await finoraLoadScript(sources[i],i+1,sources.length);}
+      catch(error){failed.push({src:sources[i],name:finoraAssetName(sources[i])});}
+    }
+  }else{
+    // Development fallback: preserve the original ordered execution while
+    // downloading the 14 independent extension files concurrently.
+    const results=await Promise.allSettled(sources.map((src,i)=>finoraLoadScript(src,i+1,sources.length)));
+    results.forEach((result,i)=>{if(result.status==='rejected')failed.push({src:sources[i],name:finoraAssetName(sources[i])});});
+  }
+  const extensionFailed=FINORA_EXTENSION_BUNDLE_URL
+    ?failed.some(item=>item.src===FINORA_EXTENSION_BUNDLE_URL)
+    :failed.filter(item=>FINORA_EXTENSION_SCRIPTS.includes(item.src)).length;
+  const failedExtensionCount=FINORA_EXTENSION_BUNDLE_URL
+    ?(extensionFailed?FINORA_EXTENSION_SCRIPTS.length:0)
+    :Number(extensionFailed);
+  state.blockingPagesAssetFailed=failed.some(item=>/^finora-pages-(?:foundation|business|accounting)\.js$/.test(item.name));
+  Object.assign(state,{
     extensionCount:FINORA_EXTENSION_SCRIPTS.length,
-    failedExtensionCount:FINORA_EXTENSION_BUNDLE_URL&&failed.length?FINORA_EXTENSION_SCRIPTS.length:failed.length,
+    failedExtensionCount,
+    failedAppAssetCount:failed.length,
+    failedAssets:failed.map(item=>item.name),
     extensionBundle:!!FINORA_EXTENSION_BUNDLE_URL,
     extensionLoadMs:Math.round(performance.now()-started),
     extensionRetryEnabled:true,
-    extensionsReady:true
+    assetRetryEnabled:true,
+    extensionsReady:true,
+    pendingAsset:null,
+    pendingAssetAttempt:0,
+    pendingStage:failed.length?'APP_ASSETS':state.organizationContextReady?null:'APP_ASSETS'
   });
   // سنجش تفکیکی: پایان بارگذاری اجزا، یک مرحلهٔ مسیر ورود است.
   if(typeof window.finoraRecordLoginStage==='function')
-    window.finoraRecordLoginStage('APP_ASSETS',window.FinoraStartupStatus.extensionLoadMs||0);
+    window.finoraRecordLoginStage('APP_ASSETS',state.extensionLoadMs||0);
   if(failed.length){
+    state.lastFailedAsset=failed[failed.length-1].name;
     console.warn('Finora workspace assets unavailable; partial ERP is blocked.');
     window.finoraMarkAppAssetsFailed();
   }else{
+    state.appAssetsReady=true;
     window.finoraMarkAppAssetsReady();
   }
   // Login controls remain usable even when workspace modules fail.
-  if(window.FinoraStartupStatus.authSessionChecked)window.FinoraStartupStatus.authChecked=true;
+  if(state.authSessionChecked)state.authChecked=true;
+  const current=window.finoraLoginAttempts?.current?.();
+  const status=document.getElementById('auth-login-status');
+  if(!current&&failed.length===0&&status?.dataset.state!=='error'){
+    if(status){status.textContent='فرم ورود و اجزای محیط آماده هستند.';status.dataset.state='ready';}
+  }
 });
