@@ -50,6 +50,9 @@ async function boot() {
   // مربوط به این گردش (born_posted) در خود مهاجرت فاز ۲ نصب می‌شوند.
   await installProfilesSchema(db);
   await installOrganizationSchema(db);
+  await db.exec(`grant usage on schema auth, private to authenticated;
+                 grant execute on function auth.uid() to authenticated;
+                 grant select,insert,update,delete on public.records to authenticated;`);
   // ترتیب کامل و صریح: موتور ثبت ← شماره‌گذاری ← backfill ← گردش ← اصلاحات.
   // موتور لازم است چون برگشت واقعی از finora_reverse_voucher می‌گذرد، و
   // شماره‌گذاری لازم است چون تابع شمارهٔ قطعی را می‌سازد. حذف هر کدام، آزمون
@@ -91,7 +94,24 @@ async function boot() {
   await as(PREPARER);
   return db;
 }
-const as = (uid) => setSession(db, {uid, license: 'on'});
+let activeUid = PREPARER;
+const as = async (uid) => {
+  activeUid = uid;
+  await setSession(db, {uid, license: 'on'});
+};
+const asAuthenticated = async (uid, fn) => {
+  const previousUid = activeUid;
+  await db.exec('set role authenticated');
+  await setSession(db, {uid, license: 'on'});
+  try {
+    const role = (await db.query('select current_user role')).rows[0].role;
+    if (role !== 'authenticated') throw new Error('FINORA_TEST_ROLE_NOT_AUTHENTICATED: ' + role);
+    return await fn();
+  } finally {
+    await db.exec('reset role');
+    await setSession(db, {uid: previousUid, license: 'on'});
+  }
+};
 
 // شماره‌ها از همان شمارندهٔ سرور گرفته می‌شوند، نه از یک شمارندهٔ دستی.
 // دلیل: نمایهٔ یکتای عطف روی (شرکت، refNumber) است و اگر آزمون خودش از ۱
@@ -146,9 +166,59 @@ check('MU-00', 'کلید tenant جدول records با Production یکسان اس
   recordsPk==='organization_id,collection,id' && orgIdNotNull,
   `pk=${recordsPk} organization_id_not_null=${orgIdNotNull}`);
 
-// ---- MU-01: تهیه‌کننده ارجاع می‌دهد ----
+// ---- MU-00b: ایجاد پیش‌نویس از نقش authenticated، مالکیت/تهیه‌کننده را جعل نمی‌کند ----
+await asAuthenticated(PREPARER, () => db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-DRAFT',$3::jsonb)`,
+  [PREPARER, ORG, JSON.stringify({id:'CLIENT-DRAFT',companyId:CO,status:'draft',description:'client draft'})]
+));
+const clientDraftCreatedBy=(await db.query(
+  `select data->>'createdBy' v from public.records
+    where organization_id=$1 and collection='journalVouchers' and id='CLIENT-DRAFT'`,[ORG]
+)).rows[0]?.v;
+check('MU-00b', 'createdBy پیش‌نویس کلاینت از auth.uid گرفته می‌شود',
+  clientDraftCreatedBy===PREPARER, `createdBy=${clientDraftCreatedBy}`);
+
+const spoofInsert=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-SPOOF',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'CLIENT-SPOOF',companyId:CO,status:'draft',createdBy:REVIEWER})]
+)));
+check('MU-00c', 'کلاینت نمی‌تواند createdBy کاربر دیگری را جعل کند',
+  !spoofInsert.ok && /FINORA_VOUCHER_CREATOR_MISMATCH/.test(spoofInsert.error), spoofInsert.error);
+
+// ---- MU-01: مسیر عمومی sync نمی‌تواند وضعیت/ممیزی/حذف سند را دور بزند ----
 await putVoucher('V1', PREPARER);
-let r = await attempt(() => transition('V1', 'submit', 'برای بازبینی'));
+const v1Draft=(await db.query(`select data from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG])).rows[0].data;
+const forgedPosted={...v1Draft,status:'posted',finalNumber:'FAKE-POSTED',finalizedBy:PREPARER};
+const directStatus=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=$1::jsonb where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  [JSON.stringify(forgedPosted),ORG]
+)));
+check('MU-01a', 'تغییر draft به posted فقط از RPC گردش مجاز است',
+  !directStatus.ok && /FINORA_VOUCHER_TRANSITION_RPC_REQUIRED/.test(directStatus.error), directStatus.error);
+const forgedCreator={...v1Draft,createdBy:REVIEWER};
+const directMetadata=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=$1::jsonb where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  [JSON.stringify(forgedCreator),ORG]
+)));
+check('MU-01b', 'فیلدهای گردش/تهیه‌کننده با sync مستقیم قابل جعل نیستند',
+  !directMetadata.ok && /FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED/.test(directMetadata.error), directMetadata.error);
+const directDelete=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `delete from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-01c', 'حذف سند از مسیر عمومی فقط با RPC ممیزی‌شده مجاز است',
+  !directDelete.ok && /FINORA_VOUCHER_DELETE_RPC_REQUIRED/.test(directDelete.error), directDelete.error);
+const draftEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','ویرایش مجاز پیش‌نویس')
+    where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-01d', 'ویرایش محتوای پیش‌نویس همچنان از مسیر sync مجاز است',
+  draftEdit.ok && (await db.query(`select data->>'description' d from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG])).rows[0].d==='ویرایش مجاز پیش‌نویس',
+  draftEdit.error || 'draft content updated');
+
+// ---- MU-01: تهیه‌کننده ارجاع می‌دهد؛ RPC مجاز حتی از نقش authenticated ----
+let r = await attempt(() => asAuthenticated(PREPARER,()=>transition('V1', 'submit', 'برای بازبینی')));
 check('MU-01', 'تهیه‌کننده با اختیار create می‌تواند سند را ارجاع دهد',
   r.ok && (await statusOf('V1')).s === 'submitted', r.error || 'submitted');
 
@@ -220,36 +290,35 @@ check('MU-08', 'صف بازبینی فقط سندهای ارسال‌شده و �
   && finalizeQueue.rows.length === 1 && finalizeQueue.rows[0].voucher_id === 'V2',
   `review=${reviewQueue.rows.map(x => x.voucher_id)} finalize=${finalizeQueue.rows.map(x => x.voucher_id)}`);
 
-// ---- MU-09: حذف سند ارسال‌شده با اختیار سازمانی، نه مالکیت ردیف ----
-// ردیف به نام تهیه‌کننده است؛ بازبین هم عضو سازمان است و اختیار create ندارد،
-// پس باید رد شود — و بعد با کنترل مثبت: تهیه‌کننده موفق می‌شود.
+// ---- MU-09: حذف پیش‌نویس دیگران بدون اختیار رد می‌شود ----
+await putVoucher('V6', PREPARER);
+await putLines('V6', PREPARER);
 await as(REVIEWER);
-r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V3', 'تلاش بازبین']));
-check('MU-09', 'عضوی که اختیار حذف/تهیه ندارد نمی‌تواند سند دیگری را حذف کند',
+r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V6', 'تلاش بازبین']));
+check('MU-09', 'عضو بدون اختیار create/configure نمی‌تواند پیش‌نویس دیگری را حذف کند',
   !r.ok && /CAPABILITY_REQUIRED/.test(r.error), r.error);
 
-// ---- MU-10: حذف موفق، ممیزی می‌شود و آرتیکل‌ها را هم می‌برد ----
+// ---- MU-10: حذف موفق فقط برای draft، ممیزی می‌شود و آرتیکل‌ها را هم می‌برد ----
 await as(PREPARER);
-await putLines('V3', PREPARER);
-r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V3', 'سند تکراری بود']));
+r = await attempt(() => asAuthenticated(PREPARER,()=>db.query(`select public.finora_voucher_delete($1,$2)`, ['V6', 'سند تکراری بود'])));
 const gone = (await db.query(`select count(*)::int n from public.records
-                               where collection='journalVouchers' and id='V3'`)).rows[0].n;
-const ev = await events('V3');
+                               where organization_id=$1 and collection='journalVouchers' and id='V6'`,[ORG])).rows[0].n;
+const ev = await events('V6');
 const delEvent = ev.find(e => e.action === 'delete');
 const snapshotEvent = ev.find(e => e.action === 'snapshot');
 let deleteSnapshot = null; try { deleteSnapshot = JSON.parse(snapshotEvent?.reason || 'null'); } catch (e) {}
 const linesRemain = (await db.query(`select count(*)::int n from public.records
-  where collection='journalLines' and data->>'voucherId'='V3'`)).rows[0].n;
+  where organization_id=$1 and collection='journalLines' and data->>'voucherId'='V6'`,[ORG])).rows[0].n;
 check('MU-10', 'حذف سند دستی با قفل، snapshot کامل، ممیزی و حذف آرتیکل‌ها انجام می‌شود',
   r.ok && gone === 0 && delEvent?.to_status === 'deleted' && delEvent?.actor === PREPARER
-  && !!deleteSnapshot?.voucher && deleteSnapshot.voucher.id === 'V3'
+  && !!deleteSnapshot?.voucher && deleteSnapshot.voucher.id === 'V6'
   && Array.isArray(deleteSnapshot.lines) && deleteSnapshot.lines.length > 0 && linesRemain === 0,
   r.error || `remaining=${gone} lines=${linesRemain} snapshotLines=${deleteSnapshot?.lines?.length||0}`);
 
 // ---- MU-11: سند قطعی‌شده حذف نمی‌شود ----
 r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V1', 'حذف سند قطعی']));
 check('MU-11', 'سند قطعی‌شده حذف نمی‌شود (فقط برگشت می‌خورد)',
-  !r.ok && /FINORA_VOUCHER_NOT_DELETABLE/.test(r.error), r.error);
+  !r.ok && /FINORA_VOUCHER_DELETE_DRAFT_ONLY/.test(r.error), r.error);
 
 // ---- MU-12: برگشت دلیل می‌خواهد، با دلیل پذیرفته می‌شود ----
 // سند تازه می‌سازیم و تا posted می‌بریم، وگرنه V1 وضعیت مبهم دارد.
