@@ -1067,3 +1067,17 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
 - **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
 - R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
+
+
+## 2026-12-17 — P0 login: exact device report, Pages readback and DNS evidence
+
+- Baseline: `main=552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Main CI: Quality `49864651346` (6/6 jobs success); Security `49864651244` (CodeQL and Release/QA safety success; Dependency review skipped).
+- Release gate `49866247434` success; Deploy gated Pages `49866316433` success. Deploy log: Pages build stamp `763dd5f26471`, Pages build version `552816015e3fb76dc7420f92247cacebb2fd0460`. Public page meta readback returned the same stamp.
+- Owner screenshot: `LOGIN_BOOTSTRAP_TIMEOUT`; `SITE_JS_TIMEOUT=12003ms`; `MANIFEST_TIMEOUT=12003ms`; `AUTH_OK=1640ms`; `REST_HTTP_401=1268ms`; `SIMPLE_HTTP_200=1632ms`.
+- The REST 401 is from an unauthenticated GET to the REST root; it confirms gateway response only and is not evidence of failed Auth or tenant RLS.
+- Exact core.js and manifest URLs including the report's `finora_diag` query were fetched successfully from an independent network (approximately 506ms and 719ms). This does not verify the owner's mobile network.
+- Cloudflare DNS readback: four correct GitHub Pages A records, DNS-only (`proxied=false`); no apex AAAA; www CNAME redirects back to apex. No service-worker registration/file was found in the repository. Most likely remaining category is the owner's network/browser path to GitHub Pages, not a missing artifact; final cause is unverified.
+- PR #382 remains Draft/HOLD at `8053f7f546b666587cad1f539a62e22037b09615`; Quality `49894137897` and Security `49894140337` success do not satisfy Phase 1 blockers. PR #373 remains on old base `c362405`, static-quality RED, not merge-ready.
+- R16 remains NOT VERIFIED pending owner-device login and company/workspace confirmation. No Production writes, DNS changes, hosting changes, PR merges or migrations were performed in this checkpoint.
+- Next runnable item: independently review PR #382 and build the disposable-DB evidence package. The single live queue is `docs/CURRENT_WORK.md §2`.
