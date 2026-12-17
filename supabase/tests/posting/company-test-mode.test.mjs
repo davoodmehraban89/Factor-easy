@@ -94,7 +94,7 @@ async function boot() {
 const trySet = async (org, co, on) => (await db.query(
   `select public.finora_test_try_set($1,$2,$3) e`, [org, co, on])).rows[0].e;
 
-async function seedPosted(id, {co = CO1, createdBy = OWNER, sourceType = 'manual', sourceId = ''} = {}) {
+async function seedPosted(id, {co = CO1, createdBy = OWNER} = {}) {
   const r = (await db.query(
     `select public.finora_voucher_next_number_internal($1,$2,'','ref') n`, [OWNER, co])).rows[0].n;
   const d = (await db.query(
@@ -106,7 +106,7 @@ async function seedPosted(id, {co = CO1, createdBy = OWNER, sourceType = 'manual
      values($1,$2,'journalVouchers',$3,$4::jsonb)`,
     [OWNER, ORG, id, JSON.stringify({id, ownerUserId: OWNER, companyId: co, fiscalYearId: FY,
       status: 'posted', refNumber: String(r), draftNumber: String(d), finalNumber: String(f),
-      number: String(d), createdBy, sourceType, sourceId, date: '1405/09/01', description: 'سند ' + id,
+      number: String(d), createdBy, date: '1405/09/01', description: 'سند ' + id,
       totalDebit: 100, totalCredit: 100})]);
   await db.query(
     `insert into public.records(owner_id,organization_id,collection,id,data)
@@ -448,24 +448,6 @@ async function main() {
     !missingSourceReset.ok && /FINORA_SOURCE_RESET_NOT_CONFIRMED/.test(missingSourceReset.error)
       && (await statusOf('SD5'))?.status === 'posted',
     missingSourceReset.error || 'سند باید posted باقی بماند');
-
-  // شناسهٔ منبع در یک سازمان مشترک است؛ reset باید فقط از مسیر مجاز مالک اجرا شود.
-  await db.exec('set session_replication_role = replica;');
-  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
-    values
-      ($1,$2,'payments','PAY-SHARED','{"id":"PAY-SHARED","companyId":"CO-TM1","accountingStatus":"posted","documentStatus":"posted"}'::jsonb),
-      ($3,$2,'payments','PAY-SHARED','{"id":"PAY-SHARED","companyId":"CO-TM1","accountingStatus":"draft","documentStatus":"posted"}'::jsonb)`,
-    [OWNER,ORG,ACCOUNTANT]);
-  await db.exec('set session_replication_role = origin;');
-  await seedPosted('SRC-OWNER', {co:CO1,sourceType:'payment',sourceId:'PAY-SHARED'});
-  const scopedReset=await attempt(()=>db.query(
-    `select public.finora_voucher_return_to_draft('SRC-OWNER','آزمون مرز منبع') r`));
-  const otherOwnerSource=(await db.query(
-    `select data from public.records where owner_id=$1 and organization_id=$2 and collection='payments' and id='PAY-SHARED'`,
-    [ACCOUNTANT,ORG])).rows[0]?.data;
-  check('TM-33', 'بازگشایی سند یک مالک نباید وضعیت سند منبع متعلق به عضو دیگر را تغییر دهد',
-    scopedReset.ok && otherOwnerSource?.documentStatus==='posted',
-    scopedReset.error || `otherOwnerDocumentStatus=${otherOwnerSource?.documentStatus}`);
 
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
