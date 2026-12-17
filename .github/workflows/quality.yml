@@ -449,6 +449,40 @@ jobs:
           expect_rejected env PGSERVICE=unexpected node scripts/migration-apply-check.mjs
       - name: Apply every migration in order on an empty database
         run: node scripts/migration-apply-check.mjs
+      - name: Install pinned Supabase CLI for migration tracker verification
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.0.0
+      - name: Bootstrap a second disposable database for Supabase CLI
+        env:
+          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations
+        run: |
+          set -euo pipefail
+          case "$CLI_DATABASE_URL" in
+            *127.0.0.1*:finora_cli_migrations) ;;
+            *) echo "Refusing non-disposable Supabase CLI target"; exit 2 ;;
+          esac
+          createdb -h 127.0.0.1 -p 5432 -U postgres finora_cli_migrations
+          PGDATABASE=finora_cli_migrations psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_apply_bootstrap.sql
+      - name: Apply migrations with Supabase CLI and verify migration tracker
+        env:
+          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations
+        run: |
+          set -euo pipefail
+          supabase --version
+          output="$(supabase db push --remote="$CLI_DATABASE_URL" --yes 2>&1)" || {
+            printf '%s\\n' "$output"
+            exit 1
+          }
+          printf '%s\\n' "$output"
+          supabase migration list --remote="$CLI_DATABASE_URL"
+          expected="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | sed -E 's/^([0-9]{14})_.*/\\1/' | sort)"
+          actual="$(psql "$CLI_DATABASE_URL" -At -c 'select version from supabase_migrations.schema_migrations order by version')"
+          diff -u <(printf '%s\\n' "$expected") <(printf '%s\\n' "$actual")
+          expected_count="$(printf '%s\\n' "$expected" | sed '/^$/d' | wc -l | tr -d ' ')"
+          actual_count="$(printf '%s\\n' "$actual" | sed '/^$/d' | wc -l | tr -d ' ')"
+          test "$expected_count" -eq "$actual_count"
+          echo "Supabase CLI tracker accepted $actual_count/$expected_count migrations"
       - name: Approval inbox tenant isolation and sibling visibility on real PostgreSQL
         run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/approval_inbox_real_pg.sql
 
