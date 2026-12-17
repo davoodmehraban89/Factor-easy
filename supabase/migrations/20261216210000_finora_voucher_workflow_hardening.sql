@@ -1186,7 +1186,7 @@ do $migration$
 declare
   v_def text;
   v_original text;
-  v_guard text := E'\n  if v_mode = ''posted''\n     and position(''finora_post_source_event'' in lower(coalesce(current_query(),''''))) = 0\n     and position(''finora_post_sale'' in lower(coalesce(current_query(),''''))) = 0 then\n    raise exception ''%'' , public.finora_ledger_error(''FINORA_POST_SOURCE_EVENT_REQUIRED'') using errcode=''42501'';\n  end if;';
+  v_guard text := E'\n  if v_mode = ''posted''\n     and (v_source_type = ''manual''\n       or (position(''finora_post_source_event'' in lower(coalesce(current_query(),''''))) = 0\n         and position(''finora_post_sale'' in lower(coalesce(current_query(),''''))) = 0)) then\n    raise exception ''%'' , public.finora_ledger_error(''FINORA_POST_SOURCE_EVENT_REQUIRED'') using errcode=''42501'';\n  end if;';
 begin
   select pg_get_functiondef('public.finora_post_event(jsonb)'::regprocedure) into v_def;
   if v_def is null then
@@ -1197,7 +1197,7 @@ begin
     v_def,
     E'(if v_mode not in \\(''posted'',''draft''\\) then.*?end if;)',
     E'\\1' || v_guard,
-    'n'
+    's'
   );
   if v_def=v_original or position('FINORA_POST_SOURCE_EVENT_REQUIRED' in v_def)=0 then
     raise exception 'FINORA_POST_EVENT_GUARD_PATCH_FAILED: mode gate not found';
@@ -1232,12 +1232,12 @@ as $fn$
 declare
   v_trusted boolean := current_user in ('postgres','service_role','supabase_admin','supabase_migrations_admin');
   v_query text := lower(coalesce(current_query(),''));
-  v_post_event_rpc boolean := position('finora_post_event' in lower(coalesce(current_query(),'')))>0
-    or position('finora_post_source_event' in lower(coalesce(current_query(),'')))>0
-    or position('finora_post_sale' in lower(coalesce(current_query(),'')))>0
-    or position('finora_cheque_register_draft' in lower(coalesce(current_query(),'')))>0;
-  v_source_posting_rpc boolean := position('finora_post_source_event' in lower(coalesce(current_query(),'')))>0
-    or position('finora_post_sale' in lower(coalesce(current_query(),'')))>0;
+  v_post_event_rpc boolean := position('finora_post_event' in v_query)>0
+    or position('finora_post_source_event' in v_query)>0
+    or position('finora_post_sale' in v_query)>0
+    or position('finora_cheque_register_draft' in v_query)>0;
+  v_source_posting_rpc boolean := position('finora_post_source_event' in v_query)>0
+    or position('finora_post_sale' in v_query)>0;
   v_uid uuid;
   v_created_by text;
   v_old_status text;
