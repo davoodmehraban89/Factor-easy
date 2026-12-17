@@ -960,6 +960,8 @@ comment on function public.finora_reset_linked_source(text,text,uuid,uuid) is
   'سند منبع پیوندی را با فیلد واقعی وضعیت دفتری به draft برمی‌گرداند. مشترک بین حذف و بازگشت.';
 
 -- ---------------------------------------------------------------------------
+-- ۶) بازگشایی گروهی: فقط سازمان/مالک ردیف؛ reversal منبع عملیاتی نیست.
+-- ---------------------------------------------------------------------------
 create or replace function public.finora_reopen_all_posted(
   p_organization uuid,
   p_dry_run      boolean default true,
@@ -1078,10 +1080,76 @@ begin
              and c.data->>'companyId' = v_company
              and c.id = case
                when v_row.data->>'sourceType' = 'cheque_event'
-                 then regexp_replace(v_row.data->>'sourceId', ':[^:]+$', '')
+                 then regexp_replace(v_row.data->>'sourceId', ':[^:]+
+        else
+          v_fields := public.finora_source_accounting_fields(v_row.data->>'sourceType');
+          v_collection := public.finora_source_collection(v_row.data->>'sourceType');
+
+          if v_fields is null or v_collection is null then
+            raise exception 'FINORA_SOURCE_TYPE_UNMAPPED: %', v_row.data->>'sourceType';
+          end if;
+
+          update public.records
+             set data = data
+                  || jsonb_build_object('reopenedAt', now(), 'reopenedBy', v_uid)
+                  || (select coalesce(jsonb_object_agg(f, 'draft'), '{}'::jsonb)
+                        from unnest(v_fields) f)
+           where collection = v_collection
+             and id = v_row.data->>'sourceId'
+             and organization_id = p_organization;
+
+          if found then v_sources := v_sources + 1; else v_skipped := v_skipped + 1; end if;
+        end if;
+      end if;
+
+      v_count := v_count + 1;
+    end loop;
+
+    if exists(select from public.records outside where outside.collection='journalVouchers'
+        and outside.organization_id is distinct from p_organization and outside.owner_id=any(v_owners)
+        and outside.data->>'companyId'=v_company and outside.data->>'fiscalYearId'=v_fiscal
+        and nullif(outside.data->>'finalNumber','') is not null) then
+      raise exception 'FINORA_COUNTER_SCOPE_AMBIGUOUS';
+    end if;
+    update public.finora_voucher_counters
+       set last_value = 0, updated_at = now()
+     where company_id = v_company
+       and fiscal_year = v_fiscal
+       and kind = 'final'
+       and owner_id = any(v_owners);
+
+    v_total := v_total + v_count;
+    v_companies := v_companies || jsonb_build_object(
+      'companyId', v_company, 'fiscalYearId', v_fiscal, 'converted', v_count);
+  end loop;
+
+  return jsonb_build_object('dryRun', false, 'applied', true,
+    'converted', v_total, 'sourcesReset', v_sources, 'sourcesSkipped', v_skipped,
+    'chequesLeftAsIs', v_cheques, 'linksCleared', v_links, 'companies', v_companies);
+end $$;
+
+comment on function public.finora_reopen_all_posted(uuid,boolean,text,text) is
+  'بازگشایی سازمان‌محور؛ فقط مالک فعال؛ UPDATE محدود به سازمان و مالک ردیف؛ reversal بدون reset منبع عملیاتی.';
+
+-- ACL نهایی: RPCهای محصول برای authenticated؛ helperهای privileged داخلی.
+revoke all on function public.finora_voucher_transition(text,text,text) from public, anon;
+grant execute on function public.finora_voucher_transition(text,text,text) to authenticated;
+revoke all on function public.finora_voucher_queue(uuid,uuid,text,text) from public, anon;
+grant execute on function public.finora_voucher_queue(uuid,uuid,text,text) to authenticated;
+revoke all on function public.finora_voucher_delete(text,text) from public, anon;
+grant execute on function public.finora_voucher_delete(text,text) to authenticated;
+revoke all on function public.finora_voucher_return_to_draft(text,text) from public, anon;
+grant execute on function public.finora_voucher_return_to_draft(text,text) to authenticated;
+revoke all on function public.finora_voucher_direct_delete(text,text) from public, anon;
+grant execute on function public.finora_voucher_direct_delete(text,text) to authenticated;
+
+-- rollback is executable via supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql.
+, '')
                else v_row.data->>'sourceId'
              end;
-          v_cheques := v_cheques + 1;
+          get diagnostics v_rows = row_count;
+          if v_rows = 1 then v_cheques := v_cheques + 1;
+          else v_skipped := v_skipped + 1; end if;
         else
           v_fields := public.finora_source_accounting_fields(v_row.data->>'sourceType');
           v_collection := public.finora_source_collection(v_row.data->>'sourceType');
