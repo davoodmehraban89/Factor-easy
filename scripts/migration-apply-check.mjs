@@ -198,8 +198,8 @@ for (const file of files) {
           .map(sig => {
             const beforeValue = beforeParts.get(sig) || '';
             const afterValue = afterParts.get(sig) || '';
-            const [beforeDef, beforeAcl] = beforeValue.split('\\x1f');
-            const [afterDef, afterAcl] = afterValue.split('\\x1f');
+            const [beforeDef, beforeAcl] = beforeValue.split('\x1f');
+            const [afterDef, afterAcl] = afterValue.split('\x1f');
             const parts = [];
             if (beforeDef !== afterDef) parts.push('definition');
             if (beforeAcl !== afterAcl) parts.push('ACL');
