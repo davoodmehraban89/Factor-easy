@@ -179,4 +179,4 @@ function renderJournal(){
 }
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(ensureJournalView);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureJournalView,{once:true});
-else document.addEventListener('DOMContentLoaded',ensureJournalView,{once:true});
+else ensureJournalView();
