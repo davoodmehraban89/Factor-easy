@@ -412,6 +412,8 @@ function installPaymentUI(){
   renderPayments();
 }
 window.invoiceOutstanding=invoiceOutstanding;window.purchaseOutstanding=purchaseOutstanding;window.renderPayments=renderPayments;window.commitSavePayment=commitSavePayment;window.editPayment=editPayment;window.deletePayment=deletePayment;window.resetPaymentForm=resetPaymentForm;window.refreshPaymentInvoices=refreshPaymentInvoices;
-document.addEventListener('DOMContentLoaded',installPaymentUI);
+if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(installPaymentUI);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installPaymentUI,{once:true});
+else document.addEventListener('DOMContentLoaded',installPaymentUI,{once:true});
 const oldRefresh=window.refreshAllSurfaces;if(typeof oldRefresh==='function')window.refreshAllSurfaces=function(){oldRefresh();renderPayments();};
 })();
