@@ -1251,6 +1251,9 @@ declare
 begin
   -- آرتیکل و تفصیلی فقط تا زمانی قابل تغییرند که سند والد draft باشد.
   if tg_op='INSERT' and new.collection in ('journalLines','journalLineDimensions') then
+    if new.organization_id is null then
+      raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: organization_id is required for ledger lines';
+    end if;
     v_voucher_id := nullif(new.data->>'voucherId','');
     if v_voucher_id is null then
       raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
@@ -1258,7 +1261,7 @@ begin
     select coalesce(r.data->>'status',''),r.owner_id
       into v_parent_status,v_parent_owner
       from public.records r
-     where r.organization_id is not distinct from new.organization_id
+     where r.organization_id=new.organization_id
        and r.collection='journalVouchers' and r.id=v_voucher_id;
     if not found or v_parent_owner is distinct from new.owner_id then
       raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
@@ -1270,7 +1273,7 @@ begin
       nullif(new.data->>'journalLineId','') is null
       or not exists(
         select 1 from public.records l
-         where l.organization_id is not distinct from new.organization_id and l.owner_id=new.owner_id
+         where l.organization_id=new.organization_id and l.owner_id=new.owner_id
            and l.collection='journalLines' and l.id=new.data->>'journalLineId'
            and l.data->>'voucherId'=v_voucher_id
       )
@@ -1350,6 +1353,9 @@ begin
              and old.data->>'journalLineId' is distinct from new.data->>'journalLineId') then
         raise exception 'FINORA_VOUCHER_LINES_IMMUTABLE: a line cannot be moved to another voucher/line';
       end if;
+      if old.organization_id is null then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: organization_id is required for ledger lines';
+      end if;
       v_voucher_id := nullif(old.data->>'voucherId','');
       if v_voucher_id is null then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
@@ -1357,7 +1363,7 @@ begin
       select coalesce(r.data->>'status',''),r.owner_id
         into v_parent_status,v_parent_owner
         from public.records r
-       where r.organization_id is not distinct from old.organization_id
+       where r.organization_id=old.organization_id
          and r.collection='journalVouchers' and r.id=v_voucher_id;
       if not found or v_parent_owner is distinct from old.owner_id then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: parent voucher is missing or belongs to another owner';
@@ -1367,7 +1373,7 @@ begin
       end if;
       if old.collection='journalLineDimensions' and not exists(
         select 1 from public.records l
-         where l.organization_id is not distinct from old.organization_id and l.owner_id=old.owner_id
+         where l.organization_id=old.organization_id and l.owner_id=old.owner_id
            and l.collection='journalLines' and l.id=old.data->>'journalLineId'
            and l.data->>'voucherId'=v_voucher_id
       ) then
@@ -1470,7 +1476,7 @@ begin
       end if;
       if old.collection='journalLines' and exists(
         select 1 from public.records d
-         where d.organization_id is not distinct from old.organization_id and d.owner_id=old.owner_id
+         where d.organization_id=old.organization_id and d.owner_id=old.owner_id
            and d.collection='journalLineDimensions' and d.data->>'journalLineId'=old.id
       ) then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: remove line dimensions before deleting the line';
