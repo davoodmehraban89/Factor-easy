@@ -92,30 +92,30 @@ for (const [version, group] of versions) {
 const rollbackCandidate = '20261216210000_finora_voucher_workflow_hardening.sql';
 const rollbackFile = 'supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql';
 const snapshotSql = `
-with target(sig) as (values
- ('public.finora_voucher_transition(text,text,text)'),
- ('public.finora_voucher_queue(uuid,text,text)'),
- ('public.finora_voucher_queue(uuid,uuid,text,text)'),
- ('public.finora_voucher_delete(text,text)'),
- ('public.finora_voucher_return_to_draft(text,text)'),
- ('public.finora_voucher_direct_delete(text,text)'),
- ('public.finora_reset_linked_source(text,text,uuid,uuid)'),
- ('public.finora_post_event(jsonb)'),
- ('public.finora_voucher_write_guard()'),
- ('public.finora_reopen_all_posted(uuid,boolean,text,text)'),
- ('public.finora_test_mode_set(uuid,text,boolean,text)'),
- ('public.finora_post_reversal_event(text,uuid,uuid,text)'),
- ('public.finora_voucher_assign_final_number_for(text,uuid,uuid)'),
- ('public.finora_assert_numbering_installed()'),
- ('public.finora_require_org_owner(uuid,text)'),
- ('public.finora_reopen_plan(uuid)'),
- ('public.finora_reopen_verify(uuid)'),
- ('public.finora_test_mode_enabled(uuid,text)'),
- ('public.finora_require_test_mode(uuid,text,text)'),
- ('private.finora_post_event_finalize(text,uuid,text,numeric,numeric)')
+with target(sig,compare_acl) as (values
+ ('public.finora_voucher_transition(text,text,text)',false),
+ ('public.finora_voucher_queue(uuid,text,text)',true),
+ ('public.finora_voucher_queue(uuid,uuid,text,text)',true),
+ ('public.finora_voucher_delete(text,text)',false),
+ ('public.finora_voucher_return_to_draft(text,text)',false),
+ ('public.finora_voucher_direct_delete(text,text)',false),
+ ('public.finora_reset_linked_source(text,text,uuid,uuid)',true),
+ ('public.finora_post_event(jsonb)',true),
+ ('public.finora_voucher_write_guard()',true),
+ ('public.finora_reopen_all_posted(uuid,boolean,text,text)',true),
+ ('public.finora_test_mode_set(uuid,text,boolean,text)',true),
+ ('public.finora_post_reversal_event(text,uuid,uuid,text)',true),
+ ('public.finora_voucher_assign_final_number_for(text,uuid,uuid)',true),
+ ('public.finora_assert_numbering_installed()',true),
+ ('public.finora_require_org_owner(uuid,text)',true),
+ ('public.finora_reopen_plan(uuid)',true),
+ ('public.finora_reopen_verify(uuid)',true),
+ ('public.finora_test_mode_enabled(uuid,text)',true),
+ ('public.finora_require_test_mode(uuid,text,text)',true),
+ ('private.finora_post_event_finalize(text,uuid,text,numeric,numeric)',true)
 ),
 resolved as (
-  select t.sig,p.oid,p.proowner,p.proacl
+  select t.sig,t.compare_acl,p.oid,p.proowner,p.proacl
     from target t
     left join pg_catalog.pg_proc p
       on p.oid=pg_catalog.to_regprocedure(t.sig)::oid
@@ -124,6 +124,7 @@ select string_agg(
   sig || chr(31) ||
   coalesce(pg_catalog.pg_get_functiondef(oid),'MISSING') || chr(31) ||
   case when oid is null then 'MISSING'
+       when not compare_acl then 'INTENTIONALLY_TIGHTENED'
        else coalesce((
          select string_agg(
            a.grantee::text || ':' || a.grantor::text || ':' ||
