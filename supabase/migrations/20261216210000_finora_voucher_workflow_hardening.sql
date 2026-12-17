@@ -28,7 +28,7 @@ create or replace function public.finora_voucher_transition(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_uid       uuid := auth.uid();
@@ -215,7 +215,7 @@ create or replace function public.finora_post_reversal_event(p_voucher_id text,p
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $fn$
 declare
   v_uid uuid := auth.uid();
@@ -423,7 +423,7 @@ create or replace function public.finora_voucher_delete(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
@@ -523,7 +523,7 @@ create or replace function public.finora_voucher_return_to_draft(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
@@ -617,7 +617,7 @@ create or replace function public.finora_voucher_direct_delete(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $fn$
 declare
   v_uid uuid := auth.uid();
@@ -735,7 +735,7 @@ create or replace function public.finora_reopen_all_posted(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_uid        uuid := auth.uid();
