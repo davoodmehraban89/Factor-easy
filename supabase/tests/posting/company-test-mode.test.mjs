@@ -384,11 +384,15 @@ async function main() {
     [OWNER, ORG]);
   await db.exec('set session_replication_role = origin;');
 
+  // Direct delete is draft-only: preserve the posted snapshot by using the
+  // audited return-to-draft path before deleting the now-draft voucher.
+  await db.query(`select public.finora_voucher_return_to_draft('SD1','بازگشایی پیش از حذف snapshot')`);
   const delSnap = (await db.query(
     `select public.finora_voucher_direct_delete('SD1','آزمون: حذف با snapshot') r`)).rows[0].r;
   const snapRow = (await db.query(
     `select reason from public.finora_voucher_events
-      where voucher_id='SD1' and action='snapshot'`)).rows[0];
+      where voucher_id='SD1' and action='snapshot'
+      order by created_at asc limit 1`)).rows[0];
   let snap = null;
   try { snap = JSON.parse(snapRow?.reason || 'null'); } catch (e) { snap = null; }
 
