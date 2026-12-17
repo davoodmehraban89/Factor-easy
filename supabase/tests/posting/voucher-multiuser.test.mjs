@@ -186,6 +186,21 @@ const spoofInsert=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
 )));
 check('MU-00c', 'کلاینت نمی‌تواند createdBy کاربر دیگری را جعل کند',
   !spoofInsert.ok && /FINORA_VOUCHER_CREATOR_MISMATCH/.test(spoofInsert.error), spoofInsert.error);
+const submittedInsert=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-SUBMITTED',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'CLIENT-SUBMITTED',companyId:CO,status:'submitted',createdBy:PREPARER})]
+)));
+check('MU-00d', 'کلاینت فقط می‌تواند پیش‌نویس بسازد، نه سند ارسال‌شده',
+  !submittedInsert.ok && /FINORA_VOUCHER_INSERT_DRAFT_ONLY/.test(submittedInsert.error), submittedInsert.error);
+const fakeReversal=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-REVERSAL',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'CLIENT-REVERSAL',companyId:CO,status:'draft',createdBy:PREPARER,
+    sourceType:'reversal',voucherType:'reversal',isReversal:true,reversalOf:'V1'})]
+)));
+check('MU-00e', 'ساخت سند برگشت فقط از RPC سرور مجاز است',
+  !fakeReversal.ok && /FINORA_REVERSAL_RPC_REQUIRED/.test(fakeReversal.error), fakeReversal.error);
 
 // ---- MU-01: مسیر عمومی sync نمی‌تواند وضعیت/ممیزی/حذف سند را دور بزند ----
 await putVoucher('V1', PREPARER);
@@ -216,11 +231,23 @@ const draftEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
 check('MU-01d', 'ویرایش محتوای پیش‌نویس همچنان از مسیر sync مجاز است',
   draftEdit.ok && (await db.query(`select data->>'description' d from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG])).rows[0].d==='ویرایش مجاز پیش‌نویس',
   draftEdit.error || 'draft content updated');
+const identityChange=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set organization_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  ['cccccccc-0000-4000-8000-000000000001',ORG]
+)));
+check('MU-01e', 'شناسهٔ tenant و مالک سند با sync قابل جابه‌جایی نیست',
+  !identityChange.ok && /FINORA_VOUCHER_IDENTITY_IMMUTABLE/.test(identityChange.error), identityChange.error);
 
 // ---- MU-01: تهیه‌کننده ارجاع می‌دهد؛ RPC مجاز حتی از نقش authenticated ----
 let r = await attempt(() => asAuthenticated(PREPARER,()=>transition('V1', 'submit', 'برای بازبینی')));
 check('MU-01', 'تهیه‌کننده با اختیار create می‌تواند سند را ارجاع دهد',
   r.ok && (await statusOf('V1')).s === 'submitted', r.error || 'submitted');
+const submittedEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','تغییر غیرمجاز')
+    where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-01f', 'سند ارسال‌شده تا تصمیم گردش قابل ویرایش نیست',
+  !submittedEdit.ok && /FINORA_VOUCHER_STATE_IMMUTABLE/.test(submittedEdit.error), submittedEdit.error);
 
 // ---- MU-02: تهیه‌کننده نمی‌تواند سند خودش را بازبینی کند (SoD) ----
 r = await attempt(() => transition('V1', 'review', 'خودم تأیید می‌کنم'));
@@ -256,6 +283,17 @@ const posted = await statusOf('V1');
 check('MU-05', 'قطعی‌سازی دلیل نمی‌خواهد و شمارهٔ قطعی صادر می‌شود',
   r.ok && posted.s === 'posted' && String(posted.f || '') !== '',
   r.error || `status=${posted.s} finalNumber=${posted.f}`);
+const postedEdit=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','تغییر غیرمجاز')
+    where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-05a', 'سند قطعی از مسیر عمومی sync تغییرپذیر نیست',
+  !postedEdit.ok && /FINORA_VOUCHER_STATE_IMMUTABLE/.test(postedEdit.error), postedEdit.error);
+const postedDirectDelete=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `delete from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-05b', 'سند قطعی از مسیر عمومی sync حذف‌پذیر نیست',
+  !postedDirectDelete.ok && /FINORA_VOUCHER_DELETE_RPC_REQUIRED/.test(postedDirectDelete.error), postedDirectDelete.error);
 
 // ---- MU-06: کسی با اختیار read نمی‌تواند بازبینی کند ----
 await putVoucher('V2', PREPARER);
