@@ -494,16 +494,16 @@ async function main() {
   // شناسهٔ یکسان در دو سازمان مجاز است؛ بازگشایی سازمان اول نباید ردیف سازمان دوم را تغییر دهد.
   await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status)
     values($1,$2,false,'active') on conflict do nothing`,[ORG2,OUTSIDER]);
-  await seedPosted('BULK-COLLIDE',{co:'CO-TM4'});
+  await seedPosted('BULK-COLLIDE',{co:'CO3'});
   await db.exec('set session_replication_role = replica;');
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
     values($1,$2,'journalVouchers','BULK-COLLIDE',$3::jsonb)`,
-    [OUTSIDER,ORG2,JSON.stringify({id:'BULK-COLLIDE',ownerUserId:OUTSIDER,companyId:'CO-TM4',
+    [OUTSIDER,ORG2,JSON.stringify({id:'BULK-COLLIDE',ownerUserId:OUTSIDER,companyId:'CO3',
       fiscalYearId:FY,status:'posted',sourceType:'manual',sourceId:'',refNumber:'2',
       draftNumber:'2',number:'2',finalNumber:'2',totalDebit:100,totalCredit:100})]);
   await db.exec('set session_replication_role = origin;');
   const scopedBulk=await attempt(()=>db.query(
-    `select public.finora_reopen_all_posted($1,false,$2,'آزمون مرز سازمان') r`,[ORG,'CO-TM4']));
+    `select public.finora_reopen_all_posted($1,false,$2,'آزمون مرز سازمان') r`,[ORG,'CO3']));
   const org1Collision=(await db.query(
     `select data->>'status' s from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-COLLIDE'`,[ORG])).rows[0]?.s;
   const org2Collision=(await db.query(
