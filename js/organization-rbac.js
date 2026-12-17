@@ -156,7 +156,7 @@ runSync = async function(){
       const {error}=await sb.rpc('finora_sync_records',{
         p_upserts:up.map(r=>({collection:r.coll,id:r.id,data:r.payload})),
         p_deletes:deletes,
-        p_organization_id:currentUser.organizationId||null
+        p_organization_id:currentUser.organizationId
       });
       if(error)throw error;
       up.forEach(r=>syncSnap.set(r.key,r.s));
@@ -165,8 +165,14 @@ runSync = async function(){
     }while(guardLoops<5);
     const d=computeDiff();
     syncPending=!!(d.up.length||d.del.length);
-    if(syncPending)scheduleSync(500);else setSyncBadge('saved');
-    return !syncPending;
+    if(syncPending){
+      scheduleSync(500);
+      return false;
+    }
+    setSyncBadge('saved');
+    try{if(typeof settleLegacyMigration==='function')settleLegacyMigration();}
+    catch(e){console.error('legacy settle failed',e);}
+    return true;
   }catch(err){
     syncLastError=err;
     console.error('sync error',err);
