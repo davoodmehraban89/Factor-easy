@@ -1238,11 +1238,9 @@ set search_path = ''
 as $fn$
 declare
   v_trusted boolean := current_user in ('postgres','service_role','supabase_admin','supabase_migrations_admin');
-  v_query text := lower(coalesce(current_query(),''));
-  v_post_event_rpc boolean := position('finora_post_event' in v_query)>0
-    or position('finora_post_source_event' in v_query)>0
-    or position('finora_post_sale' in v_query)>0
-    or position('finora_cheque_register_draft' in v_query)>0;
+  v_query text;
+  v_post_event_rpc boolean;
+  v_source_posting_rpc boolean;
   v_uid uuid;
   v_created_by text;
   v_old_status text;
@@ -1254,6 +1252,18 @@ declare
   v_parent_status text;
   v_parent_owner uuid;
 begin
+  -- current_query() inside a row trigger may describe the inner UPDATE. Read
+  -- pg_stat_activity.query to retain the top-level PostgREST RPC identity.
+  select lower(coalesce(a.query,'')) into v_query
+    from pg_catalog.pg_stat_activity a
+   where a.pid=pg_catalog.pg_backend_pid();
+  if coalesce(v_query,'')='' then v_query := lower(coalesce(pg_catalog.current_query(),'')); end if;
+  v_post_event_rpc := position('finora_post_event' in v_query)>0
+    or position('finora_post_source_event' in v_query)>0
+    or position('finora_post_sale' in v_query)>0
+    or position('finora_cheque_register_draft' in v_query)>0;
+  v_source_posting_rpc := position('finora_post_source_event' in v_query)>0
+    or position('finora_post_sale' in v_query)>0;
   -- آرتیکل و تفصیلی فقط تا زمانی قابل تغییرند که سند والد draft باشد.
   if tg_op='INSERT' and new.collection in ('journalLines','journalLineDimensions') then
     if new.organization_id is null then
@@ -1409,11 +1419,11 @@ begin
     v_old_status := coalesce(old.data->>'status','draft');
     v_new_status := coalesce(new.data->>'status','draft');
 
-    -- در عمق Trigger، current_query() متن UPDATE داخلی finora_post_event را می‌بیند،
-    -- نه نام wrapper بیرونی. مجازبودن mode=posted قبلاً در خود finora_post_event
-    -- با بررسی wrapper منبع اعتبارسنجی شده است؛ اینجا همان فراخوانی داخلی را می‌سنجیم.
-    -- sync/REST مستقیم finora_post_event را اجرا نمی‌کند و همچنان در گیت وضعیت رد می‌شود.
-    if v_post_event_rpc
+    -- Trigger باید هویت RPC بیرونی را از pg_stat_activity.query بگیرد؛
+    -- current_query() در این عمق ممکن است فقط UPDATE داخلی را نشان دهد.
+    -- این استثنا فقط برای دو wrapper اعتبارسنجی‌شدهٔ منبع فعال است؛
+    -- فراخوانی مستقیم finora_post_event در خود تابع با v_guard رد می‌شود.
+    if v_source_posting_rpc
        and v_old_status='draft' and v_new_status='posted'
        and old.data->>'postingEngine'='finora_post_event/v1'
        and new.data->>'postingEngine'='finora_post_event/v1'
