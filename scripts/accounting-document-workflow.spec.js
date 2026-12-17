@@ -582,6 +582,32 @@ test('journal lifecycle blocks transition when pending draft sync fails',async({
  expect(server.records.get('journalVouchers|JV-SYNC-FAIL').data.status).toBe('draft');
 });
 
+test('organization-scoped runSync reports success when server accepts pending writes',async({page})=>{
+ const server=fakeServer();
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ const observed=await page.evaluate(async()=>{
+  currentUser.organizationId='QA_ORG';
+  syncPending=true;syncRunning=false;syncLastError=null;
+  if(typeof syncTimer!=='undefined')clearTimeout(syncTimer);
+  const oldCompute=computeDiff,oldRpc=sb.rpc;
+  let computeCalls=0,syncCalls=0;
+  computeDiff=()=>++computeCalls===1
+   ? {up:[{coll:'contacts',id:'QA_CONTACT',key:'contacts|QA_CONTACT',s:'server-accepted',payload:{id:'QA_CONTACT'}}],del:[]}
+   : {up:[],del:[]};
+  sb.rpc=async(name,args)=>{
+   if(name==='finora_sync_records'){syncCalls++;return {data:{ok:true},error:null};}
+   return oldRpc(name,args);
+  };
+  try{
+   await jeFlushPendingWrites(1200);
+   return {ok:true,syncCalls,syncPending,error:String(syncLastError||'')};
+  }catch(error){
+   return {ok:false,syncCalls,syncPending,error:String(error?.message||error)};
+  }finally{computeDiff=oldCompute;sb.rpc=oldRpc;}
+ });
+ expect(observed).toMatchObject({ok:true,syncCalls:1,syncPending:false,error:''});
+});
+
 test('rejected voucher returns to draft through the transition RPC',async({page})=>{
  const server=fakeServer();
  server.records.set('journalVouchers|JV-WITHDRAW',{collection:'journalVouchers',id:'JV-WITHDRAW',data:{
