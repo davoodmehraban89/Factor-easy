@@ -385,12 +385,14 @@ async function main() {
                    where collection='journalVouchers' and id='SD2'`);
   await db.exec('set session_replication_role = origin;');
 
+  const reopenSD2 = await attempt(() => db.query(
+    `select public.finora_voucher_return_to_draft('SD2','بازگشایی پیش از حذف منبع') r`));
   const delSrc = (await db.query(
     `select public.finora_voucher_direct_delete('SD2','آزمون: حذف با منبع') r`)).rows[0].r;
   const invAfter = (await db.query(
     `select data from public.records where collection='invoices' and id='INV-D'`)).rows[0].data;
-  check('TM-28', 'حذف سند، سند منبع پیوندی را با فیلد واقعی به draft برمی‌گرداند',
-    delSrc.sourceReset === true && invAfter.accountingStatus === 'draft'
+  check('TM-28', 'پس از بازگشایی مالک، حذف سند منبع پیوندی را در همان شرکت به draft نگه می‌دارد',
+    reopenSD2.ok && delSrc.sourceReset === true && invAfter.accountingStatus === 'draft'
     && invAfter.documentStatus === 'draft' && invAfter.status === 'registered',
     `sourceReset=${delSrc.sourceReset} acc=${invAfter.accountingStatus} doc=${invAfter.documentStatus}`);
 
