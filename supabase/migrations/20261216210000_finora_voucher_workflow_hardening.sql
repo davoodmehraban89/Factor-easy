@@ -1193,8 +1193,9 @@ declare
   v_created_by text;
   v_old_status text;
   v_new_status text;
-  v_old_meta jsonb;
-  v_new_meta jsonb;
+  v_key text;
+  v_old_value jsonb;
+  v_new_value jsonb;
 begin
   if tg_op='INSERT' then
     if new.collection<>'journalVouchers' or v_trusted then
@@ -1204,6 +1205,32 @@ begin
     v_uid := auth.uid();
     if v_uid is null or new.owner_id is distinct from v_uid then
       raise exception 'FINORA_VOUCHER_CREATOR_MISMATCH: draft owner must match the authenticated actor';
+    end if;
+    if nullif(new.data->>'status','') is null then
+      new.data := new.data || jsonb_build_object('status','draft');
+    end if;
+    if coalesce(new.data->>'status','draft')<>'draft' then
+      raise exception 'FINORA_VOUCHER_INSERT_DRAFT_ONLY: client inserts may create drafts only';
+    end if;
+    if lower(coalesce(new.data->>'isReversal','false')) in ('true','1','yes')
+       or lower(coalesce(new.data->>'voucherType',''))='reversal'
+       or lower(coalesce(new.data->>'sourceType',''))='reversal'
+       or nullif(new.data->>'reversalOf','') is not null then
+      raise exception 'FINORA_REVERSAL_RPC_REQUIRED: reversal drafts must be created by the server reversal RPC';
+    end if;
+    if nullif(new.data->>'reviewedBy','') is not null
+       or nullif(new.data->>'finalizedBy','') is not null
+       or nullif(new.data->>'postedBy','') is not null
+       or nullif(new.data->>'postedAt','') is not null
+       or nullif(new.data->>'finalNumber','') is not null
+       or nullif(new.data->>'reversalVoucherId','') is not null
+       or nullif(new.data->>'reversedAt','') is not null
+       or nullif(new.data->>'statusReason','') is not null
+       or nullif(new.data->>'statusChangedAt','') is not null
+       or nullif(new.data->>'submittedAt','') is not null
+       or nullif(new.data->>'reviewedAt','') is not null
+       or nullif(new.data->>'finalizedAt','') is not null then
+      raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: client cannot seed server-managed workflow fields';
     end if;
     v_created_by := nullif(new.data->>'createdBy','');
     if v_created_by is not null and v_created_by is distinct from v_uid::text then
@@ -1241,55 +1268,24 @@ begin
       raise exception 'FINORA_VOUCHER_STATE_IMMUTABLE: non-draft vouchers can only change through the server workflow';
     end if;
 
-    v_old_meta := jsonb_build_object(
-      'createdBy',old.data->'createdBy',
-      'reviewedBy',old.data->'reviewedBy',
-      'finalizedBy',old.data->'finalizedBy',
-      'postedBy',old.data->'postedBy',
-      'postedAt',old.data->'postedAt',
-      'finalNumber',old.data->'finalNumber',
-      'reversalVoucherId',old.data->'reversalVoucherId',
-      'reversedAt',old.data->'reversedAt',
-      'statusReason',old.data->'statusReason',
-      'statusChangedAt',old.data->'statusChangedAt',
-      'sourceType',old.data->'sourceType',
-      'sourceId',old.data->'sourceId',
-      'voucherType',old.data->'voucherType',
-      'isReversal',old.data->'isReversal',
-      'reversalOf',old.data->'reversalOf',
-      'number',old.data->'number',
-      'draftNumber',old.data->'draftNumber',
-      'refNumber',old.data->'refNumber',
-      'submittedAt',old.data->'submittedAt',
-      'reviewedAt',old.data->'reviewedAt',
-      'finalizedAt',old.data->'finalizedAt'
-    );
-    v_new_meta := jsonb_build_object(
-      'createdBy',new.data->'createdBy',
-      'reviewedBy',new.data->'reviewedBy',
-      'finalizedBy',new.data->'finalizedBy',
-      'postedBy',new.data->'postedBy',
-      'postedAt',new.data->'postedAt',
-      'finalNumber',new.data->'finalNumber',
-      'reversalVoucherId',new.data->'reversalVoucherId',
-      'reversedAt',new.data->'reversedAt',
-      'statusReason',new.data->'statusReason',
-      'statusChangedAt',new.data->'statusChangedAt',
-      'sourceType',new.data->'sourceType',
-      'sourceId',new.data->'sourceId',
-      'voucherType',new.data->'voucherType',
-      'isReversal',new.data->'isReversal',
-      'reversalOf',new.data->'reversalOf',
-      'number',new.data->'number',
-      'draftNumber',new.data->'draftNumber',
-      'refNumber',new.data->'refNumber',
-      'submittedAt',new.data->'submittedAt',
-      'reviewedAt',new.data->'reviewedAt',
-      'finalizedAt',new.data->'finalizedAt'
-    );
-    if v_new_meta is distinct from v_old_meta then
-      raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: workflow and numbering fields are server-managed';
-    end if;
+    foreach v_key in array array[
+      'status','createdBy','reviewedBy','finalizedBy','postedBy','postedAt',
+      'finalNumber','reversalVoucherId','reversedAt','statusReason','statusChangedAt',
+      'sourceType','sourceId','voucherType','isReversal','reversalOf',
+      'number','draftNumber','refNumber','submittedAt','reviewedAt','finalizedAt'
+    ] loop
+      v_old_value := old.data->v_key;
+      v_new_value := new.data->v_key;
+      if old.data ? v_key then
+        if not (new.data ? v_key) or v_new_value='null'::jsonb then
+          new.data := jsonb_set(new.data,array[v_key],v_old_value,true);
+        elsif v_new_value is distinct from v_old_value then
+          raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: workflow and numbering fields are server-managed';
+        end if;
+      elsif new.data ? v_key and v_new_value<>'null'::jsonb then
+        raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: workflow and numbering fields are server-managed';
+      end if;
+    end loop;
     return new;
   end if;
 
