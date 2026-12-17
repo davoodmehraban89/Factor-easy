@@ -113,9 +113,7 @@ with target(sig) as (values
 )
 select string_agg(
   sig || E'\\n' ||
-  coalesce(pg_get_functiondef(to_regprocedure(sig)::oid),'MISSING') ||
-  E'\\nACL=' ||
-,
+  coalesce(pg_get_functiondef(to_regprocedure(sig)::oid),'MISSING'),
   E'\\n---\\n' order by sig
 ) from target
 `;
