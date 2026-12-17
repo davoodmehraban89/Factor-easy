@@ -11,7 +11,10 @@ drop function if exists public.finora_voucher_queue(uuid,uuid,text,text);
 -- Restore the pre-candidate voucher lifecycle and queue RPCs.
 \ir ../migrations/20261213110000_finora_voucher_review_finalize.sql
 
--- Restore the pre-candidate owner-scoped bulk reopen function.
+-- Restore the pre-candidate company test-mode helpers.
+\ir ../migrations/20261213130000_finora_company_test_mode.sql
+
+-- Restore the pre-candidate owner-scoped bulk reopen and owner helper functions.
 \ir ../migrations/20261213170000_finora_reopen_org_scope.sql
 
 -- Restore the pre-candidate test-mode/delete/snapshot RPCs and helper ACLs.
@@ -38,6 +41,27 @@ begin
   end if;
   if to_regprocedure('public.finora_reopen_all_posted(uuid,boolean,text,text)') is null then
     raise exception 'ROLLBACK_FAILED: bulk reopen function missing';
+  end if;
+  if to_regprocedure('public.finora_require_org_owner(uuid,text)') is null then
+    raise exception 'ROLLBACK_FAILED: owner helper missing';
+  end if;
+  if to_regprocedure('public.finora_reopen_plan(uuid)') is null then
+    raise exception 'ROLLBACK_FAILED: reopen plan helper missing';
+  end if;
+  if to_regprocedure('public.finora_reopen_verify(uuid)') is null then
+    raise exception 'ROLLBACK_FAILED: reopen verify helper missing';
+  end if;
+  if to_regprocedure('public.finora_test_mode_enabled(uuid,text)') is null then
+    raise exception 'ROLLBACK_FAILED: test-mode reader missing';
+  end if;
+  if to_regprocedure('public.finora_require_test_mode(uuid,text,text)') is null then
+    raise exception 'ROLLBACK_FAILED: test-mode gate missing';
+  end if;
+  if to_regprocedure('public.finora_test_mode_set(uuid,text,boolean,text)') is null then
+    raise exception 'ROLLBACK_FAILED: test-mode setter missing';
+  end if;
+  if to_regprocedure('public.finora_reset_linked_source(text,text,uuid,uuid)') is null then
+    raise exception 'ROLLBACK_FAILED: source reset helper missing';
   end if;
   if not has_function_privilege('authenticated',
     'public.finora_voucher_return_to_draft(text,text)','EXECUTE') then
