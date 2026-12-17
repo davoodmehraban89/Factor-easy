@@ -5,7 +5,7 @@ async function syntheticLogin(page,{restoreSession=false,holdSessionCheck=false,
   // Patch transport before core.js calls createClient; initAuthSystem, the CSP
   // handlers, organization hydration and records loading remain the real code.
   await page.addInitScript(({restoreSession,holdSessionCheck,authDelayMs})=>{
-    const fixture=window.finoraLoginFixture={passwordCalls:0,profileReads:[],recordReads:0,writes:0};
+    const fixture=window.finoraLoginFixture={passwordCalls:0,profileReads:[],recordReads:0,writes:0,authResolvedAt:null};
     const sessionCheck=holdSessionCheck?new Promise(resolve=>{window.finoraReleaseSessionCheck=resolve;}):Promise.resolve();
     let sdk;
     Object.defineProperty(window,'supabase',{
@@ -23,6 +23,7 @@ async function syntheticLogin(page,{restoreSession=false,holdSessionCheck=false,
           client.auth.signInWithPassword=async()=>{
             fixture.passwordCalls++;
             if(authDelayMs)await new Promise(resolve=>setTimeout(resolve,authDelayMs));
+            fixture.authResolvedAt=performance.now();
             return {data:{user:{id:'fixture-password'}},error:null};
           };
           client.rpc=async()=>{fixture.writes++;throw new Error('Unexpected fixture write');};
@@ -239,7 +240,7 @@ test('early password click waits for the pending initial session check then cont
     .toEqual({user:'fixture-password',passwordCalls:1,profileReads:['fixture-password'],recordReads:1,writes:0});
 });
 
-test('Pages keeps DOMContentLoaded free while loading ordered workspace assets',async({page})=>{
+test('Pages keeps DOMContentLoaded free and preloads the extension bundle while ordered workspace assets are pending',async({page})=>{
   await syntheticLogin(page);
   const requested=[];
   page.on('request',request=>{
@@ -247,27 +248,31 @@ test('Pages keeps DOMContentLoaded free while loading ordered workspace assets',
   });
   await page.route('**/js/finora-extension-bundle.js*',async route=>{
     const response=await route.fetch();
-    await route.fulfill({response,body:await response.text()+'\n;window.finoraFixtureBundleExecutions=(window.finoraFixtureBundleExecutions||0)+1;'});
+    await route.fulfill({response,body:await response.text()+';window.finoraFixtureBundleExecutions=(window.finoraFixtureBundleExecutions||0)+1;'});
   });
   const asset=await holdBundle(page,'accounting');
-  await page.goto(BASE,{waitUntil:'commit'});
-  await asset.requested;
-  await expect(page.locator('#auth-login-button')).toBeEnabled();
-  await page.waitForLoadState('domcontentloaded');
-  expect(await page.evaluate(()=>document.readyState)).not.toBe('loading');
-  expect(await page.evaluate(()=>window.FinoraStartupStatus?.pendingAsset)).toBe('finora-pages-accounting.js');
-  expect(requested).toHaveLength(0);
-  expect(await page.evaluate(()=>window.finoraFixtureBundleExecutions||0)).toBe(0);
-  asset.release();
-  await expect.poll(()=>requested.length,{timeout:15000}).toBe(1);
-  expect(requested[0]).toMatch(/finora-extension-bundle\.js\?v=[0-9a-f]{16}$/);
-  await expect.poll(()=>page.evaluate(()=>window.FinoraStartupStatus?.extensionsReady),{timeout:20000}).toBe(true);
-  expect(await page.evaluate(()=>({
-    executions:window.finoraFixtureBundleExecutions,
-    failures:window.FinoraStartupStatus.failedExtensionCount,
-    scripts:document.querySelectorAll('script[src*="finora-extension-bundle.js"]').length
-  }))).toEqual({executions:1,failures:0,scripts:1});
-  expect(requested).toHaveLength(1);
+  try{
+    await page.goto(BASE,{waitUntil:'commit'});
+    await asset.requested;
+    await expect(page.locator('#auth-login-button')).toBeEnabled();
+    await page.waitForLoadState('domcontentloaded');
+    expect(await page.evaluate(()=>document.readyState)).not.toBe('loading');
+    expect(await page.evaluate(()=>window.FinoraStartupStatus?.pendingAsset)).toBe('finora-pages-accounting.js');
+    await expect.poll(()=>requested.length,{timeout:5000}).toBe(1);
+    expect(await page.evaluate(()=>({
+      executions:window.finoraFixtureBundleExecutions||0,
+      scripts:document.querySelectorAll('script[src*="finora-extension-bundle.js"]').length,
+      extensionsReady:window.FinoraStartupStatus?.extensionsReady
+    }))).toEqual({executions:0,scripts:0,extensionsReady:false});
+    asset.release();
+    await expect.poll(()=>page.evaluate(()=>window.FinoraStartupStatus?.extensionsReady),{timeout:20000}).toBe(true);
+    expect(await page.evaluate(()=>({
+      executions:window.finoraFixtureBundleExecutions,
+      failures:window.FinoraStartupStatus.failedExtensionCount,
+      scripts:document.querySelectorAll('script[src*="finora-extension-bundle.js"]').length
+    }))).toEqual({executions:1,failures:0,scripts:1});
+    expect(requested).toHaveLength(1);
+  }finally{asset.release();}
 });
 
 test('deferred Pages initializers run after the full asset chain without dependency errors',async({page})=>{
@@ -332,36 +337,87 @@ test('cold slow-3G login reports the exact stalled Pages asset before the outer 
   }
 });
 
-test('a stalled Pages bundle is retried once and login continues after the retry succeeds',async({page})=>{
+test('late first Pages response and retry both arrive, but each asset executes exactly once without pageerror',async({page})=>{
+  test.setTimeout(60000);
   await syntheticLogin(page,{authDelayMs:1200});
+  const pageErrors=[],businessRequests=[],businessResponses=[],responseOrder=[];
+  let businessAttempts=0;
+  page.on('pageerror',error=>pageErrors.push(error.message));
+  page.on('request',request=>{
+    if(new URL(request.url()).pathname.endsWith('/finora-pages-business.js'))businessRequests.push(request.url());
+  });
+  page.on('response',response=>{
+    if(new URL(response.url()).pathname.endsWith('/finora-pages-business.js'))businessResponses.push(response.status());
+  });
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
   await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
   await cdp.send('Network.emulateNetworkConditions',{
     offline:false,latency:400,downloadThroughput:64*1024,uploadThroughput:64*1024,connectionType:'cellular3g'
   });
-  let attempts=0,firstRequested;
-  const firstRequest=new Promise(resolve=>{firstRequested=resolve;});
-  await page.route('**/js/finora-pages-business.js*',async route=>{
-    attempts++;
-    console.log('RETRY_REQUEST_ATTEMPT_'+attempts,route.request().url());
-    if(attempts===1){
-      firstRequested();
-      await new Promise(resolve=>setTimeout(resolve,7600));
-      await route.continue().catch(()=>{});
-    }else{
-      await route.continue();
-    }
+  const instrument=(name,body)=>'window.__finoraAssetExecutionCounts=window.__finoraAssetExecutionCounts||{};'+
+    'window.__finoraAssetExecutionOrder=window.__finoraAssetExecutionOrder||[];'+
+    'window.__finoraAssetExecutionCounts['+JSON.stringify(name)+']=(window.__finoraAssetExecutionCounts['+JSON.stringify(name)+']||0)+1;'+
+    'window.__finoraAssetExecutionOrder.push('+JSON.stringify(name)+');'+body;
+  const fulfillInstrumented=async(route,name)=>{
+    const response=await route.fetch();
+    await route.fulfill({response,body:instrument(name,await response.text())});
+  };
+  await page.route('**/js/finora-pages-*.js*',async route=>{
+    const name=new URL(route.request().url()).pathname.split('/').pop();
+    await fulfillInstrumented(route,name);
   });
+  await page.route('**/js/finora-pages-business.js*',async route=>{
+    businessAttempts++;
+    const response=await route.fetch();
+    const body=await response.text();
+    if(businessAttempts===1)await new Promise(resolve=>setTimeout(resolve,7600));
+    await route.fulfill({response,body:instrument('finora-pages-business.js',body)});
+    responseOrder.push(businessAttempts===1?'late-first':'retry');
+  });
+  await page.route('**/js/generated-dynamic-handlers.js*',route=>fulfillInstrumented(route,'generated-dynamic-handlers.js'));
+  await page.route('**/js/finora-extension-bundle.js*',route=>fulfillInstrumented(route,'finora-extension-bundle.js'));
   try{
-    await page.goto(BASE,{waitUntil:'domcontentloaded'});
-    await firstRequest;
-    await expect(page.locator('#auth-login-button')).toBeEnabled();
+    await page.goto(BASE,{waitUntil:'domcontentloaded',timeout:45000});
+    await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:15000});
     await submitPassword(page);
-    await expect(page.locator('#auth-screen')).toBeHidden({timeout:30000});
-    expect(attempts).toBeGreaterThanOrEqual(2);
-    expect(await page.evaluate(()=>window.FinoraStartupStatus?.assetRetryCount||0)).toBeGreaterThanOrEqual(1);
-    expect(await page.evaluate(()=>window.finoraLoginFixture.passwordCalls)).toBe(1);
+    await page.waitForFunction(()=>window.FinoraStartupStatus?.appAssetsReady===true&&
+      window.FinoraStartupStatus?.extensionsReady===true,null,{timeout:45000});
+    const assetReadyMs=await page.evaluate(()=>performance.now()-window.finoraLoginFixture.authResolvedAt);
+    expect(assetReadyMs,'required Pages assets must finish within the product asset deadline').toBeLessThan(35000);
+    await expect(page.locator('#auth-screen')).toBeHidden({timeout:15000});
+    await expect.poll(()=>responseOrder.length,{timeout:10000}).toBe(2);
+    await page.waitForTimeout(100);
+    const result=await page.evaluate(()=>({
+      appAssetsReady:window.FinoraStartupStatus.appAssetsReady,
+      extensionsReady:window.FinoraStartupStatus.extensionsReady,
+      failedExtensionCount:window.FinoraStartupStatus.failedExtensionCount,
+      assetRetryCount:window.FinoraStartupStatus.assetRetryCount,
+      executions:window.__finoraAssetExecutionCounts,
+      executionOrder:window.__finoraAssetExecutionOrder,
+      loginFixture:window.finoraLoginFixture
+    }));
+    expect(businessAttempts).toBe(2);
+    expect(businessRequests.map(url=>new URL(url).searchParams.get('finora_retry'))).toEqual([null,'2']);
+    expect(businessResponses).toHaveLength(2);
+    expect(responseOrder).toEqual(['retry','late-first']);
+    expect(result.appAssetsReady).toBe(true);
+    expect(result.extensionsReady).toBe(true);
+    expect(result.failedExtensionCount).toBe(0);
+    expect(result.assetRetryCount).toBeGreaterThanOrEqual(1);
+    expect(result.executions).toEqual({
+      'finora-pages-foundation.js':1,
+      'finora-pages-business.js':1,
+      'finora-pages-accounting.js':1,
+      'generated-dynamic-handlers.js':1,
+      'finora-extension-bundle.js':1
+    });
+    expect(result.executionOrder).toEqual([
+      'finora-pages-foundation.js','finora-pages-business.js','finora-pages-accounting.js',
+      'generated-dynamic-handlers.js','finora-extension-bundle.js'
+    ]);
+    expect(result.loginFixture).toMatchObject({passwordCalls:1,profileReads:['fixture-password'],recordReads:1,writes:0});
+    expect(pageErrors).toEqual([]);
   }finally{
     await cdp.detach().catch(()=>{});
   }
