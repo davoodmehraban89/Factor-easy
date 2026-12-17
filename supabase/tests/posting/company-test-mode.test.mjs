@@ -17,7 +17,7 @@ const ORG = '0f000000-0000-4000-8000-000000000001';
 const OWNER = 'aaaaaaaa-0000-4000-8000-000000000001';
 const ACCOUNTANT = 'aaaaaaaa-0000-4000-8000-000000000002';
 const OUTSIDER = 'aaaaaaaa-0000-4000-8000-000000000003';
-const CO1 = 'CO-TM1', CO2 = 'CO-TM2', CO3 = 'CO-TM3';
+const CO1 = 'CO-TM1', CO2 = 'CO-TM2', CO_BULK = 'CO-TM-BULK';
 const FY = '55555555-5555-4555-8555-555555555551';
 
 let db = null;
@@ -68,7 +68,7 @@ async function boot() {
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
     ($1,$2,'companies',$3,'{"id":"CO-TM1","name":"شرکت ۱"}'::jsonb),
     ($1,$2,'companies',$4,'{"id":"CO-TM2","name":"شرکت ۲"}'::jsonb),
-    ($1,$2,'companies',$5,'{"id":"CO-TM3","name":"شرکت ۳"}'::jsonb)`, [OWNER, ORG, CO1, CO2, CO3]);
+    ($1,$2,'companies',$5,'{"id":"CO-TM-BULK","name":"شرکت آزمون بازگشایی"}'::jsonb)`, [OWNER, ORG, CO1, CO2, CO_BULK]);
   await db.exec('set session_replication_role = origin;');
 
   // خطاهای عمدی داخل PL/pgSQL گرفته می‌شوند: رد شدن SQL در PGlite به‌صورت
@@ -455,20 +455,20 @@ async function main() {
 
   // بازگشایی گروهی باید voucher برگشت را هم بشناسد؛ sourceType=reversal منبع عملیاتی نیست.
   await setSession(db, {uid: OWNER, license: 'on'});
-  await seedPosted('BULK-ORIG', {co:CO3});
+  await seedPosted('BULK-ORIG', {co:CO_BULK});
   await db.exec('set session_replication_role = replica;');
   await db.query(`update public.records
     set data=data || jsonb_build_object('status','reversed','reversalVoucherId','BULK-REV','reversedAt',now())
     where organization_id=$1 and collection='journalVouchers' and id='BULK-ORIG'`,[ORG]);
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
     values($1,$2,'journalVouchers','BULK-REV',$3::jsonb)`,
-    [OWNER,ORG,JSON.stringify({id:'BULK-REV',ownerUserId:OWNER,companyId:CO3,fiscalYearId:FY,
+    [OWNER,ORG,JSON.stringify({id:'BULK-REV',ownerUserId:OWNER,companyId:CO_BULK,fiscalYearId:FY,
       status:'posted',sourceType:'reversal',sourceId:'BULK-ORIG',voucherType:'reversal',
       isReversal:true,reversalOf:'BULK-ORIG',draftNumber:'2',number:'2',refNumber:'2',finalNumber:'2',
       totalDebit:100,totalCredit:100})]);
   await db.exec('set session_replication_role = origin;');
   const bulkReopen=await attempt(()=>db.query(
-    `select public.finora_reopen_all_posted($1,false,$2,'بازگشایی آزمون برگشت') r`,[ORG,CO3]));
+    `select public.finora_reopen_all_posted($1,false,$2,'بازگشایی آزمون برگشت') r`,[ORG,CO_BULK]));
   const bulkOriginal=(await db.query(
     `select data from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-ORIG'`,[ORG])).rows[0]?.data;
   const bulkReversal=(await db.query(
@@ -492,11 +492,8 @@ async function main() {
     deleteReversal.error || `reversalRows=${reversalAfterDelete} original=${originalAfterReversalDelete?.status}`);
 
   // شناسهٔ یکسان در دو سازمان مجاز است؛ بازگشایی سازمان اول نباید ردیف سازمان دوم را تغییر دهد.
-  const ORG2='0f000000-0000-4000-8000-000000000002';
-  await db.query(`insert into public.organizations(id,owner_user_id,name)
-    values($1,$2,'سازمان مستقل دوم') on conflict (id) do nothing`,[ORG2,OUTSIDER]);
   await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status)
-    values($1,$2,true,'active') on conflict do nothing`,[ORG2,OUTSIDER]);
+    values($1,$2,false,'active') on conflict do nothing`,[ORG2,OUTSIDER]);
   await seedPosted('BULK-COLLIDE',{co:'CO-TM4'});
   await db.exec('set session_replication_role = replica;');
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
