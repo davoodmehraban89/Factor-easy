@@ -642,3 +642,21 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - R16 همچنان **NOT VERIFIED** است؛ فقط ورود واقعی مالک و نمایش شرکت/نمای کاری آن را می‌بندد.
 - Supabase Production همچنان فقط read-only؛ هیچ DDL/DML، db push/repair، Auth/RLS/role/grant، migration یا تغییر دادهٔ مالی انجام نشد.
 - هیچ PR کد ادغام نشد و هیچ Migration اعمال نشد. صف واحد و اولین کار اجرایی فقط در `docs/CURRENT_WORK.md §۲` نگهداری می‌شود.
+
+
+## 2026-12-17 — بازبینی مستقل PR #382 و findingهای مسدودکننده
+
+- مبنای بازبینی: PR #382، head دقیق `8053f7f546b666587cad1f539a62e22037b09615`، ۱۲ فایل تغییرکرده. PR باز و Draft/HOLD باقی است؛ Quality run `49894137897` و Security run `49894140337` روی این head موفق‌اند، اما CI سبز، نقص قرارداد یا شواهد rollout را جایگزین نمی‌کند.
+- بازبینی مستقل با GitHub review در ۲۰۲۶-۱۲-۱۷ ثبت شد؛ هفت finding باز:
+  1. wrapper سازمانی `runSync()` در موفقیت `undefined` برمی‌گرداند، در حالی که flush کلاینت فقط `true` را می‌پذیرد؛ انتقال سند سازمانی با sync موفق نیز fail-closed می‌شود.
+  2. RPCهای destructive حالت آزمون، مالک فعال را در خود تابع بررسی نمی‌کنند؛ عضو غیرمالک دارای `configure/finalize` پس از روشن‌شدن test mode می‌تواند اقدام کند. آزمون فعلی فقط عضو فاقد capability را می‌سنجد.
+  3. direct delete فاقد status guard است؛ posted/reversed می‌تواند بدون reopen-first حذف شود.
+  4. reset سند منبع با organization/collection/id محدود است، نه owner؛ در مدل کلید `records(owner_id,collection,id)` شناسهٔ یکسان بین دو owner در یک سازمان ممکن است.
+  5. سازندهٔ سند برگشت شمارندهٔ draft را جداگانه برای `draftNumber` و `number` فراخوانی می‌کند؛ دو شماره مصرف و فیلد سازگاری از شمارهٔ موقت جدا می‌شود.
+  6. RPC صف گردش organization صریح نمی‌گیرد و برای کاربر عضو چند سازمان، صف را در تمام سازمان‌های عضو جست‌وجو می‌کند.
+  7. بخش rollback مهاجرت صرفاً comment/دستور متنی است؛ فایل rollback اجرایی و آزمون برگشت واقعی وجود ندارد.
+- دو blocker در مهاجرت قبلی Phase 1 نیز تأیید شد: bulk reopen برای reset سند منبع owner filter ندارد؛ و سند برگشت با `sourceType='reversal'` به mapper منبع فرستاده می‌شود که mapping برگشت ندارد و می‌تواند عملیات را fail کند.
+- تست‌های موجود: Multi-user و Company test-mode روی PGlite؛ Browser workflow از fake server استفاده می‌کند. Quality migration job، raw SQL apply روی PostgreSQL است، نه Supabase CLI/tracker. این CIها PostgREST/JWT، rollback واقعی، concurrency/replay منبع یا رفتار Production را اثبات نمی‌کنند.
+- هیچ‌یک از findingها با تغییر Production حل نشده‌اند. هیچ DDL/DML، db push/repair، تغییر Auth/RLS/role/grant، Migration، داده مالی، DNS یا hosting write انجام نشد.
+- PR مستنداتی #383 برای گزارش ورود و صف واحد باز است؛ Quality run `49996196655` و Security run `49996196413` روی head اولیه هر دو موفق شدند. پذیرش ورود روی دستگاه مالک (R16) همچنان NOT VERIFIED است.
+- اجرای این بسته توسط سرپرست و به‌صورت زنجیره‌ای انجام شد؛ ابزار زیرایجنت اجرایی در دسترس نبود و اجرای موازی ادعا نمی‌شود. صف و اولین کار اجرایی فقط در `docs/CURRENT_WORK.md §۲` نگهداری می‌شود.
