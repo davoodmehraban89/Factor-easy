@@ -47,7 +47,7 @@ const testedByMessage = new Set(
 const results = [];
 const check = (id, title, ok, detail = '') => {
   results.push({id, ok});
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + String(detail).slice(0, 140) : ''}`);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + String(detail).slice(0, 2000) : ''}`);
 };
 
 // ERR-01 «بدهی ثبت‌شده» است، نه قرمز بی‌پایان: کدهای فازهای قبلی گیت اختصاصی
