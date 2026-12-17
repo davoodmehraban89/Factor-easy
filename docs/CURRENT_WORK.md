@@ -2,88 +2,70 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۱۶ · GitHub زنده بازخوانی شد؛ Supabase Production فقط read-only؛ هیچ Production write انجام نشد.
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۱۷ · GitHub، Pages، Cloudflare DNS و Supabase فقط read-only بازخوانی شدند؛ Production و DNS تغییر نکردند.
 
 ---
 
-## ۱. وضعیت مبنا (بازخوانی‌شده)
+## ۱. وضعیت مبنا (بازخوانی‌شده در ۲۰۲۶-۱۲-۱۷)
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `421653e68c6086f54c564d132712c83b10af85b0` — squash merge PR #378 |
-| PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
-| CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
-| PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
-| PR #376 | باز؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ Quality/Security قبلی موفق؛ باید diff و RPC/Migration compatibility روی مبنای فعلی بازبینی شود |
-| PR #377 | branch قدیمی بعد از ادغام #378 از main عقب است؛ جایگزین مستندات روی branch جدید ساخته می‌شود |
-| PR #373 | باز، base قدیمی و Quality قبلی قرمز؛ rebase و تشخیص شکست لازم |
-| PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
-| PR #352 / #291 | Draft و وابسته به پذیرش/وابستگی‌های قبلی؛ ادغام خودکار ممنوع |
-| Supabase Production | آخرین بررسی read-only در ۲۰۲۶-۱۲-۱۶: ۸۳ migration؛ آخرین `20261212120733_finora_working_books`; RPCهای چرخهٔ جدید در schema زنده یافت نشدند |
-| Migration drift | آخرین ممیزی: ۱۳۳ فایل، ۱۳۲ نسخه متمایز؛ ۷۵ نسخهٔ مخزن در تاریخچه Production نیست؛ ۲۶ نسخهٔ Production فایل دقیق متناظر ندارد؛ timestamp `20261207000000` تکراری |
-| گزارش نهایی ایجنت Phase 1 | Voucher RPC Security = BLOCKED / پذیرفته‌نشده؛ blockerها در `docs/audits/2026-12-16/phase1-agent-final-report.md` |
-| Production تغییرکرده | خیر؛ صفر DDL/DML، صفر db push/repair، صفر تغییر Auth/RLS/role/grant یا داده مالی |
+| `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
+| CI روی main | Quality run `49864651346`: هر ۶ job موفق؛ Security run `49864651244`: Release/QA safety و CodeQL موفق، Dependency review به‌صورت skipped |
+| Release و Pages | Release gate `49866247434` موفق؛ Deploy gated Pages `49866316433` موفق روی همین SHA؛ build stamp خروجی `763dd5f26471` |
+| سایت عمومی | `factoreasy.ir`، stamp خوانده‌شده `763dd5f26471`؛ با خروجی Pages همان SHA منطبق |
+| PR #382 | باز و Draft/HOLD؛ head `8053f7f546b666587cad1f539a62e22037b09615`؛ Quality `49894137897` و Security `49894140337` موفق؛ ادغام ممنوع تا تکمیل شواهد Phase 1 و مجوز rollout |
+| PR #373 | باز، head `8adc15157a66f3e50616569975aaeda8634aee77`، base قدیمی `c3624051453182c154276bdfaabe0272cd74649d`؛ Quality/static-quality روی head موجود RED؛ بدون rebase و رفع شکست merge نشود |
+| PR #370 | Draft/WIP و CI قبلی قرمز؛ نامزد ادغام نیست |
+| PR #352 / #291 و زنجیره‌های قدیمی | Draft/وابسته؛ بدون تطبیق dependency ادغام نشوند |
+| PRهای باز | ۷۴ مورد؛ triage مرحله‌ای لازم، بدون merge یا close انبوه |
+| Supabase Production | آخرین بررسی read-only: ۸۳ migration؛ آخرین `20261212120733_finora_working_books`؛ RPCهای جدید voucher در Production یافت نشدند |
+| Migration drift | ۱۳۳ فایل مخزن؛ ۷۵ نسخهٔ مخزن در تاریخچه Production نیست؛ ۲۶ نسخهٔ Production فایل دقیق ندارند؛ نسخهٔ `20261207000000` تکراری |
+| Production/DNS writes | هیچ‌کدام؛ صفر DDL/DML، db push/repair، Auth/RLS/role/grant، داده مالی یا تغییر DNS |
 
-### شواهد PR #378 (ادغام‌شده)
+### P0 — گزارش ورود مالک و شواهد شبکه
 
-- head دقیق `2cfc6eff2138667f5e3be829355ec6b7201c9062`؛ Quality و Security هر دو موفق.
-- job `migration-apply-database` روی PostgreSQL 17.12 دورریختنی: ۱۳۳/۱۳۳ فایل raw apply، صفر شکست؛ سه گیت tenant isolation موفق.
-- آزمون‌های منفی، حذف GITHUB_ACTIONS/CI/opt-in و host/database/service نامعتبر را رد کردند.
-- این نتیجه raw SQL روی DB خالی است؛ Supabase CLI tracker، rollback Migration، حل duplicate version یا Production را ثابت نمی‌کند.
+- گزارش دستگاه مالک در ۲۰۲۶-۱۲-۱۷: `LOGIN_BOOTSTRAP_TIMEOUT`، stamp `763dd5f26471`، `SITE_JS_TIMEOUT` و `MANIFEST_TIMEOUT` هر دو در ۱۲٬۰۰۳ms؛ `AUTH_OK` در ۱٬۶۴۰ms؛ `REST_HTTP_401` در ۱٬۲۶۸ms؛ `SIMPLE_HTTP_200` در ۱٬۶۳۲ms.
+- کد `js/login-connectivity.js` صریحاً می‌گوید پاسخ ۴۰۱ از ریشهٔ REST فقط دسترسی به gateway را ثابت می‌کند؛ این probe بدون JWT و بدون خواندن جدول است و خطای احراز هویت کاربر محسوب نمی‌شود.
+- درخواست‌های دقیق `core.js` و `manifest.json`، با همان query تشخیصی تصویر، از شبکهٔ مستقل پاسخ موفق گرفتند: حدود ۵۰۶ms و ۷۱۹ms. فایل‌ها موجود و از آن مسیر قابل دریافت‌اند؛ این آزمون، شبکهٔ گوشی مالک را تأیید نمی‌کند.
+- Cloudflare DNS: چهار رکورد A دامنه به IPهای استاندارد GitHub Pages اشاره می‌کنند و `proxied=false` هستند؛ رکورد AAAA برای apex وجود ندارد؛ `www` به GitHub Pages اشاره می‌کند اما در عمل به apex برمی‌گردد. در مخزن، service worker/registration یافت نشد.
+- جمع‌بندی: stamp و deploy صحیح‌اند؛ شواهد فعلی بیشتر به اختلال مسیر دستگاه/شبکه یا محدودیت مرورگر در دریافت منابع GitHub Pages اشاره می‌کنند، اما علت نهایی روی همان دستگاه هنوز اثبات نشده است.
+- R16 / پذیرش ورود روی دستگاه مالک همچنان **NOT VERIFIED** است؛ ورود موفق و نمایش شرکت باید توسط مالک تأیید شود.
 
 ---
 
 ## ۲. دستور «ادامه» — تنها صف اجرایی
 
-**قاعده:** بعد از هر checkpoint، SHA و CI را از GitHub دوباره بخوان؛ اولویت مالک را رعایت کن؛ سپس اولین کار قابل اجرا را انجام بده. هیچ مرحله‌ای صرفاً به‌خاطر سبز بودن CI پذیرفته نمی‌شود.
+**قاعده:** بعد از هر checkpoint، SHA، CI و PRها را از GitHub دوباره بخوان؛ سپس اولین کار قابل‌اجرا را انجام بده. CI سبز به‌تنهایی پذیرش نیست.
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-| مورد | وضعیت | شرط بسته‌شدن |
+| اولویت | کار | وضعیت و شرط بسته‌شدن |
 |---|---|---|
-| Phase 1 — Voucher RPC Security | 🔴 فعال و BLOCKED؛ کار باید ادامه یابد | بستن blockerهای گزارش ایجنت: CLI/tracker و duplicate version، rollback واقعی Migration، PostgREST/JWT با snapshot/cleanup، Browser، security caller/tenant/search_path، concurrency و بازبینی مستقل |
-| Phase 2 | 🟡 در صف وابسته؛ لغو نشده | پس از پذیرش رسمی Phase 1؛ کارهای مستقل و امن در این فاصله متوقف نمی‌شوند |
-| Migration روی Supabase Production | 🔴 ممنوع تا مجوز جداگانه | تطبیق SQL و tracker، حل duplicate بدون rewrite تاریخچه، rollback و disposable evidence، preflight و مجوز صریح همان پروژه/پنجره |
-| پذیرش نهایی حسابداری/چندکاربره | 🔴 باز | تطبیق دفتر با اسناد منبع و آزمون چندشرکتی/چندکاربره روی Supabase آزمایشی |
-| پذیرش ورود روی دستگاه مالک (R16) | 🔴 باز و مستقل | ورود واقعی مالک، شرکت درست و اولین نمای کاری قابل‌استفاده |
+| P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 باز می‌ماند تا مالک دو URL منبع را روی همان iPhone باز کند و سپس ورود واقعی/نمای شرکت را تأیید کند. هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
+| P1 — PR #382 | بازبینی مستقل Voucher RPC Security | Draft/HOLD؛ بررسی کامل diff و Migration candidate، سپس بستهٔ شواهد disposable. تا بستن blockerها و مجوز مستقل rollout، merge/deploy ممنوع. |
+| P2 — Phase 1 | CLI/tracker، duplicate migration، rollback، PostgREST/JWT، Browser، concurrency/replay و security review | BLOCKED؛ هر آزمون روی محیط دورریختنی/clone؛ Production فقط read-only. |
+| P3 — PR triage | دسته‌بندی ۷۴ PR باز | MERGE-READY / NEEDS-REBASE / DEPENDS-ON-MIGRATION / DRAFT-DO-NOT-MERGE / SUPERSEDED؛ فقط بستن superseded با شاهد و comment پیوندی؛ بدون bulk merge. |
+| P4 — پذیرش مالی | چک‌لیست مالک | backup، ترتیب Migration، dry-run، تست چک ۵۰۰/۱۰۰، و demo سه‌نفرهٔ draft→review→final. |
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت اول — PR #374 را روی main فعلی بازسازی، مستقل بازبینی و با CI دقیق ادغام کن.**
+**P1-A — بازبینی مستقل PR #382 روی head دقیق `8053f7f546b666587cad1f539a62e22037b09615`.**
 
-- main فعلی `421653e68c6086f54c564d132712c83b10af85b0` است. #374 روی base قبلی `887c479` ساخته شده؛ تغییر main از آن نقطه تا `f69f8bd` فقط مستندات بود و #378 فقط ابزار CI/Migration را تغییر داد. با این حال، نسخهٔ تازهٔ #374 باید از main فعلی شاخه بگیرد و exact-head CI را بگذراند.
-- دامنهٔ #374: `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js`. هدف: اثر چک ثبت‌شده در ماندهٔ عملیاتی و دفتر طرف‌حساب، جداسازی company، رد سند rejected و بُعد غیر COUNTERPARTY. قبل از ادغام، برگشت چک و جلوگیری از دوباره‌شماری پرداخت/چک را هم در مدل واقعی کنترل کن.
-- پس از CI و بازبینی مستقل، PR قدیمی فقط وقتی بسته می‌شود که PR جایگزین روی main فعلی موجود و قابل ردیابی باشد.
+1. هر ۱۲ فایل diff را با گزارش Phase 1 و قراردادهای موجود در main تطبیق بده؛ مخصوصاً Migration candidate `20261216210000`، امضاها و overloadهای RPC، `SECURITY DEFINER`، `search_path`، caller/tenant/owner scope، FKهای `NOT VALID`، حذف/بازگشایی test-mode و audit snapshot.
+2. نبود RPCهای تازه در Production را مبنای خطر rollout بگیر؛ هیچ‌کدام را با `db push` یا repair نصب نکن.
+3. بستهٔ disposable بساز: Supabase CLI/tracker با مدیریت duplicate version، apply به ترتیب، rollback واقعی هر Migration روی clone، PostgREST/JWT با command/env/exit و snapshot پیش/پس، browser، source concurrency و HTTP replay.
+4. نتیجهٔ هر گیت را با command، SHA، exit code و artifact ثبت کن؛ نتیجهٔ raw PostgreSQL apply جای tracker یا rollback را نمی‌گیرد.
+5. PR #382 تا تکمیل این موارد Draft/HOLD می‌ماند.
 
-**سپس — PR #376، تکمیل چرخهٔ سه‌مرحله‌ای server-authoritative.**
+### ۲.۳ اقدام محدود مالک برای بستن P0
 
-- #376 به توابع موجود در Migrationهای main مانند `finora_voucher_transition`، `finora_voucher_return_to_draft`، `finora_voucher_delete` و `finora_voucher_direct_delete` متصل می‌شود؛ وجود فایل Migration در مخزن به معنی نصب آن در Production نیست.
-- کل diff و caller contract، sync flush، fail-closed، atomicity حذف/بازگشایی، SoD، company/org scope، snapshot/audit و برگشت سند باید بازبینی شوند. CI باید روی base/head فعلی تکرار شود.
-- تا حل drift و مجوز جداگانه، هیچ Migration در Production اعمال و هیچ cutover/فعال‌سازی Production انجام نشود.
+این دو URL را روی همان iPhone و همان شبکه‌ای که ورود در آن شکست خورده باز کن؛ فقط نتیجهٔ بازشدن/نشدن را اعلام کن، نه رمز یا اطلاعات حساب:
 
-**بستهٔ Phase 1 — بستن blockerها با شاهد مستقل.**
+- `https://factoreasy.ir/js/core.js?v=20261110-account-read-v3&finora_diag=688ecfe8-5578-4a48-ac52-483c439f1ac5`
+- `https://factoreasy.ir/manifest.json?finora_diag=688ecfe8-5578-4a48-ac52-483c439f1ac5`
 
-- Remote Desktop در این نشست دستگاه متصل در دسترس نداشت؛ worktree و raw evidence package گزارش‌شده بازیابی نشدند. patch ۱۸ فایل tracked و ۱۸ فایل untracked را از روی خلاصه حدس نزن.
-- با کد و Migrationهای موجود در main، ابتدا inventory دقیق RPC/overload/grant/SECURITY DEFINER و migration order بساز؛ به‌خصوص caller-bound بودن `finora_period_status` و `finora_official_date_for`، امضاهای قدیمی test-mode/reopen، search_path، org/company scope و owner boundary را بررسی کن.
-- سپس CLI/tracker روی DB disposable، rollback واقعی هر Migration روی clone، PostgREST/JWT با command/env/exit و snapshot پیش/پس، Browser، source workflow concurrency و HTTP replay را اجرا کن. raw apply ۱۳۳/۱۳۳ به‌تنهایی جای tracker یا rollback را نمی‌گیرد.
-- هر اصلاح schema فقط به‌صورت Migration candidate در branch و با تست disposable؛ Production read-only باقی بماند.
-
-**پس از پذیرش Phase 1 — ادامهٔ Phase 2 تا 5.**
-
-- مطابق `docs/FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md`: چرخهٔ مالی و فروش؛ سپس انبار/خزانه/گزارش و F04؛ تجربهٔ ورود/UX/بازیابی؛ پذیرش، ادغام و راستی‌آزمایی. پنج مسئولیت معماری، پیاده‌سازی، UX، QA و امنیت/انتشار پیاپی توسط سرپرست اجرا می‌شوند؛ ادعای زیرایجنت موازی بدون ابزار ممنوع.
-- هم‌زمان PRهای مستقل و کم‌ریسک را بررسی کن. تمام PRهای باز باید triage شوند: آمادهٔ ادغام، نیازمند rebase/fix، وابسته به migration، Draft/Expected-RED/DO NOT MERGE، یا superseded. PRهای قدیمی زنجیره‌ای را بدون تطبیق dependency و issue/commit history ادغام یا بستن انبوه نکن.
-
-### ۲.۳ صف بعدی
-
-| # | کار | وضعیت |
-|---|---|---|
-| ۱ | ساخت PR جایگزین #374 از main فعلی و exact-head CI | اولین اقدام |
-| ۲ | بازبینی مستقل #376 و اتصال آن به قراردادهای SQL موجود | باز |
-| ۳ | ممیزی caller-bound/search_path و overloadهای قدیمی Phase 1 | باز |
-| ۴ | Supabase CLI/tracker و duplicate migration version در disposable | باز |
-| ۵ | rollback واقعی Migration و PostgREST/JWT/Browser/concurrency | باز |
-| ۶ | triage دسته‌ای همه PRهای باز و بستن موارد superseded با شاهد | باز |
-| ۷ | Phase 2–5 و پذیرش نهایی V1 | وابسته به پذیرش Phase 1 |
+اگر هر دو باز نشوند، مسیر شبکه تا GitHub Pages مظنون اصلی می‌ماند؛ اگر هر دو باز شوند، مرحلهٔ fetch در Safari/تنظیمات مرورگر باید جداگانه بررسی شود. افزودن AAAA، فعال‌کردن Cloudflare proxy، تغییر DNS یا مهاجرت میزبانی فقط پس از تصمیم صریح مالک انجام می‌شود.
 
 ## ۳. انجام فنی / وضعیت Issue (نه صف اجرا)
 
