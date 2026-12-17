@@ -485,18 +485,18 @@ jobs:
           version: 3.0.0
       - name: Bootstrap a second disposable database for Supabase CLI
         env:
-          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations
+          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations?sslmode=disable
         run: |
           set -euo pipefail
           case "$CLI_DATABASE_URL" in
-            *127.0.0.1*:5432/finora_cli_migrations) ;;
+            *127.0.0.1*:5432/finora_cli_migrations?sslmode=disable) ;;
             *) echo "Refusing non-disposable Supabase CLI target"; exit 2 ;;
           esac
           createdb -h 127.0.0.1 -p 5432 -U postgres finora_cli_migrations
           PGDATABASE=finora_cli_migrations psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_apply_bootstrap.sql
       - name: Apply migrations with Supabase CLI and verify migration tracker
         env:
-          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations
+          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations?sslmode=disable
         run: |
           set -euo pipefail
           supabase --version
