@@ -296,7 +296,9 @@
     }
   }
   wire(); // The auth form precedes this script, including while ERP downloads stall.
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, {once:true});
+  if (typeof window.finoraWhenAppAssetsReady === 'function') window.finoraWhenAppAssetsReady(wire);
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, {once:true});
+  else wire();
 
   // ------------------------------------------------------------------
   // نگهبان همگام: اگر خروجی handleLogin اصلاً شروع نشود (مثلاً نسخهٔ قدیمی یا
