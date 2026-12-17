@@ -204,6 +204,10 @@ check('MU-00e', 'ساخت سند برگشت فقط از RPC سرور مجاز ا
 
 // ---- MU-01: مسیر عمومی sync نمی‌تواند وضعیت/ممیزی/حذف سند را دور بزند ----
 await putVoucher('V1', PREPARER);
+await putLines('V1', PREPARER);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalLineDimensions','V1-D1',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'V1-D1',voucherId:'V1',journalLineId:'V1-L1',dimensionTypeId:'DEPT',dimensionValueId:'D1'})]);
 const v1Draft=(await db.query(`select data from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG])).rows[0].data;
 const forgedPosted={...v1Draft,status:'posted',finalNumber:'FAKE-POSTED',finalizedBy:PREPARER};
 const directStatus=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
@@ -212,6 +216,15 @@ const directStatus=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
 )));
 check('MU-01a', 'تغییر draft به posted فقط از RPC گردش مجاز است',
   !directStatus.ok && /FINORA_VOUCHER_TRANSITION_RPC_REQUIRED/.test(directStatus.error), directStatus.error);
+const gucBypass=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `do $ begin
+     perform set_config('finora.voucher_workflow_write','trusted',true);
+     update public.records set data=data||jsonb_build_object('status','posted')
+      where organization_id='${ORG}'::uuid and collection='journalVouchers' and id='V1';
+   end $;`
+)));
+check('MU-01a2', 'GUC قابل جعل مجوز تغییر وضعیت سند ایجاد نمی‌کند',
+  !gucBypass.ok && /FINORA_VOUCHER_TRANSITION_RPC_REQUIRED/.test(gucBypass.error), gucBypass.error);
 const forgedCreator={...v1Draft,createdBy:REVIEWER};
 const directMetadata=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
   `update public.records set data=$1::jsonb where organization_id=$2 and collection='journalVouchers' and id='V1'`,
@@ -231,6 +244,18 @@ const draftEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
 check('MU-01d', 'ویرایش محتوای پیش‌نویس همچنان از مسیر sync مجاز است',
   draftEdit.ok && (await db.query(`select data->>'description' d from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG])).rows[0].d==='ویرایش مجاز پیش‌نویس',
   draftEdit.error || 'draft content updated');
+const draftLineEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','ویرایش آرتیکل draft')
+    where organization_id=$1 and collection='journalLines' and id='V1-L1'`,[ORG]
+)));
+check('MU-01g', 'آرتیکل سند draft همچنان قابل ویرایش است', draftLineEdit.ok, draftLineEdit.error || 'draft line updated');
+const orphanLine=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalLines','ORPHAN-LINE',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'ORPHAN-LINE',voucherId:'MISSING-VOUCHER',debit:1,credit:0})]
+)));
+check('MU-01h', 'آرتیکل بدون سند والد پذیرفته نمی‌شود',
+  !orphanLine.ok && /FINORA_VOUCHER_LINE_PARENT_REQUIRED/.test(orphanLine.error), orphanLine.error);
 const identityChange=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
   `update public.records set organization_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
   ['cccccccc-0000-4000-8000-000000000001',ORG]
@@ -294,6 +319,17 @@ const postedDirectDelete=await asAuthenticated(FINALIZER,()=>attempt(()=>db.quer
 )));
 check('MU-05b', 'سند قطعی از مسیر عمومی sync حذف‌پذیر نیست',
   !postedDirectDelete.ok && /FINORA_VOUCHER_DELETE_RPC_REQUIRED/.test(postedDirectDelete.error), postedDirectDelete.error);
+const postedLineEdit=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','دستکاری آرتیکل قطعی')
+    where organization_id=$1 and collection='journalLines' and id='V1-L1'`,[ORG]
+)));
+check('MU-05c', 'آرتیکل سند قطعی از مسیر عمومی sync تغییرپذیر نیست',
+  !postedLineEdit.ok && /FINORA_VOUCHER_LINES_IMMUTABLE/.test(postedLineEdit.error), postedLineEdit.error);
+const postedDimensionDelete=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `delete from public.records where organization_id=$1 and collection='journalLineDimensions' and id='V1-D1'`,[ORG]
+)));
+check('MU-05d', 'تفصیلی آرتیکل سند قطعی از مسیر عمومی sync حذف‌پذیر نیست',
+  !postedDimensionDelete.ok && /FINORA_VOUCHER_LINES_IMMUTABLE/.test(postedDimensionDelete.error), postedDimensionDelete.error);
 
 // ---- MU-06: کسی با اختیار read نمی‌تواند بازبینی کند ----
 await putVoucher('V2', PREPARER);
