@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { signJwt } from './integrity/db-bridge.mjs';
 
-const baseUrl = (process.env.FINORA_POSTGREST_URL || 'http://127.0.0.1:3000').replace(/\\/$/, '');
+const baseUrl = (process.env.FINORA_POSTGREST_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
 const jwtSecret = process.env.FINORA_POSTGREST_JWT_SECRET;
 const ownerId = '11111111-1111-1111-1111-111111111111';
 const fiscalYearId = 'aaaaaaaa-0000-0000-0000-000000000001';
