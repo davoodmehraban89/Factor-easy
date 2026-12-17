@@ -301,6 +301,123 @@ test('deferred Pages initializers run after the full asset chain without depende
   });
 });
 
+
+test('cold-cache 400ms RTT asset readiness and per-asset timing do not regress versus main',async({browser})=>{
+  test.setTimeout(180000);
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+  const child=require('node:child_process'),http=require('node:http');
+  const repoRoot=process.cwd();
+  const baselineDir=path.join(os.tmpdir(),'finora-main-baseline-'+process.pid);
+  let worktreeAdded=false,server=null;
+  try{
+    fs.rmSync(baselineDir,{recursive:true,force:true});
+    child.execFileSync('git',['fetch','--no-tags','--depth=1','origin','+refs/heads/main:refs/remotes/origin/main'],{cwd:repoRoot,stdio:'pipe'});
+    const baselineSha=child.execFileSync('git',['rev-parse','refs/remotes/origin/main'],{cwd:repoRoot,encoding:'utf8'}).trim();
+    child.execFileSync('git',['worktree','add','--detach',baselineDir,'refs/remotes/origin/main'],{cwd:repoRoot,stdio:'pipe'});
+    worktreeAdded=true;
+    child.execFileSync(process.execPath,['scripts/build-pages.mjs'],{cwd:baselineDir,stdio:'pipe'});
+    const roots={main:path.join(baselineDir,'_site'),candidate:path.join(repoRoot,'_site')};
+    for(const label of Object.keys(roots)){
+      if(!fs.existsSync(path.join(roots[label],'index.html')))throw new Error('Missing built Pages index for '+label);
+    }
+    server=http.createServer((req,res)=>{
+      const parsed=new URL(req.url,'http://127.0.0.1');
+      const parts=parsed.pathname.split('/').filter(Boolean);
+      const label=parts.shift(),root=roots[label];
+      if(!root){res.writeHead(404);res.end('not found');return;}
+      const relative=parts.join('/')||'index.html';
+      const target=path.resolve(root,relative);
+      if(!target.startsWith(path.resolve(root)+path.sep)){res.writeHead(403);res.end('forbidden');return;}
+      fs.readFile(target,(error,data)=>{
+        if(error){res.writeHead(404);res.end('not found');return;}
+        const ext=path.extname(target);
+        const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
+        res.writeHead(200,{'content-type':types[ext]||'application/octet-stream','cache-control':'no-store'});
+        res.end(data);
+      });
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const baseUrl='http://127.0.0.1:'+server.address().port;
+    const measure=async(label)=>{
+      const context=await browser.newContext(),page=await context.newPage();
+      page.setDefaultTimeout(45000);
+      page.setDefaultNavigationTimeout(60000);
+      await syntheticLogin(page);
+      await page.addInitScript(()=>{
+        window.__finoraPerf={started:performance.now(),formReadyAt:null};
+        const mark=()=>{
+          const button=document.getElementById('auth-login-button');
+          if(button&&!button.disabled&&window.__finoraPerf.formReadyAt===null)window.__finoraPerf.formReadyAt=performance.now();
+        };
+        new MutationObserver(mark).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled']});
+        document.addEventListener('DOMContentLoaded',mark,{once:true});
+      });
+      await page.route('**/*',async route=>{
+        if(new URL(route.request().url()).hostname!=='127.0.0.1')await route.abort('blockedbyclient');
+        else await route.continue();
+      });
+      const errors=[],assetTimings=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      page.on('requestfinished',request=>{
+        const pathname=new URL(request.url()).pathname;
+        if(pathname.includes('/js/finora-pages-')||pathname.endsWith('/js/finora-extension-bundle.js')||pathname.endsWith('/js/generated-dynamic-handlers.js')){
+          const timing=request.timing();
+          assetTimings.push({asset:path.basename(pathname),durationMs:Math.round(timing.responseEnd-timing.requestStart)});
+        }
+      });
+      const cdp=await context.newCDPSession(page);
+      await cdp.send('Network.enable');
+      await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
+      await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:400,downloadThroughput:64*1024,uploadThroughput:64*1024,connectionType:'cellular3g'});
+      try{
+        await page.goto(baseUrl+'/'+label+'/index.html',{waitUntil:'domcontentloaded',timeout:60000});
+        await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:15000});
+        await page.waitForFunction(()=>window.FinoraStartupStatus?.extensionsReady===true&&
+          (typeof window.FinoraStartupStatus.appAssetsReady!=='boolean'||window.FinoraStartupStatus.appAssetsReady===true),null,{timeout:45000});
+        const timing=await page.evaluate(()=>({
+          formReadyMs:window.__finoraPerf.formReadyAt===null?null:Math.round(window.__finoraPerf.formReadyAt-window.__finoraPerf.started),
+          assetReadyMs:Math.round(performance.now()-window.__finoraPerf.started),
+          status:{
+            appAssetsReady:window.FinoraStartupStatus?.appAssetsReady??null,
+            extensionsReady:window.FinoraStartupStatus?.extensionsReady,
+            failedExtensionCount:window.FinoraStartupStatus?.failedExtensionCount??null,
+            assetRetryCount:window.FinoraStartupStatus?.assetRetryCount??0
+          }
+        }));
+        expect(errors,'no runtime pageerror on '+label).toEqual([]);
+        expect(timing.formReadyMs,'login form readiness must be observable on '+label).not.toBeNull();
+        expect(timing.status.failedExtensionCount??0).toBe(0);
+        expect(assetTimings.length,'all five production assets must be measured on '+label).toBe(5);
+        return {...timing,assetTimings};
+      }finally{
+        await cdp.detach().catch(()=>{});
+        await context.close();
+      }
+    };
+    const mainSamples=[],candidateSamples=[];
+    for(let i=0;i<2;i++){
+      mainSamples.push(await measure('main'));
+      candidateSamples.push(await measure('candidate'));
+    }
+    const median=values=>{
+      const sorted=values.slice().sort((a,b)=>a-b);
+      return sorted.length%2?sorted[Math.floor(sorted.length/2)]:(sorted[0]+sorted[1])/2;
+    };
+    const main={formReadyMs:median(mainSamples.map(x=>x.formReadyMs)),assetReadyMs:median(mainSamples.map(x=>x.assetReadyMs))};
+    const candidate={formReadyMs:median(candidateSamples.map(x=>x.formReadyMs)),assetReadyMs:median(candidateSamples.map(x=>x.assetReadyMs))};
+    console.log('PAGES_COLD_CACHE_MAIN_VS_CANDIDATE',JSON.stringify({baselineSha,main,candidate,mainSamples,candidateSamples}));
+    expect(candidate.formReadyMs,'deferred workspace loading must not delay the login form versus main').toBeLessThanOrEqual(main.formReadyMs+1000);
+    expect(candidate.assetReadyMs,'total workspace readiness must stay within 1.5s of main').toBeLessThanOrEqual(main.assetReadyMs+1500);
+  }finally{
+    if(server)await new Promise(resolve=>server.close(resolve));
+    if(worktreeAdded){
+      try{child.execFileSync('git',['worktree','remove','--force',baselineDir],{cwd:repoRoot,stdio:'ignore'});}catch(_){}
+    }
+    fs.rmSync(baselineDir,{recursive:true,force:true});
+    try{child.execFileSync('git',['worktree','prune'],{cwd:repoRoot,stdio:'ignore'});}catch(_){}
+  }
+});
+
 test('cold slow-3G login reports the exact stalled Pages asset before the outer timeout',async({page})=>{
   await syntheticLogin(page,{authDelayMs:1200});
   await page.addInitScript(()=>{window.__FINORA_LOGIN_DEADLINES={enterApp:7000,appAssets:2500};});
