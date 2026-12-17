@@ -131,6 +131,21 @@ const events = async (id) => (await db.query(
 
 await boot();
 
+const recordsPk=(await db.query(`
+  select string_agg(a.attname,',' order by k.ordinality) key
+  from pg_constraint c
+  cross join lateral unnest(c.conkey) with ordinality k(attnum,ordinality)
+  join pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.attnum
+  where c.contype='p' and c.conrelid='public.records'::regclass
+`)).rows[0].key;
+const orgIdNotNull=(await db.query(`
+  select attnotnull from pg_attribute
+  where attrelid='public.records'::regclass and attname='organization_id'
+`)).rows[0].attnotnull;
+check('MU-00', 'کلید tenant جدول records با Production یکسان است',
+  recordsPk==='organization_id,collection,id' && orgIdNotNull,
+  `pk=${recordsPk} organization_id_not_null=${orgIdNotNull}`);
+
 // ---- MU-01: تهیه‌کننده ارجاع می‌دهد ----
 await putVoucher('V1', PREPARER);
 let r = await attempt(() => transition('V1', 'submit', 'برای بازبینی'));
@@ -248,6 +263,17 @@ const withReason = await attempt(() => transition('V5', 'reverse', 'اصلاح �
 check('MU-12', 'برگشت دلیل می‌خواهد (برخلاف قطعی‌سازی)',
   !noReason.ok && /REVERSAL_REASON_REQUIRED/.test(noReason.error) && withReason.ok,
   `${noReason.error} | با دلیل: ${withReason.ok ? 'پذیرفته' : withReason.error}`);
+
+const reversalId=(await db.query(`
+  select data->>'reversalVoucherId' id from public.records
+  where collection='journalVouchers' and id='V5'
+`)).rows[0].id;
+const reversalData=(await db.query(`
+  select data from public.records where collection='journalVouchers' and id=$1
+`,[reversalId])).rows[0]?.data;
+check('MU-12A', 'شمارهٔ موقت و number در سند برگشت یک مقدار دارند و فقط یک شمارنده مصرف می‌شود',
+  !!reversalData && reversalData.draftNumber===reversalData.number,
+  `draftNumber=${reversalData?.draftNumber} number=${reversalData?.number}`);
 
 // ---- MU-13: زنجیرهٔ ممیزی کامل و به‌ترتیب است ----
 const trail = (await events('V5')).filter(e => e.action !== 'reverse')
