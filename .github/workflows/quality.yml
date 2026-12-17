@@ -471,16 +471,16 @@ jobs:
           set -euo pipefail
           supabase --version
           output="$(supabase db push --remote="$CLI_DATABASE_URL" --yes 2>&1)" || {
-            printf '%s\\n' "$output"
+            printf '%s\n' "$output"
             exit 1
           }
-          printf '%s\\n' "$output"
+          printf '%s\n' "$output"
           supabase migration list --remote="$CLI_DATABASE_URL"
-          expected="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | sed -E 's/^([0-9]{14})_.*/\\1/' | sort)"
+          expected="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sed -E 's/^([0-9]{14})_.*/\1/' | sort)"
           actual="$(psql "$CLI_DATABASE_URL" -At -c 'select version from supabase_migrations.schema_migrations order by version')"
-          diff -u <(printf '%s\\n' "$expected") <(printf '%s\\n' "$actual")
-          expected_count="$(printf '%s\\n' "$expected" | sed '/^$/d' | wc -l | tr -d ' ')"
-          actual_count="$(printf '%s\\n' "$actual" | sed '/^$/d' | wc -l | tr -d ' ')"
+          diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")
+          expected_count="$(printf '%s\n' "$expected" | sed '/^$/d' | wc -l | tr -d ' ')"
+          actual_count="$(printf '%s\n' "$actual" | sed '/^$/d' | wc -l | tr -d ' ')"
           test "$expected_count" -eq "$actual_count"
           echo "Supabase CLI tracker accepted $actual_count/$expected_count migrations"
       - name: Approval inbox tenant isolation and sibling visibility on real PostgreSQL
