@@ -24,6 +24,10 @@ drop function if exists public.finora_voucher_queue(uuid,uuid,text,text);
 -- Restore the pre-candidate company test-mode helpers.
 \ir ../migrations/20261213130000_finora_company_test_mode.sql
 
+-- Restore the company-boundary version of finora_voucher_delete; it is the
+-- latest pre-candidate definition and must follow the base lifecycle migration.
+\ir ../migrations/20261213140000_finora_company_boundary.sql
+
 -- Restore the pre-candidate owner-scoped bulk reopen and owner helper functions.
 \ir ../migrations/20261213170000_finora_reopen_org_scope.sql
 
