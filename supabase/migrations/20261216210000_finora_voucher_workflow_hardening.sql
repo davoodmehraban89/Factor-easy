@@ -1451,6 +1451,9 @@ begin
 
   if tg_op='DELETE' then
     if old.collection in ('journalLines','journalLineDimensions') then
+      if old.organization_id is null then
+        raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: organization_id is required for ledger lines';
+      end if;
       v_voucher_id := nullif(old.data->>'voucherId','');
       if v_voucher_id is null then
         raise exception 'FINORA_VOUCHER_LINE_PARENT_REQUIRED: journal line must reference a voucher';
