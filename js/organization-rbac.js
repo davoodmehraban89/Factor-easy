@@ -140,10 +140,11 @@ pullAll=async function(options={}){
 // همان قرارداد همگام‌سازی فرستاده می‌شود.
 const finoraBaseRunSync = typeof runSync === 'function' ? runSync : null;
 runSync = async function(){
-  if(!currentUser)return;
+  if(!currentUser)return false;
   if(finoraBaseRunSync && !currentUser.organizationId)return finoraBaseRunSync();
-  if(syncRunning){syncAgain=true;return;}
+  if(syncRunning){syncAgain=true;return false;}
   syncRunning=true;
+  syncLastError=null;
   try{
     let guardLoops=0;
     do{
@@ -165,9 +166,12 @@ runSync = async function(){
     const d=computeDiff();
     syncPending=!!(d.up.length||d.del.length);
     if(syncPending)scheduleSync(500);else setSyncBadge('saved');
+    return !syncPending;
   }catch(err){
+    syncLastError=err;
     console.error('sync error',err);
     await handleSyncError(err);
+    return false;
   }finally{syncRunning=false;}
 };
 window.switchFinoraOrganization=async function(orgId){
