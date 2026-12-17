@@ -17,7 +17,7 @@ const ORG = '0f000000-0000-4000-8000-000000000001';
 const OWNER = 'aaaaaaaa-0000-4000-8000-000000000001';
 const ACCOUNTANT = 'aaaaaaaa-0000-4000-8000-000000000002';
 const OUTSIDER = 'aaaaaaaa-0000-4000-8000-000000000003';
-const CO1 = 'CO-TM1', CO2 = 'CO-TM2';
+const CO1 = 'CO-TM1', CO2 = 'CO-TM2', CO3 = 'CO-TM3';
 const FY = '55555555-5555-4555-8555-555555555551';
 
 let db = null;
@@ -45,6 +45,7 @@ async function boot() {
     '20261212130000_finora_voucher_number_backfill.sql',
     '20261212140000_finora_voucher_lifecycle.sql',
     '20261213110000_finora_voucher_review_finalize.sql',
+    '20261213120000_finora_reopen_posted_to_draft.sql',
     '20261213130000_finora_company_test_mode.sql',
     // اصلاح این دور: سازمان صریح، snapshot کامل در ممیزی، reset سند منبع
     '20261213170000_finora_reopen_org_scope.sql',
@@ -448,6 +449,32 @@ async function main() {
     !missingSourceReset.ok && /FINORA_SOURCE_RESET_NOT_CONFIRMED/.test(missingSourceReset.error)
       && (await statusOf('SD5'))?.status === 'posted',
     missingSourceReset.error || 'سند باید posted باقی بماند');
+
+  // بازگشایی گروهی باید voucher برگشت را هم بشناسد؛ sourceType=reversal منبع عملیاتی نیست.
+  await setSession(db, {uid: OWNER, license: 'on'});
+  await seedPosted('BULK-ORIG', {co:CO3});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records
+    set data=data || jsonb_build_object('status','reversed','reversalVoucherId','BULK-REV','reversedAt',now())
+    where organization_id=$1 and collection='journalVouchers' and id='BULK-ORIG'`,[ORG]);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'journalVouchers','BULK-REV',$3::jsonb)`,
+    [OWNER,ORG,JSON.stringify({id:'BULK-REV',ownerUserId:OWNER,companyId:CO3,fiscalYearId:FY,
+      status:'posted',sourceType:'reversal',sourceId:'BULK-ORIG',voucherType:'reversal',
+      isReversal:true,reversalOf:'BULK-ORIG',draftNumber:'2',number:'2',refNumber:'2',finalNumber:'2',
+      totalDebit:100,totalCredit:100})]);
+  await db.exec('set session_replication_role = origin;');
+  const bulkReopen=await attempt(()=>db.query(
+    `select public.finora_reopen_all_posted($1,false,$2,'بازگشایی آزمون برگشت') r`,[ORG,CO3]));
+  const bulkOriginal=(await db.query(
+    `select data from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-ORIG'`,[ORG])).rows[0]?.data;
+  const bulkReversal=(await db.query(
+    `select data from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-REV'`,[ORG])).rows[0]?.data;
+  check('TM-34', 'بازگشایی گروهی باید سند اصلی و سند برگشت را اتمیک به draft برگرداند',
+    bulkReopen.ok && bulkOriginal?.status==='draft' && bulkReversal?.status==='draft'
+      && !bulkOriginal?.reversalVoucherId && !bulkReversal?.reversalOf,
+    bulkReopen.error || JSON.stringify({original:bulkOriginal?.status,reversal:bulkReversal?.status,
+      originalLink:bulkOriginal?.reversalVoucherId,reversalLink:bulkReversal?.reversalOf}));
 
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
