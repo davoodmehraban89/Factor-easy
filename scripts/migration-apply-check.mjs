@@ -98,6 +98,8 @@ with target(sig) as (values
  ('public.finora_voucher_delete(text,text)'),
  ('public.finora_voucher_return_to_draft(text,text)'),
  ('public.finora_voucher_direct_delete(text,text)'),
+ ('public.finora_reset_linked_source(text,text,uuid,uuid)'),
+ ('public.finora_voucher_write_guard()'),
  ('public.finora_reopen_all_posted(uuid,boolean,text,text)'),
  ('public.finora_test_mode_set(uuid,text,boolean,text)')
 )
