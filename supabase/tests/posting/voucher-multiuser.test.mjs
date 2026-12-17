@@ -370,8 +370,8 @@ await transition('V-QUEUE-REVIEW','submit',null);
 await db.query(`update public.member_module_permissions set capabilities=array['review']
   where member_id='bbbbbbbb-0000-4000-8000-000000000004'`);
 await as(OUTSIDER);
-const reviewOnly = await db.query(`select * from public.finora_voucher_queue($1,$2,'review')`,[PREPARER,CO]);
-const finalizeHidden = await db.query(`select * from public.finora_voucher_queue($1,$2,'finalize')`,[PREPARER,CO]);
+const reviewOnly = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG,PREPARER,CO]);
+const finalizeHidden = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'finalize')`,[ORG,PREPARER,CO]);
 check('MU-20', 'دارندهٔ فقط review صف بازبینی را می‌بیند، نه صف قطعی‌سازی را',
   reviewOnly.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW') && finalizeHidden.rows.length===0,
   `review=${reviewOnly.rows.map(x=>x.voucher_id)} finalize=${finalizeHidden.rows.map(x=>x.voucher_id)}`);
