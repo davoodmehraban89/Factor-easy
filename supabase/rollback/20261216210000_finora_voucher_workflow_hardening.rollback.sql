@@ -47,6 +47,9 @@ drop function if exists public.finora_voucher_assign_final_number_for(text,uuid,
 -- Fail closed if the old signatures/ACLs were not restored or candidate overloads remain.
 do $$
 begin
+  if to_regprocedure('private.finora_post_event_finalize(text,uuid,text,numeric,numeric)') is not null then
+    raise exception 'ROLLBACK_FAILED: private posting finalizer remains';
+  end if;
   if to_regprocedure('public.finora_voucher_write_guard()') is not null
      or exists(select 1 from pg_trigger where tgname='trg_finora_voucher_write_guard' and not tgisinternal) then
     raise exception 'ROLLBACK_FAILED: candidate voucher write guard remains';
