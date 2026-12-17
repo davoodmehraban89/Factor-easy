@@ -1067,3 +1067,13 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
 - **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
 - R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
+
+## ۲۰۲۶-۱۲-۱۷ — بازخوانی P0 ورود، انتشار Pages و سازگاری خواندن Production
+
+- مبنای بازخوانی: `main=552816015e3fb76dc7420f92247cacebb2fd0460`. Main Quality `49864651346` و Security `49864651244` موفق؛ Release gate `49866247434` و Deploy gated Pages `49866316433` نیز روی همان SHA موفق.
+- Readback سایت عمومی `factoreasy.ir`: stamp برابر `763dd5f26471`؛ log ساخت Pages در CI main همین stamp را گزارش می‌کند. نسخهٔ عمومی با artifact همان main منطبق است.
+- PR #373، head `8adc15157a66f3e50616569975aaeda8634aee77`: Quality run `49268838167` با ۳۱۶ passed، ۲ failed و ۳ skipped. شکست retry در `login-startup-readiness.spec.js` به timeout تست ۳۰ثانیه‌ای رسید؛ شکست `posting-error-messages.spec.js` از ارزیابی تابع پیش از آماده‌شدن asset deferred بود. نامزد preload extension را حذف کرده و بارگذاری تولیدی را سریالی کرده است؛ نیازمند اصلاح و مقایسهٔ عملکرد با main.
+- PR #382، head `8053f7f546b666587cad1f539a62e22037b09615`: Quality `49894137897` و Security `49894140337` موفق؛ ۳۲۳ آزمون مرورگر passed و ۳ skipped؛ شش job کیفیت موفق، CodeQL و Release/QA safety موفق، Dependency review skipped. وضعیت Draft/HOLD/DO NOT MERGE حفظ شد.
+- Supabase Production فقط read-only بررسی شد: ۸۳ migration تا `20261212120733_finora_working_books`؛ جداول ورود/عضویت/سازمان/مجوز/records موجود؛ دو overload `finora_sync_records` با EXECUTE برای authenticated موجود. RPCهای جدید voucher مربوط به #382 در Production موجود نیستند.
+- inventory مهاجرت: ۱۳۳ فایل، ۱۳۲ نسخهٔ یکتا؛ duplicate `20261207000000`؛ ۷۵ نسخهٔ یکتای مخزن در Production نیست و ۲۶ نسخهٔ Production فایل دقیق ندارد. هیچ write عملیاتی انجام نشد.
+- شاخهٔ `fix/login-app-assets-timeout-20261217` از main دقیق ساخته شد. در این checkpoint تغییر کد هنوز اعمال نشده؛ ورود واقعی مالک و R16 همچنان NOT VERIFIED.
