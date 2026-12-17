@@ -728,6 +728,31 @@ comment on function public.finora_voucher_direct_delete(text,text) is
 -- ۶) SECURITY DEFINER helper chain: every object is schema-qualified and
 -- search_path is empty, including the owner/test-mode/source-reset helpers.
 -- ---------------------------------------------------------------------------
+create or replace function public.finora_assert_numbering_installed()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+begin
+  if pg_catalog.to_regclass('public.finora_voucher_counters') is null then
+    raise exception 'FINORA_NUMBERING_MIGRATION_REQUIRED: جدول شمارندهٔ سند نصب نیست';
+  end if;
+  if pg_catalog.to_regprocedure('public.finora_voucher_next_number_internal(uuid,text,text,text)') is null then
+    raise exception 'FINORA_NUMBERING_MIGRATION_REQUIRED: تابع شماره‌گذاری نصب نیست';
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_indexes
+     where schemaname='public' and indexname='finora_vouchers_final_unique'
+  ) then
+    raise exception 'FINORA_NUMBERING_MIGRATION_REQUIRED: نمایهٔ یکتای شمارهٔ قطعی نصب نیست';
+  end if;
+end
+$fn$;
+
+comment on function public.finora_assert_numbering_installed() is
+  'پیش‌شرط شماره‌گذاری با search_path خالی و نام‌گذاری schema-qualified.';
+
 create or replace function public.finora_require_org_owner(
   p_organization uuid, p_action text)
 returns void
