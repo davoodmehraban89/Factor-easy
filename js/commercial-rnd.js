@@ -67,5 +67,8 @@
     card.innerHTML='<h3 style="font-size:15px;color:#991b1b">بازگشت داده‌های شرکت به حالت کارخانه</h3><p class="af-hint">خود شرکت، حساب ورود و دسترسی‌ها حذف نمی‌شوند. فقط داده‌های عملیاتی شرکت فعال پاک می‌شوند و راه‌اندازی نوع فعالیت/کدینگ از ابتدا انجام می‌شود. قبل از اجرا از بخش پشتیبان‌گیری خروجی بگیرید.</p><button type="button" class="btn btn-danger" onclick="finoraFactoryResetSelectedCompany()">ریست داده‌های شرکت فعال</button>';root.appendChild(card);
   }
   const oldRefresh=window.refreshAllSurfaces;window.refreshAllSurfaces=function(){oldRefresh.apply(this,arguments);try{installUnifiedInvoiceControls();installTemplateButtons();installFactoryResetCard();}catch(e){console.error('commercial-rnd',e);}};
-  document.addEventListener('DOMContentLoaded',()=>{installUnifiedInvoiceControls();installTemplateButtons();installFactoryResetCard();});setTimeout(()=>{installUnifiedInvoiceControls();installTemplateButtons();installFactoryResetCard();},0);
+  const initCommercialUi=()=>{installUnifiedInvoiceControls();installTemplateButtons();installFactoryResetCard();};
+if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(initCommercialUi);
+else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initCommercialUi,{once:true});
+else document.addEventListener('DOMContentLoaded',initCommercialUi,{once:true});
 })();
