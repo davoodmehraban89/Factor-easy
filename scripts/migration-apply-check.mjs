@@ -161,9 +161,15 @@ for (const file of files) {
     try {
       const after = functionSnapshot();
       if (before === undefined || after !== before) {
+        const beforeParts = new Map((before || '').split('\\n---\\n').filter(Boolean)
+          .map(part => [part.split('\\n')[0], part]));
+        const afterParts = new Map((after || '').split('\\n---\\n').filter(Boolean)
+          .map(part => [part.split('\\n')[0], part]));
+        const changed = [...new Set([...beforeParts.keys(), ...afterParts.keys()])]
+          .filter(sig => beforeParts.get(sig) !== afterParts.get(sig));
         failures.push({
           file: rollbackFile,
-          detail: 'rollback did not restore the pre-candidate function definitions and ACL snapshot exactly'
+          detail: 'rollback function-definition mismatch: ' + changed.slice(0, 12).join(', ')
         });
       } else {
         rollbackChecks += 1;
