@@ -105,7 +105,7 @@ const asAuthenticated = async (uid, fn) => {
   await setSession(db, {uid, license: 'on'});
   try {
     const role = (await db.query('select current_user role')).rows[0].role;
-    if (role !== 'authenticated') throw new Error('FINORA_TEST_ROLE_NOT_AUTHENTICATED: ' + role);
+    if (role !== 'authenticated') throw new Error('TEST_ROLE_NOT_AUTHENTICATED: ' + role);
     return await fn();
   } finally {
     await db.exec('reset role');
