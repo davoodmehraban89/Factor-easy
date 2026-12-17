@@ -148,7 +148,7 @@ const finalizeAll = async () => {
        and data->>'status'='draft'`)).rows;
   for (const v of pending) {
     if (v.organization_id !== ORG) {
-      throw new Error('FINORA_TEST_ORGANIZATION_FIXTURE_MISMATCH: ' + v.id + ' / ' + v.organization_id);
+      throw new Error('TEST_ORGANIZATION_FIXTURE_MISMATCH: ' + v.id + ' / ' + v.organization_id);
     }
     await db.query('select public.finora_voucher_transition($1,$2,$3)', [v.id, 'submit', 'ثبت چک']);
   }
