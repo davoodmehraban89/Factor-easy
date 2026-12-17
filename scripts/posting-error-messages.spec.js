@@ -8,7 +8,10 @@ const FA=/[\u0600-\u06FF]/;
 const BASE=process.env.FINORA_BASE||'http://127.0.0.1:4173/_site/index.html';
 
 test('server posting errors reach the user as actionable Persian, per path',async({page})=>{
+  const pageErrors=[];
+  page.on('pageerror',error=>pageErrors.push(error.message));
   await page.goto(BASE,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.FinoraStartupStatus?.appAssetsReady===true&&window.FinoraStartupStatus?.extensionsReady===true,null,{timeout:30000});
   const out=await page.evaluate(()=>{
     // تابع پیام‌رسانی بدون نیاز به ورود/شبکه، همان کدی که UI استفاده می‌کند.
     const cases={
@@ -36,4 +39,5 @@ test('server posting errors reach the user as actionable Persian, per path',asyn
   }
   // هر سه مسیر کد و اقدام متفاوت دارند، نه یک پیام عمومی
   expect(new Set([out.sale,out.post,out.edit]).size,'سه مسیر باید پیام متفاوت بدهند').toBe(3);
+  expect(pageErrors).toEqual([]);
 });
