@@ -384,38 +384,40 @@ async function main() {
   // ================= ۱۰) snapshot کامل در ممیزی حذف =================
   await db.query(`select public.finora_test_mode_set($1,$2,true,'آزمون حذف') r`, [ORG, CO1]);
   await seedPosted('SD1', {co: CO1});
-  // یک بُعد روی سطر سند تا snapshot ثابت کند ابعاد را هم نگه می‌دارد.
-  await db.exec('set session_replication_role = replica;');
-  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
-                  values($1,$2,'journalLineDimensions','SD1-D','{"journalLineId":"SD1-L","journalVoucherId":"SD1","dimensionTypeId":"DT","dimensionValueId":"DV"}'::jsonb)`,
-    [OWNER, ORG]);
-  await db.exec('set session_replication_role = origin;');
-
-  // Direct delete is draft-only: preserve the posted snapshot by using the
-  // audited return-to-draft path before deleting the now-draft voucher.
+  // Preserve the posted snapshot first; dimensions are then added to the draft
+  // through the real guard, with an explicit voucher parent, before deletion.
   await db.query(`select public.finora_voucher_return_to_draft('SD1','بازگشایی پیش از حذف snapshot')`);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'journalLineDimensions','SD1-D',$3::jsonb)`,
+    [OWNER, ORG, JSON.stringify({id:'SD1-D',ownerUserId:OWNER,companyId:CO1,
+      voucherId:'SD1',journalVoucherId:'SD1',journalLineId:'SD1-L',
+      dimensionTypeId:'DT',dimensionValueId:'DV'})]);
   const delSnap = (await db.query(
     `select public.finora_voucher_direct_delete('SD1','آزمون: حذف با snapshot') r`)).rows[0].r;
-  const snapRow = (await db.query(
+  const snapRows = (await db.query(
     `select reason from public.finora_voucher_events
-      where voucher_id='SD1' and action='snapshot'
-      order by created_at asc limit 1`)).rows[0];
-  let snap = null;
-  try { snap = JSON.parse(snapRow?.reason || 'null'); } catch (e) { snap = null; }
+      where voucher_id='SD1' and action='snapshot'`)).rows;
+  const snapshots = snapRows.map((row) => {
+    try { return JSON.parse(row.reason || 'null'); } catch { return null; }
+  }).filter(Boolean);
+  const postedSnapshot = snapshots.find((snap) => !!snap.numbers?.finalNumber);
+  const dimensionSnapshot = snapshots.find((snap) =>
+    (snap.lines || []).some((line) =>
+      (line.dimensions || []).some((dimension) => dimension.dimensionValueId === 'DV')));
 
-  check('TM-23', 'حذف مستقیم یک رویداد snapshot در ممیزی می‌نویسد',
-    !!snapRow, snapRow ? '' : 'رویداد snapshot نیست');
-  check('TM-24', 'snapshot همان چیزی را دارد که پس از حذف دیگر نیست: سند، شماره‌ها، آرتیکل‌ها',
-    !!snap && snap.voucher?.id === 'SD1'
-    && !!snap.numbers?.finalNumber
-    && Array.isArray(snap.lines) && snap.lines.length >= 1,
-    snap ? `lines=${snap.lines?.length} final=${snap.numbers?.finalNumber}` : 'JSON ناخوانا');
-  check('TM-25', 'snapshot ابعاد هر سطر را جدا نگه می‌دارد',
-    !!snap && (snap.lines[0].dimensions || []).some((d) => d.dimensionValueId === 'DV'),
-    snap ? JSON.stringify(snap.lines[0]?.dimensions) : '—');
+  check('TM-23', 'بازگشایی و حذف، هر دو snapshot ممیزی مستقل ثبت می‌کنند',
+    snapshots.length >= 2, `snapshots=${snapshots.length}`);
+  check('TM-24', 'snapshot پیش از بازگشایی شماره قطعی، سند و آرتیکل‌ها را حفظ می‌کند',
+    !!postedSnapshot && postedSnapshot.voucher?.id === 'SD1'
+    && Array.isArray(postedSnapshot.lines) && postedSnapshot.lines.length >= 1,
+    postedSnapshot ? `lines=${postedSnapshot.lines?.length} final=${postedSnapshot.numbers?.finalNumber}` : 'snapshot قطعی نیست');
+  check('TM-25', 'snapshot پیش از حذف ابعاد هر سطر را جدا نگه می‌دارد',
+    !!dimensionSnapshot,
+    dimensionSnapshot ? JSON.stringify(dimensionSnapshot.lines[0]?.dimensions) : 'dimension snapshot نیست');
   check('TM-26', 'مبلغ سطر و کد حساب در snapshot هست (برای بازسازی تاریخچه)',
-    !!snap && Number(snap.lines[0].debit) === 100 && snap.voucher.totalDebit === 100,
-    snap ? `line debit=${snap.lines[0]?.debit} voucher=${snap.voucher?.totalDebit}` : '—');
+    !!postedSnapshot && Number(postedSnapshot.lines[0].debit) === 100
+    && postedSnapshot.voucher.totalDebit === 100,
+    postedSnapshot ? `line debit=${postedSnapshot.lines[0]?.debit} voucher=${postedSnapshot.voucher?.totalDebit}` : '—');
   check('TM-27', 'حذف نتیجهٔ snapshot را هم برمی‌گرداند (اندازه، نه ادعا)',
     Number(delSnap.snapshotBytes) > 50, `bytes=${delSnap.snapshotBytes}`);
 
