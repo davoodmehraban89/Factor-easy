@@ -1186,7 +1186,13 @@ do $migration$
 declare
   v_def text;
   v_original text;
-  v_guard text := E'\n  if v_mode = ''posted''\n     and (v_source_type = ''manual''\n       or (position(''finora_post_source_event'' in lower(coalesce(current_query(),''''))) = 0\n         and position(''finora_post_sale'' in lower(coalesce(current_query(),''''))) = 0)) then\n    raise exception ''%'' , public.finora_ledger_error(''FINORA_POST_SOURCE_EVENT_REQUIRED'') using errcode=''42501'';\n  end if;';
+  v_guard text := chr(10) ||
+    '  if v_mode = ''posted''' || chr(10) ||
+    '     and (v_source_type = ''manual''' || chr(10) ||
+    '       or (position(''finora_post_source_event'' in lower(coalesce(current_query(),''''))) = 0' || chr(10) ||
+    '         and position(''finora_post_sale'' in lower(coalesce(current_query(),''''))) = 0)) then' || chr(10) ||
+    '    raise exception ''%'' , public.finora_ledger_error(''FINORA_POST_SOURCE_EVENT_REQUIRED'') using errcode=''42501'';' || chr(10) ||
+    '  end if;';
 begin
   select pg_get_functiondef('public.finora_post_event(jsonb)'::regprocedure) into v_def;
   if v_def is null then
@@ -1205,8 +1211,9 @@ begin
   v_original := v_def;
   v_def := regexp_replace(
     v_def,
-    E'\n[[:space:]]*''postedAt'', now\\(\\),\n[[:space:]]*''postedBy'', v_uid,\n',
-    E'\n',
+    chr(10) || '[[:space:]]*''postedAt'', now[(][)],' || chr(10) ||
+      '[[:space:]]*''postedBy'', v_uid,' || chr(10),
+    chr(10),
     'g'
   );
   if v_def=v_original then
@@ -1236,8 +1243,6 @@ declare
     or position('finora_post_source_event' in v_query)>0
     or position('finora_post_sale' in v_query)>0
     or position('finora_cheque_register_draft' in v_query)>0;
-  v_source_posting_rpc boolean := position('finora_post_source_event' in v_query)>0
-    or position('finora_post_sale' in v_query)>0;
   v_uid uuid;
   v_created_by text;
   v_old_status text;
@@ -1404,10 +1409,11 @@ begin
     v_old_status := coalesce(old.data->>'status','draft');
     v_new_status := coalesce(new.data->>'status','draft');
 
-    -- تنها دو مسیر عملیاتیِ اعتبارسنجی‌شده اجازهٔ draft→posted دارند:
-    -- finora_post_source_event و finora_post_sale. finora_post_event مستقیم
-    -- و sync عمومی مجاز نیستند.
-    if v_source_posting_rpc
+    -- در عمق Trigger، current_query() متن UPDATE داخلی finora_post_event را می‌بیند،
+    -- نه نام wrapper بیرونی. مجازبودن mode=posted قبلاً در خود finora_post_event
+    -- با بررسی wrapper منبع اعتبارسنجی شده است؛ اینجا همان فراخوانی داخلی را می‌سنجیم.
+    -- sync/REST مستقیم finora_post_event را اجرا نمی‌کند و همچنان در گیت وضعیت رد می‌شود.
+    if v_post_event_rpc
        and v_old_status='draft' and v_new_status='posted'
        and old.data->>'postingEngine'='finora_post_event/v1'
        and new.data->>'postingEngine'='finora_post_event/v1'
