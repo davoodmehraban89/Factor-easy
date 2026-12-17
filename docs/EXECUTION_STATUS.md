@@ -1101,3 +1101,8 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Production `records` key was read-only verified as `(organization_id, collection, id)`; old migration/sync suites use an explicit legacy owner-key fixture only where they replay historical pre-organization migrations.
 - Duplicate repository migration version `20261207000000` was split in the candidate branch by renaming the stock privileges migration to `20261207000001`; neither old duplicate version was present in the read-only Production migration history.
 - CI on the latest candidate head is pending. No Production writes, migration application, DNS change, merge, or deployment occurred.
+
+
+### Login PR cleanup — 2026-12-17
+- PR #373, #384, and #385 were closed as superseded after the owner confirmed login success on the deployed main build.
+- None of those login candidate branches was merged or deployed. Their commits and review history remain available; reopen only if a fresh device/network trace reproduces the failure.
