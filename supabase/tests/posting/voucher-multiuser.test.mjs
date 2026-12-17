@@ -236,11 +236,11 @@ const directStatus=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
 check('MU-01a', 'تغییر draft به posted فقط از RPC گردش مجاز است',
   !directStatus.ok && /FINORA_VOUCHER_TRANSITION_RPC_REQUIRED/.test(directStatus.error), directStatus.error);
 const gucBypass=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
-  `do $ begin
+  `do $$ begin
      perform set_config('finora.voucher_workflow_write','trusted',true);
      update public.records set data=data||jsonb_build_object('status','posted')
       where organization_id='${ORG}'::uuid and collection='journalVouchers' and id='V1';
-   end $;`
+   end $$;`
 )));
 check('MU-01a2', 'GUC قابل جعل مجوز تغییر وضعیت سند ایجاد نمی‌کند',
   !gucBypass.ok && /FINORA_VOUCHER_TRANSITION_RPC_REQUIRED/.test(gucBypass.error), gucBypass.error);
