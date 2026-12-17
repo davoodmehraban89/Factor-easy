@@ -1081,3 +1081,14 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - PR #382 remains Draft/HOLD at `8053f7f546b666587cad1f539a62e22037b09615`; Quality `49894137897` and Security `49894140337` success do not satisfy Phase 1 blockers. PR #373 remains on old base `c362405`, static-quality RED, not merge-ready.
 - R16 remains NOT VERIFIED pending owner-device login and company/workspace confirmation. No Production writes, DNS changes, hosting changes, PR merges or migrations were performed in this checkpoint.
 - Next runnable item: independently review PR #382 and build the disposable-DB evidence package. The single live queue is `docs/CURRENT_WORK.md §2`.
+
+
+## 2026-12-17 — Independent review of PR #382 (BLOCKED / HOLD)
+
+- Reviewed exact PR head `8053f7f546b666587cad1f539a62e22037b09615` (12 changed files). Quality `49894137897` and Security `49894140337` are green on that SHA; the PR remains Draft/HOLD.
+- Submitted seven review findings: organization `runSync()` wrapper returns undefined on success; destructive test-mode RPCs do not enforce active-owner authorization; direct delete lacks a draft-only status guard; linked-source reset is not owner-scoped; reversal consumes draft numbering twice; queue RPC lacks explicit organization scope; migration rollback is prose, not executable.
+- Also confirmed two pre-existing Phase 1 blockers: bulk reopen source reset omits owner scope, and reversal vouchers can be passed into a source-type mapper with no reversal mapping.
+- Existing evidence limits: PGlite multi-user/test-mode, fake-server browser tests, and raw PostgreSQL migration apply do not prove Supabase CLI/tracker behavior, executable rollback, PostgREST/JWT, production browser, or source concurrency/replay.
+- No Production database, Auth/RLS/roles/grants, financial records, DNS, or hosting writes were performed. PR #382 remains unmerged and un-deployed.
+- Documentation PR #383 initially passed Quality `49996196655` and Security `49996196413`; its head was subsequently updated to include the review result, so CI must be checked again for the new head.
+- R16 owner-device login remains NOT VERIFIED. The single live queue is `docs/CURRENT_WORK.md §2`.
