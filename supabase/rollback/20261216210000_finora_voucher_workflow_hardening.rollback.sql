@@ -11,6 +11,9 @@ drop function if exists public.finora_voucher_queue(uuid,uuid,text,text);
 -- Restore the pre-candidate voucher lifecycle and queue RPCs.
 \ir ../migrations/20261213110000_finora_voucher_review_finalize.sql
 
+-- Restore the pre-candidate numbering/reopen preflight helper.
+\ir ../migrations/20261213120000_finora_reopen_posted_to_draft.sql
+
 -- Restore the pre-candidate company test-mode helpers.
 \ir ../migrations/20261213130000_finora_company_test_mode.sql
 
@@ -38,6 +41,9 @@ begin
   end if;
   if to_regprocedure('public.finora_voucher_assign_final_number_for(text,uuid,uuid)') is not null then
     raise exception 'ROLLBACK_FAILED: candidate final-number helper remains';
+  end if;
+  if to_regprocedure('public.finora_assert_numbering_installed()') is null then
+    raise exception 'ROLLBACK_FAILED: numbering preflight helper missing';
   end if;
   if to_regprocedure('public.finora_reopen_all_posted(uuid,boolean,text,text)') is null then
     raise exception 'ROLLBACK_FAILED: bulk reopen function missing';
