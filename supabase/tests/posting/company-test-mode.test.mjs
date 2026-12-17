@@ -67,7 +67,8 @@ async function boot() {
   await db.exec('set session_replication_role = replica;');
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
     ($1,$2,'companies',$3,'{"id":"CO-TM1","name":"شرکت ۱"}'::jsonb),
-    ($1,$2,'companies',$4,'{"id":"CO-TM2","name":"شرکت ۲"}'::jsonb)`, [OWNER, ORG, CO1, CO2]);
+    ($1,$2,'companies',$4,'{"id":"CO-TM2","name":"شرکت ۲"}'::jsonb),
+    ($1,$2,'companies',$5,'{"id":"CO-TM3","name":"شرکت ۳"}'::jsonb)`, [OWNER, ORG, CO1, CO2, CO3]);
   await db.exec('set session_replication_role = origin;');
 
   // خطاهای عمدی داخل PL/pgSQL گرفته می‌شوند: رد شدن SQL در PGlite به‌صورت
@@ -477,6 +478,18 @@ async function main() {
       && !bulkOriginal?.reversalVoucherId && !bulkReversal?.reversalOf,
     bulkReopen.error || JSON.stringify({original:bulkOriginal?.status,reversal:bulkReversal?.status,
       originalLink:bulkOriginal?.reversalVoucherId,reversalLink:bulkReversal?.reversalOf}));
+
+  await db.query(`select public.finora_test_mode_set($1,$2,true,'حذف سند برگشت پس از بازگشایی')`,[ORG,CO3]);
+  const deleteReversal=await attempt(()=>db.query(
+    `select public.finora_voucher_direct_delete('BULK-REV','حذف دستی پس از بازگشایی گروهی') r`));
+  const originalAfterReversalDelete=(await db.query(
+    `select data from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-ORIG'`,[ORG])).rows[0]?.data;
+  const reversalAfterDelete=(await db.query(
+    `select 1 from public.records where organization_id=$1 and collection='journalVouchers' and id='BULK-REV'`,[ORG])).rows.length;
+  check('TM-34B', 'سند برگشت فقط پس از بازگشایی سازمانی قابل حذف دستی است',
+    deleteReversal.ok && reversalAfterDelete===0 && originalAfterReversalDelete?.status==='draft'
+      && !originalAfterReversalDelete?.reversalVoucherId,
+    deleteReversal.error || `reversalRows=${reversalAfterDelete} original=${originalAfterReversalDelete?.status}`);
 
   // شناسهٔ یکسان در دو سازمان مجاز است؛ بازگشایی سازمان اول نباید ردیف سازمان دوم را تغییر دهد.
   const ORG2='0f000000-0000-4000-8000-000000000002';
