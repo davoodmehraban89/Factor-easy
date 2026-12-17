@@ -1243,7 +1243,7 @@ begin
     raise exception 'FINORA_VOUCHER_TRANSITION_INVALID';
   end if;
   if v_data->>'postingEngine'<>'finora_post_event/v1'
-     or v_data->>'postingMode'<>'posted'
+     or coalesce(v_data->>'postingMode','')<>'posted'
      or v_data->>'postingTxnId'<>p_txn then
     raise exception 'FINORA_POSTING_CONTEXT_MISMATCH';
   end if;
@@ -1546,7 +1546,7 @@ begin
        and (not v_post_event_rpc
          or new.data->>'postingEngine'<>'finora_post_event/v1'
          or nullif(new.data->>'postingTxnId','') is null
-         or new.data->>'postingMode' not in ('draft','posted')) then
+         or coalesce(new.data->>'postingMode','') not in ('draft','posted')) then
       raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: posting engine metadata is server-managed';
     end if;
     if nullif(new.data->>'reviewedBy','') is not null
