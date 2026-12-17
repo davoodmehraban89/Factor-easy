@@ -75,6 +75,8 @@ function scheduleSync(ms){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,m
 async function runSync(){
   if(!currentUser)return false;
   if(syncRunning){syncAgain=true;return false;}
+  const syncUid=currentUser.id;
+  const syncOrganizationId=currentUser.organizationId||null;
   syncRunning=true;syncLastError=null;
   try{
     let guardLoops=0;
@@ -86,9 +88,13 @@ async function runSync(){
       const deletes=del.map(k=>{const j=k.indexOf('|');return {collection:k.slice(0,j),id:k.slice(j+1)};});
       const {error}=await sb.rpc('finora_sync_records',{
         p_upserts:up.map(r=>({collection:r.coll,id:r.id,data:r.payload})),
-        p_deletes:deletes
+        p_deletes:deletes,
+        p_organization_id:syncOrganizationId
       });
       if(error)throw error;
+      // A late response from a previous user/tenant must never mutate the
+      // active tenant's sync snapshot after an organization switch or logout.
+      if(currentUser?.id!==syncUid||(currentUser.organizationId||null)!==syncOrganizationId)return false;
       up.forEach(r=>syncSnap.set(r.key,r.s));
       deletes.forEach(r=>syncSnap.delete(r.collection+'|'+r.id));
       syncFailCount=0;
