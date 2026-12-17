@@ -574,6 +574,9 @@ begin
   if v_rec.status<>'posted' then
     raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: فقط سند قطعی به موقت برمی‌گردد (وضعیت %)',v_rec.status;
   end if;
+  if v_rec.source_type='reversal' then
+    raise exception 'FINORA_REVERSAL_REQUIRES_ORG_REOPEN: سند برگشت باید همراه سند اصل و در بازگشایی سازمانی برگردد';
+  end if;
 
   v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
 
@@ -587,8 +590,21 @@ begin
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
 
   if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
-    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
-    if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
+    if v_rec.source_type='reversal' then
+      if not exists (
+        select 1 from public.records original
+         where original.collection='journalVouchers' and original.id=v_rec.source_id
+           and original.organization_id=v_rec.org and original.owner_id=v_rec.row_owner
+           and original.data->>'status'='draft'
+           and coalesce(original.data->>'reversalVoucherId','')=''
+      ) then
+        raise exception 'FINORA_REVERSAL_ORIGINAL_NOT_REOPENED: ابتدا بازگشایی سازمانی را اجرا کنید';
+      end if;
+      v_source_reset := true;
+    else
+      v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
+      if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
+    end if;
   end if;
 
   insert into public.finora_voucher_events
@@ -604,7 +620,7 @@ begin
 end $$;
 
 comment on function public.finora_voucher_return_to_draft(text,text) is
-  'بازگشایی آزمایشی با قفل ردیف، snapshot و reset سند منبع در همان سازمان.';
+  'بازگشایی آزمایشی فقط توسط مالک فعال؛ سند برگشت فقط در بازگشایی سازمانی همراه سند اصل.';
 
 -- ---------------------------------------------------------------------------
 -- ۵) حذف مستقیمِ حالت آزمون: همان snapshot/reset، اما با قفل و tenant scope
@@ -895,6 +911,4 @@ grant execute on function public.finora_voucher_return_to_draft(text,text) to au
 revoke all on function public.finora_voucher_direct_delete(text,text) from public, anon;
 grant execute on function public.finora_voucher_direct_delete(text,text) to authenticated;
 
--- rollback: reapply the previous definitions from
--- 20261213110000_finora_voucher_review_finalize.sql and
--- 20261213180000_finora_delete_snapshot.sql, then restore the helper ACLs.
+-- rollback is executable via supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql.
