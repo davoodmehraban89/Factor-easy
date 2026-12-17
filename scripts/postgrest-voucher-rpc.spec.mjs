@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { signJwt } from './db-bridge.mjs';
+import { signJwt } from './integrity/db-bridge.mjs';
 
 const baseUrl = (process.env.FINORA_POSTGREST_URL || 'http://127.0.0.1:3000').replace(/\\/$/, '');
 const jwtSecret = process.env.FINORA_POSTGREST_JWT_SECRET;
@@ -22,10 +22,13 @@ const companyId = execFileSync('psql', [
 
 if (!companyId) throw new Error('PostgreSQL integrity fixture has no organization for the JWT owner');
 
+const now = Math.floor(Date.now() / 1000);
 const token = signJwt({
   sub: ownerId,
   role: 'authenticated',
-  aud: 'authenticated'
+  aud: 'authenticated',
+  iat: now,
+  exp: now + 3600
 }, jwtSecret);
 
 async function rpc(name, args) {
