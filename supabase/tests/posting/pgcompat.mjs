@@ -181,10 +181,10 @@ create table if not exists public.organization_member_roles (
        order by m.created_at, m.organization_id limit 1
     $$;
     create or replace function private.my_organization_ids() returns setof uuid
-    language sql stable security definer set search_path = '' as $
+    language sql stable security definer set search_path = '' as $pgcompat$
       select m.organization_id from public.organization_members m
        where m.user_id = (select auth.uid()) and m.status = 'active'
-    $$;
+    $pgcompat$;
   `);
   // Match Production: records created after the active membership exists inherit
   // the caller's default organization instead of the legacy zero-UUID fixture.
