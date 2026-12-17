@@ -12,6 +12,9 @@ drop function if exists public.finora_voucher_write_guard();
 -- Remove the new explicit-organization queue overload before restoring the old contract.
 drop function if exists public.finora_voucher_queue(uuid,uuid,text,text);
 
+-- Restore the pre-candidate source posting function and its SECURITY INVOKER contract.
+\ir ../migrations/20261211110000_finora_post_event_draft_mode.sql
+
 -- Restore the pre-candidate voucher lifecycle and queue RPCs.
 \ir ../migrations/20261213110000_finora_voucher_review_finalize.sql
 
