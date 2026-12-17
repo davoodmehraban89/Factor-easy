@@ -194,7 +194,17 @@ for (const file of files) {
         const beforeParts = parseFunctionSnapshot(before);
         const afterParts = parseFunctionSnapshot(after);
         const changed = [...new Set([...beforeParts.keys(), ...afterParts.keys()])]
-          .filter(sig => beforeParts.get(sig) !== afterParts.get(sig));
+          .filter(sig => beforeParts.get(sig) !== afterParts.get(sig))
+          .map(sig => {
+            const beforeValue = beforeParts.get(sig) || '';
+            const afterValue = afterParts.get(sig) || '';
+            const [beforeDef, beforeAcl] = beforeValue.split('\\x1f');
+            const [afterDef, afterAcl] = afterValue.split('\\x1f');
+            const parts = [];
+            if (beforeDef !== afterDef) parts.push('definition');
+            if (beforeAcl !== afterAcl) parts.push('ACL');
+            return sig + ' (' + (parts.join('+') || 'unknown') + ')';
+          });
         failures.push({
           file: rollbackFile,
           detail: 'rollback function-definition/ACL mismatch: ' + changed.slice(0, 12).join(', ')
