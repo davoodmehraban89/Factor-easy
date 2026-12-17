@@ -660,3 +660,13 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - هیچ‌یک از findingها با تغییر Production حل نشده‌اند. هیچ DDL/DML، db push/repair، تغییر Auth/RLS/role/grant، Migration، داده مالی، DNS یا hosting write انجام نشد.
 - PR مستنداتی #383 برای گزارش ورود و صف واحد باز است؛ Quality run `49996196655` و Security run `49996196413` روی head اولیه هر دو موفق شدند. پذیرش ورود روی دستگاه مالک (R16) همچنان NOT VERIFIED است.
 - اجرای این بسته توسط سرپرست و به‌صورت زنجیره‌ای انجام شد؛ ابزار زیرایجنت اجرایی در دسترس نبود و اجرای موازی ادعا نمی‌شود. صف و اولین کار اجرایی فقط در `docs/CURRENT_WORK.md §۲` نگهداری می‌شود.
+
+
+## 2026-12-17 — Owner login acceptance and PR #382 review checkpoint
+
+- R16 login acceptance: **PASS / OWNER-CONFIRMED**. Owner explicitly confirmed successful login after the previous timeout report. This closes login only; tenant/company/data correctness remains a separate acceptance criterion.
+- PR #382 independent review found sync wrapper return-contract, owner-only test-mode RPC, draft-only direct delete, reversal number allocation, explicit-organization queue, bulk-reopen reversal mapping, and rollback/test-fixture issues.
+- Corrective commits were added to the PR #382 branch: organization sync now returns a boolean; destructive test-mode RPCs require active owner; direct delete requires draft; reversal draft number is allocated once; queue accepts explicit organization; bulk reopen avoids mapping reversal as an operational source and scopes row updates; rollback script and disposable rollback test were added.
+- Production records primary key was verified read-only as `(organization_id, collection, id)`. The PGlite harness now defaults to this key; historical pre-organization migration suites explicitly opt into the legacy owner-key fixture.
+- Duplicate migration version `20261207000000` was resolved in the candidate branch by assigning the stock privilege migration version `20261207000001`. Production migration history read-only showed no row for either duplicate version.
+- Latest exact-head CI is pending; prior run exposed harness and rollback failures, both addressed in subsequent commits. No merge, Production migration, DNS change, or financial-data write occurred.
