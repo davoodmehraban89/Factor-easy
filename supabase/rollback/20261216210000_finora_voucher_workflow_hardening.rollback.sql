@@ -23,6 +23,11 @@ drop function if exists public.finora_voucher_queue(uuid,uuid,text,text);
 -- Restore the pre-candidate test-mode/delete/snapshot RPCs and helper ACLs.
 \ir ../migrations/20261213180000_finora_delete_snapshot.sql
 
+-- Retain the candidate's least-privilege boundary for internal helpers.
+-- A rollback must not re-expose helper RPCs to authenticated clients.
+revoke all on function public.finora_post_reversal_event(text,text) from public, anon, authenticated;
+revoke all on function public.finora_voucher_has_any(uuid,uuid,text,text[]) from public, anon, authenticated;
+
 -- Remove candidate-only helper overloads after callers have been restored.
 drop function if exists public.finora_post_reversal_event(text,uuid,uuid,text);
 drop function if exists public.finora_voucher_assign_final_number_for(text,uuid,uuid);
@@ -68,6 +73,16 @@ begin
   end if;
   if to_regprocedure('public.finora_reset_linked_source(text,text,uuid,uuid)') is null then
     raise exception 'ROLLBACK_FAILED: source reset helper missing';
+  end if;
+  if has_function_privilege('authenticated',
+    'public.finora_post_reversal_event(text,text)','EXECUTE')
+    or has_function_privilege('anon','public.finora_post_reversal_event(text,text)','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: internal reversal helper is exposed';
+  end if;
+  if has_function_privilege('authenticated',
+    'public.finora_voucher_has_any(uuid,uuid,text,text[])','EXECUTE')
+    or has_function_privilege('anon','public.finora_voucher_has_any(uuid,uuid,text,text[])','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: internal capability helper is exposed';
   end if;
   if not has_function_privilege('authenticated',
     'public.finora_voucher_return_to_draft(text,text)','EXECUTE') then
