@@ -1229,7 +1229,11 @@ begin
        or nullif(new.data->>'statusChangedAt','') is not null
        or nullif(new.data->>'submittedAt','') is not null
        or nullif(new.data->>'reviewedAt','') is not null
-       or nullif(new.data->>'finalizedAt','') is not null then
+       or nullif(new.data->>'finalizedAt','') is not null
+       or nullif(new.data->>'returnedToDraftAt','') is not null
+       or nullif(new.data->>'returnedToDraftBy','') is not null
+       or nullif(new.data->>'reopenedAt','') is not null
+       or nullif(new.data->>'reopenedBy','') is not null then
       raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: client cannot seed server-managed workflow fields';
     end if;
     v_created_by := nullif(new.data->>'createdBy','');
@@ -1272,7 +1276,8 @@ begin
       'status','createdBy','reviewedBy','finalizedBy','postedBy','postedAt',
       'finalNumber','reversalVoucherId','reversedAt','statusReason','statusChangedAt',
       'sourceType','sourceId','voucherType','isReversal','reversalOf',
-      'number','draftNumber','refNumber','submittedAt','reviewedAt','finalizedAt'
+      'number','draftNumber','refNumber','submittedAt','reviewedAt','finalizedAt',
+      'returnedToDraftAt','returnedToDraftBy','reopenedAt','reopenedBy'
     ] loop
       v_old_value := old.data->v_key;
       v_new_value := new.data->v_key;
