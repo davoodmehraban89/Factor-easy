@@ -102,9 +102,9 @@ with target(sig) as (values
  ('public.finora_test_mode_set(uuid,text,boolean,text)')
 )
 select string_agg(
-  sig || E'\\n' ||
+  sig || chr(31) ||
   coalesce(pg_get_functiondef(to_regprocedure(sig)::oid),'MISSING'),
-  E'\\n---\\n' order by sig
+  chr(30) order by sig
 ) from target
 `;
 
@@ -114,6 +114,14 @@ function functionSnapshot() {
     throw new Error(result.stderr || result.stdout || 'function snapshot failed');
   }
   return (result.stdout || '').trim();
+}
+
+function parseFunctionSnapshot(snapshot) {
+  return new Map((snapshot || '').split('\x1e').filter(Boolean).map((part) => {
+    const separator = part.indexOf('\x1f');
+    if (separator < 0) return [part, '<missing snapshot separator>'];
+    return [part.slice(0, separator), part.slice(separator + 1)];
+  }));
 }
 
 if (!files.includes(rollbackCandidate)) {
@@ -151,16 +159,10 @@ for (const file of files) {
     try {
       const after = functionSnapshot();
       if (before === undefined || after !== before) {
-        const beforeParts = new Map((before || '').split('\\n---\\n').filter(Boolean)
-          .map(part => [part.split('\\n')[0], part]));
-        const afterParts = new Map((after || '').split('\\n---\\n').filter(Boolean)
-          .map(part => [part.split('\\n')[0], part]));
+        const beforeParts = parseFunctionSnapshot(before);
+        const afterParts = parseFunctionSnapshot(after);
         const changed = [...new Set([...beforeParts.keys(), ...afterParts.keys()])]
           .filter(sig => beforeParts.get(sig) !== afterParts.get(sig));
-        for (const sig of changed) {
-          console.error('ROLLBACK_BEFORE ' + sig + '\\n' + (beforeParts.get(sig) || '<missing>'));
-          console.error('ROLLBACK_AFTER ' + sig + '\\n' + (afterParts.get(sig) || '<missing>'));
-        }
         failures.push({
           file: rollbackFile,
           detail: 'rollback function-definition mismatch: ' + changed.slice(0, 12).join(', ')
