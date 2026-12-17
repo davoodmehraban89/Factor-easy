@@ -41,7 +41,17 @@ async function boot() {
   await installRecordsSchema(db);
   await installProfilesSchema(db);
   await installOrganizationSchema(db);
-  for (const f of ['20261212120000_finora_voucher_numbering.sql',
+  for (const f of ['20261206000000_finora_atomic_posting_engine.sql',
+    '20261206140000_finora_birth_not_posted.sql',
+    '20261206160000_finora_posting_helper_privileges.sql',
+    '20261206170000_finora_post_source_event.sql',
+    '20261208000000_finora_posting_rls_organization.sql',
+    '20261211020000_finora_post_event_posting_contract.sql',
+    '20261211030000_finora_update_event_posting_contract.sql',
+    '20261211050000_finora_post_event_direction_guard.sql',
+    '20261211080000_finora_post_event_direction_lowest_layer.sql',
+    '20261211110000_finora_post_event_draft_mode.sql',
+    '20261212120000_finora_voucher_numbering.sql',
     '20261212130000_finora_voucher_number_backfill.sql',
     '20261212140000_finora_voucher_lifecycle.sql',
     '20261213110000_finora_voucher_review_finalize.sql',
