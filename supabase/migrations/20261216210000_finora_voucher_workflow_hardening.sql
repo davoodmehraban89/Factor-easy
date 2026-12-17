@@ -1243,6 +1243,7 @@ begin
     raise exception 'FINORA_VOUCHER_TRANSITION_INVALID';
   end if;
   if v_data->>'postingEngine'<>'finora_post_event/v1'
+     or v_data->>'postingMode'<>'posted'
      or v_data->>'postingTxnId'<>p_txn then
     raise exception 'FINORA_POSTING_CONTEXT_MISMATCH';
   end if;
@@ -1431,6 +1432,15 @@ begin
     raise exception 'FINORA_POST_EVENT_SOURCE_COLLECTION_PATCH_FAILED: source collection field not found';
   end if;
   v_original := v_def;
+  v_def := replace(
+    v_def,
+    '''postingEngine'', ''finora_post_event/v1'',',
+    '''postingEngine'', ''finora_post_event/v1'',' || chr(10) || '    ''postingMode'', v_mode,'
+  );
+  if v_def=v_original then
+    raise exception 'FINORA_POST_EVENT_MODE_PATCH_FAILED: posting mode metadata field not found';
+  end if;
+  v_original := v_def;
   v_def := regexp_replace(
     v_def,
     E'if v_mode = ''posted'' then[[:space:]]+update public.records.*?where owner_id=v_uid and collection=''journalVouchers'' and id=v_voucher_id;[[:space:]]+end if;',
@@ -1531,10 +1541,12 @@ begin
       raise exception 'FINORA_REVERSAL_RPC_REQUIRED: reversal drafts must be created by the server reversal RPC';
     end if;
     if (nullif(new.data->>'postingTxnId','') is not null
-        or nullif(new.data->>'postingEngine','') is not null)
+        or nullif(new.data->>'postingEngine','') is not null
+        or nullif(new.data->>'postingMode','') is not null)
        and (not v_post_event_rpc
          or new.data->>'postingEngine'<>'finora_post_event/v1'
-         or nullif(new.data->>'postingTxnId','') is null) then
+         or nullif(new.data->>'postingTxnId','') is null
+         or new.data->>'postingMode' not in ('draft','posted')) then
       raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: posting engine metadata is server-managed';
     end if;
     if nullif(new.data->>'reviewedBy','') is not null
@@ -1643,7 +1655,7 @@ begin
       'sourceType','sourceId','sourceCollection','voucherType','isReversal','reversalOf',
       'number','draftNumber','refNumber','submittedAt','reviewedAt','finalizedAt',
       'returnedToDraftAt','returnedToDraftBy','reopenedAt','reopenedBy',
-      'postingTxnId','postingEngine'
+      'postingTxnId','postingEngine','postingMode'
     ] loop
       v_old_value := old.data->v_key;
       v_new_value := new.data->v_key;
