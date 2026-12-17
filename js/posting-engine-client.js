@@ -155,13 +155,11 @@
     const id=String(voucherId||'');const why=String(reason||'').trim();
     if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
     if(!why)throw engineError('FINORA_REVERSAL_REASON_REQUIRED');
-    const result=await rpc('finora_reverse_voucher',{
-      p_voucher_id:id,
-      p_date:String(date||(typeof getJalaliNumeric==='function'?getJalaliNumeric():'')),
-      p_reason:why
-    },opts&&opts.timeoutMs);
+    // برگشت نیز از همان state machine سازمانی می‌گذرد؛ RPC قدیمیِ owner-only
+    // دیگر مسیر مجاز نیست. تاریخ برگشت در سرور از سیاست سند/دوره تعیین می‌شود.
+    const result=await transitionVoucher(id,'reverse',why,opts);
     if(!result||result.ok!==true)throw engineError('FINORA_RPC_FAILED','unexpected payload');
-    return {...result,engine:ENGINE};
+    return {...result,voucherId:result.reversalVoucherId||null,engine:ENGINE,atomic:true};
   }
 
   // چرخهٔ سند حسابداری: وضعیت فقط از دروازهٔ سرور تغییر می‌کند.
