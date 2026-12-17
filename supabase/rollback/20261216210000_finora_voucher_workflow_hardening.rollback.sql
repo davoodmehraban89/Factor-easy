@@ -103,6 +103,26 @@ begin
     or has_function_privilege('anon','public.finora_voucher_has_any(uuid,uuid,text,text[])','EXECUTE') then
     raise exception 'ROLLBACK_FAILED: internal capability helper is exposed';
   end if;
+  -- Keep the candidate's intentional least-privilege ACLs for user-facing
+  -- voucher RPCs; rollback restores definitions but must not re-expose anon/PUBLIC.
+  if not has_function_privilege('authenticated',
+    'public.finora_voucher_transition(text,text,text)','EXECUTE')
+    or has_function_privilege('anon',
+    'public.finora_voucher_transition(text,text,text)','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: voucher transition ACL is not least-privilege';
+  end if;
+  if not has_function_privilege('authenticated',
+    'public.finora_voucher_delete(text,text)','EXECUTE')
+    or has_function_privilege('anon',
+    'public.finora_voucher_delete(text,text)','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: voucher delete ACL is not least-privilege';
+  end if;
+  if not has_function_privilege('authenticated',
+    'public.finora_voucher_direct_delete(text,text)','EXECUTE')
+    or has_function_privilege('anon',
+    'public.finora_voucher_direct_delete(text,text)','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: direct-delete ACL is not least-privilege';
+  end if;
   if not has_function_privilege('authenticated',
     'public.finora_voucher_return_to_draft(text,text)','EXECUTE') then
     raise exception 'ROLLBACK_FAILED: authenticated return-to-draft ACL not restored';
