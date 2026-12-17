@@ -111,8 +111,9 @@ const bundle='// Bundled local Finora extensions, original dependency order.\n'+
 new vm.Script(bundle,{filename:'finora-extension-bundle.js'});
 const bundleHash=createHash('sha256').update(bundle).digest('hex').slice(0,16);
 fs.writeFileSync(path.join(out,'js','finora-extension-bundle.js'),bundle);
-// Workspace bundles are intentionally not preloaded: the bounded bootstrap
-// loader owns their requests, progress, retries, and dependency order.
+// Preload downloads the extension bundle while ordered page assets are fetched.
+// Bootstrap still executes it only after its required page assets.
+html=html.replace('</head>','<link rel="preload" as="script" href="js/finora-extension-bundle.js?v='+bundleHash+'" />\n</head>');
 const marker='const FINORA_EXTENSION_BUNDLE_URL=null;';
 if(!originalBootstrap.includes(marker))throw new Error('Missing bundle loader feature flag');
 fs.writeFileSync(bootstrapPath,originalBootstrap.replace(marker,
