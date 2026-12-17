@@ -6,84 +6,83 @@
 
 ---
 
-## ۱. وضعیت مبنا (بازخوانی‌شده)
+## ۱. وضعیت مبنا (بازخوانی‌شده در ۲۰۲۶-۱۲-۱۷)
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `421653e68c6086f54c564d132712c83b10af85b0` — squash merge PR #378 |
-| PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
-| CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
-| PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
-| PR #376 | باز؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ Quality/Security قبلی موفق؛ باید diff و RPC/Migration compatibility روی مبنای فعلی بازبینی شود |
-| PR #377 | branch قدیمی بعد از ادغام #378 از main عقب است؛ جایگزین مستندات روی branch جدید ساخته می‌شود |
-| PR #373 | باز، base قدیمی و Quality قبلی قرمز؛ rebase و تشخیص شکست لازم |
-| PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
-| PR #352 / #291 | Draft و وابسته به پذیرش/وابستگی‌های قبلی؛ ادغام خودکار ممنوع |
-| Supabase Production | آخرین بررسی read-only در ۲۰۲۶-۱۲-۱۶: ۸۳ migration؛ آخرین `20261212120733_finora_working_books`; RPCهای چرخهٔ جدید در schema زنده یافت نشدند |
-| Migration drift | آخرین ممیزی: ۱۳۳ فایل، ۱۳۲ نسخه متمایز؛ ۷۵ نسخهٔ مخزن در تاریخچه Production نیست؛ ۲۶ نسخهٔ Production فایل دقیق متناظر ندارد؛ timestamp `20261207000000` تکراری |
-| گزارش نهایی ایجنت Phase 1 | Voucher RPC Security = BLOCKED / پذیرفته‌نشده؛ blockerها در `docs/audits/2026-12-16/phase1-agent-final-report.md` |
-| Production تغییرکرده | خیر؛ صفر DDL/DML، صفر db push/repair، صفر تغییر Auth/RLS/role/grant یا داده مالی |
+| `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
+| Main Quality | run `49864651346` — SUCCESS |
+| Main Security | run `49864651244` — SUCCESS |
+| Release gate | run `49866247434` روی همان SHA — SUCCESS |
+| Deploy gated Pages | run `49866316433` روی همان SHA — SUCCESS |
+| Public build stamp | `763dd5f26471`؛ با stamp خروجی CI روی main منطبق |
+| PR #382 | Draft/HOLD/DO NOT MERGE؛ head `8053f7f546b666587cad1f539a62e22037b09615`؛ Quality/Security موفق؛ ۳۲۳ آزمون مرورگر passed و ۳ skipped |
+| PR #373 | head `8adc15157a66f3e50616569975aaeda8634aee77`؛ ۵ commit عقب و ۲۹ commit جلو نسبت به main؛ Quality قرمز: ۳۱۶ passed / ۲ failed / ۳ skipped |
+| شاخهٔ اصلاح ورود | `fix/login-app-assets-timeout-20261217`؛ از SHA دقیق main ساخته شده؛ هنوز کد تغییر نکرده |
+| Supabase Production | فقط read-only؛ ۸۳ migration؛ آخرین `20261212120733_finora_working_books` |
+| جداول موردنیاز ورود | `profiles`, `organization_members`, `organizations`, `member_module_permissions`, `licenses`, `organization_roles`, `organization_role_permissions`, `organization_member_roles`, `records` همگی موجودند |
+| RPC همگام‌سازی | `finora_sync_records` با دو overload موجود؛ مجوز EXECUTE برای authenticated برقرار؛ RPCهای جدید voucher در Production نیستند |
+| Migration drift | ۱۳۳ فایل / ۱۳۲ نسخهٔ یکتا؛ ۷۵ نسخهٔ یکتای مخزن در Production نیست؛ ۲۶ نسخهٔ Production فایل دقیق ندارد؛ `20261207000000` تکراری |
+| Production writes | صفر؛ هیچ DDL/DML، db push/repair، تغییر Auth/RLS/role/grant یا دادهٔ مالی انجام نشده |
+| پذیرش واقعی ورود (R16) | NOT VERIFIED؛ گزارش دقیق ورود مالک هنوز دریافت نشده |
 
-### شواهد PR #378 (ادغام‌شده)
+### شواهد انتشار روی main
 
-- head دقیق `2cfc6eff2138667f5e3be829355ec6b7201c9062`؛ Quality و Security هر دو موفق.
-- job `migration-apply-database` روی PostgreSQL 17.12 دورریختنی: ۱۳۳/۱۳۳ فایل raw apply، صفر شکست؛ سه گیت tenant isolation موفق.
-- آزمون‌های منفی، حذف GITHUB_ACTIONS/CI/opt-in و host/database/service نامعتبر را رد کردند.
-- این نتیجه raw SQL روی DB خالی است؛ Supabase CLI tracker، rollback Migration، حل duplicate version یا Production را ثابت نمی‌کند.
+- Quality و Security روی SHA دقیق main موفق‌اند.
+- Release gate و Deploy gated Pages نیز روی همان SHA موفق‌اند.
+- Build stamp سایت عمومی و خروجی CI هر دو `763dd5f26471` هستند؛ Deploy مجدد بدون شاهد شکست لازم نیست.
+- این تطبیق، ورود واقعی مالک یا کارکرد شبکه/دستگاه او را ثابت نمی‌کند.
 
 ---
 
 ## ۲. دستور «ادامه» — تنها صف اجرایی
 
-**قاعده:** بعد از هر checkpoint، SHA و CI را از GitHub دوباره بخوان؛ اولویت مالک را رعایت کن؛ سپس اولین کار قابل اجرا را انجام بده. هیچ مرحله‌ای صرفاً به‌خاطر سبز بودن CI پذیرفته نمی‌شود.
+**قاعده:** بعد از هر checkpoint، SHA، PRها و CI را دوباره از GitHub بخوان؛ نخستین کار قابل اجرا را از همین صف بردار. سبز بودن CI به‌تنهایی پذیرش نیست.
 
-### ۲.۱ اولویت مالک و مرزهای توقف
+### ۲.۱ مرزهای توقف و تصمیم‌های مالک
 
-| مورد | وضعیت | شرط بسته‌شدن |
+| مورد | وضعیت | شرط |
 |---|---|---|
-| Phase 1 — Voucher RPC Security | 🔴 فعال و BLOCKED؛ کار باید ادامه یابد | بستن blockerهای گزارش ایجنت: CLI/tracker و duplicate version، rollback واقعی Migration، PostgREST/JWT با snapshot/cleanup، Browser، security caller/tenant/search_path، concurrency و بازبینی مستقل |
-| Phase 2 | 🟡 در صف وابسته؛ لغو نشده | پس از پذیرش رسمی Phase 1؛ کارهای مستقل و امن در این فاصله متوقف نمی‌شوند |
-| Migration روی Supabase Production | 🔴 ممنوع تا مجوز جداگانه | تطبیق SQL و tracker، حل duplicate بدون rewrite تاریخچه، rollback و disposable evidence، preflight و مجوز صریح همان پروژه/پنجره |
-| پذیرش نهایی حسابداری/چندکاربره | 🔴 باز | تطبیق دفتر با اسناد منبع و آزمون چندشرکتی/چندکاربره روی Supabase آزمایشی |
-| پذیرش ورود روی دستگاه مالک (R16) | 🔴 باز و مستقل | ورود واقعی مالک، شرکت درست و اولین نمای کاری قابل‌استفاده |
+| Supabase Production | فقط read-only | هر DDL/DML، db push/repair، Auth/RLS/role/grant یا دادهٔ مالی نیازمند مجوز جداگانهٔ کتبی برای همان پروژه و پنجره، همراه backup است |
+| PR #382 | HOLD / DO NOT MERGE OR DEPLOY | بستن blockerهای Phase 1 و مجوز جداگانهٔ rollout backend |
+| Migration candidate | فقط branch/disposable | ترتیب دقیق، duplicate handling، CLI/tracker، rollback واقعی روی clone، PostgREST/JWT و preflight |
+| ورود واقعی مالک | NOT VERIFIED | گزارش ورود دقیق و سپس تأیید مالک روی دستگاه خودش با شرکت صحیح |
+| تصمیم‌های مالی باز | مالک تصمیم می‌گیرد | حسابداری ظهرنویسی چک؛ تاریخ رسمی سند؛ هر مهلت ارفاقی |
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت اول — PR #374 را روی main فعلی بازسازی، مستقل بازبینی و با CI دقیق ادغام کن.**
+**P0 — ورود: بازسازی #373 روی main فعلی و بستن دو شکست واقعی CI.**
 
-- main فعلی `421653e68c6086f54c564d132712c83b10af85b0` است. #374 روی base قبلی `887c479` ساخته شده؛ تغییر main از آن نقطه تا `f69f8bd` فقط مستندات بود و #378 فقط ابزار CI/Migration را تغییر داد. با این حال، نسخهٔ تازهٔ #374 باید از main فعلی شاخه بگیرد و exact-head CI را بگذراند.
-- دامنهٔ #374: `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js`. هدف: اثر چک ثبت‌شده در ماندهٔ عملیاتی و دفتر طرف‌حساب، جداسازی company، رد سند rejected و بُعد غیر COUNTERPARTY. قبل از ادغام، برگشت چک و جلوگیری از دوباره‌شماری پرداخت/چک را هم در مدل واقعی کنترل کن.
-- پس از CI و بازبینی مستقل، PR قدیمی فقط وقتی بسته می‌شود که PR جایگزین روی main فعلی موجود و قابل ردیابی باشد.
+1. گزارش دقیق «گزارش ورود» از مالک لازم است: Build stamp، Error Code و Stage؛ هیچ رمز یا توکنی درخواست/ثبت نشود. تا دریافت آن، عیب‌یابی کد و CI ادامه می‌یابد اما R16 بسته نمی‌شود.
+2. فرضیهٔ stale Pages را تکرار نکن: stamp عمومی `763dd5f26471` با main CI منطبق است و Release gate/Deploy همان SHA موفق‌اند. از Deploy بی‌دلیل یا rerun همان run خودداری کن.
+3. تغییرات #373 را روی شاخهٔ تازهٔ مبتنی بر main بازسازی کن؛ force-push یا بازنویسی تاریخچهٔ PR قدیمی ممنوع. شکست اول: تست retry در ۳۰ ثانیه timeout می‌شود؛ بودجهٔ تست باید با deadline واقعی مرحله هم‌خوان باشد، ولی زمان موفقیت زیر deadline محصول assert شود.
+4. شکست دوم: `posting-error-messages.spec.js` پیش از آماده‌شدن asset deferred تابع `finoraPostingErrorMessage` را می‌خواند. آزمون باید صریحاً منتظر آماده‌شدن bundle و سپس قرارداد پیام‌ها را assert کند؛ تست را حذف/skip یا assertion را تضعیف نکن.
+5. preload بستهٔ `finora-extension-bundle.js` که در main وجود دارد حفظ شود. بارگذاری/اجرای assetها باید dependency-order را نگه دارد؛ دانلود preload می‌تواند زودتر شروع شود ولی اجرا فقط یک بار انجام شود.
+6. تست منفی اضافه کن که پاسخ دیررس تلاش اول و پاسخ تلاش retry هر دو برسند؛ هر یک از سه bundle صفحه، bundle افزونه و dispatcher حداکثر/دقیقاً یک بار اجرا شوند و هیچ `pageerror` رخ ندهد.
+7. cold-cache با cache غیرفعال و throttling (RTT=400ms، throughput ثبت‌شده) اندازه‌گیری شود؛ زمان کل آماده‌شدن assetها روی build main و نامزد با شرایط یکسان مقایسه شود. افت ناشی از حذف preload یا سریالی‌سازی بی‌دلیل پذیرفته نیست.
+8. پس از اصلاح، Quality/Security را روی exact head اجرا و log شکست‌ها را بخوان؛ ادغام فقط با exact-head green CI، قواعد مخزن و پس از پذیرش مالک. ورود واقعی مالک تا تأیید خودش NOT VERIFIED می‌ماند.
 
-**سپس — PR #376، تکمیل چرخهٔ سه‌مرحله‌ای server-authoritative.**
+**P1 — Phase 1 و PR #382، بدون لمس Production.**
 
-- #376 به توابع موجود در Migrationهای main مانند `finora_voucher_transition`، `finora_voucher_return_to_draft`، `finora_voucher_delete` و `finora_voucher_direct_delete` متصل می‌شود؛ وجود فایل Migration در مخزن به معنی نصب آن در Production نیست.
-- کل diff و caller contract، sync flush، fail-closed، atomicity حذف/بازگشایی، SoD، company/org scope، snapshot/audit و برگشت سند باید بازبینی شوند. CI باید روی base/head فعلی تکرار شود.
-- تا حل drift و مجوز جداگانه، هیچ Migration در Production اعمال و هیچ cutover/فعال‌سازی Production انجام نشود.
+- #382 باز و Draft می‌ماند؛ کلاینت آن RPCهایی را صدا می‌زند که در Production نیستند. هیچ merge/deploy انجام نشود.
+- inventory دقیق نسخه‌های Migration را مرتب کن: ۱۳۳ فایل، ۱۳۲ نسخهٔ یکتا، duplicate `20261207000000`، ۷۵ نسخهٔ مخزنِ غایب در Production و ۲۶ نسخهٔ Production بدون فایل دقیق. یک فهرست واحد مرتب با rollback و preflight بساز؛ تاریخچه را حدس نزن یا repair نکن.
+- Supabase CLI/tracker را روی DB disposable با duplicate handling بررسی کن؛ rollback هر Migration روی clone؛ PostgREST/JWT با command/env/exit و snapshot پیش/پس؛ Browser؛ source-workflow concurrency و HTTP replay؛ security review برای SECURITY DEFINER، caller/tenant/search_path، owner scope و FKها.
+- Production فقط read-only بماند. raw apply روی DB خالی جای tracker، rollback، PostgREST یا Production را نمی‌گیرد.
 
-**بستهٔ Phase 1 — بستن blockerها با شاهد مستقل.**
+**P2 — پس از پذیرش Phase 1: Phase 2 تا 5.**
 
-- Remote Desktop در این نشست دستگاه متصل در دسترس نداشت؛ worktree و raw evidence package گزارش‌شده بازیابی نشدند. patch ۱۸ فایل tracked و ۱۸ فایل untracked را از روی خلاصه حدس نزن.
-- با کد و Migrationهای موجود در main، ابتدا inventory دقیق RPC/overload/grant/SECURITY DEFINER و migration order بساز؛ به‌خصوص caller-bound بودن `finora_period_status` و `finora_official_date_for`، امضاهای قدیمی test-mode/reopen، search_path، org/company scope و owner boundary را بررسی کن.
-- سپس CLI/tracker روی DB disposable، rollback واقعی هر Migration روی clone، PostgREST/JWT با command/env/exit و snapshot پیش/پس، Browser، source workflow concurrency و HTTP replay را اجرا کن. raw apply ۱۳۳/۱۳۳ به‌تنهایی جای tracker یا rollback را نمی‌گیرد.
-- هر اصلاح schema فقط به‌صورت Migration candidate در branch و با تست disposable؛ Production read-only باقی بماند.
+- طبق `docs/FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md`: چرخهٔ مالی و فروش؛ یکپارچگی خرید/چک/انبار/گزارش؛ ورود و UX؛ پذیرش نهایی و انتشار. کار مستقل و امن در این فاصله متوقف نمی‌شود.
 
-**پس از پذیرش Phase 1 — ادامهٔ Phase 2 تا 5.**
+**P3 — triage همهٔ PRهای باز.**
 
-- مطابق `docs/FINORA_FIVE_PHASE_EXECUTION_PLAYBOOK_FA.md`: چرخهٔ مالی و فروش؛ سپس انبار/خزانه/گزارش و F04؛ تجربهٔ ورود/UX/بازیابی؛ پذیرش، ادغام و راستی‌آزمایی. پنج مسئولیت معماری، پیاده‌سازی، UX، QA و امنیت/انتشار پیاپی توسط سرپرست اجرا می‌شوند؛ ادعای زیرایجنت موازی بدون ابزار ممنوع.
-- هم‌زمان PRهای مستقل و کم‌ریسک را بررسی کن. تمام PRهای باز باید triage شوند: آمادهٔ ادغام، نیازمند rebase/fix، وابسته به migration، Draft/Expected-RED/DO NOT MERGE، یا superseded. PRهای قدیمی زنجیره‌ای را بدون تطبیق dependency و issue/commit history ادغام یا بستن انبوه نکن.
+- همهٔ PRهای باز را با شاهد به یکی از وضعیت‌های MERGE-READY، NEEDS-REBASE، DEPENDS-ON-MIGRATION، DRAFT-DO-NOT-MERGE یا SUPERSEDED طبقه‌بندی کن.
+- ادغام انبوه ممنوع. PR superseded فقط پس از ایجاد/تأیید جایگزین و ثبت لینک بسته شود.
 
-### ۲.۳ صف بعدی
+**P4 — چک‌لیست مالک برای پذیرش مالی.**
 
-| # | کار | وضعیت |
-|---|---|---|
-| ۱ | ساخت PR جایگزین #374 از main فعلی و exact-head CI | اولین اقدام |
-| ۲ | بازبینی مستقل #376 و اتصال آن به قراردادهای SQL موجود | باز |
-| ۳ | ممیزی caller-bound/search_path و overloadهای قدیمی Phase 1 | باز |
-| ۴ | Supabase CLI/tracker و duplicate migration version در disposable | باز |
-| ۵ | rollback واقعی Migration و PostgREST/JWT/Browser/concurrency | باز |
-| ۶ | triage دسته‌ای همه PRهای باز و بستن موارد superseded با شاهد | باز |
-| ۷ | Phase 2–5 و پذیرش نهایی V1 | وابسته به پذیرش Phase 1 |
+- backup و ترتیب migration/preflight؛ تست چک با ماندهٔ ۵۰۰، چک ۱۰۰ و ماندهٔ ۴۰۰ در حالت با پیش‌نویس؛ ماندهٔ ۵۰۰ قطعی؛ پس از قطعی‌سازی ۴۰۰؛ نمایش گردش سه‌نفرهٔ draft → review → final.
+
+---
 
 ## ۳. انجام فنی / وضعیت Issue (نه صف اجرا)
 
