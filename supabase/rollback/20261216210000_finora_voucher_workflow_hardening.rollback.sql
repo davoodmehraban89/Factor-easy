@@ -5,6 +5,10 @@
 -- This restores the last pre-candidate function definitions and ACLs.
 -- It does not target or connect to Production.
 
+-- Remove candidate-only trigger before restoring prior RPC definitions.
+drop trigger if exists trg_finora_voucher_write_guard on public.records;
+drop function if exists public.finora_voucher_write_guard();
+
 -- Remove the new explicit-organization queue overload before restoring the old contract.
 drop function if exists public.finora_voucher_queue(uuid,uuid,text,text);
 
@@ -35,6 +39,10 @@ drop function if exists public.finora_voucher_assign_final_number_for(text,uuid,
 -- Fail closed if the old signatures/ACLs were not restored or candidate overloads remain.
 do $$
 begin
+  if to_regprocedure('public.finora_voucher_write_guard()') is not null
+     or exists(select 1 from pg_trigger where tgname='trg_finora_voucher_write_guard' and not tgisinternal) then
+    raise exception 'ROLLBACK_FAILED: candidate voucher write guard remains';
+  end if;
   if to_regprocedure('public.finora_voucher_queue(uuid,text,text)') is null then
     raise exception 'ROLLBACK_FAILED: legacy finora_voucher_queue signature missing';
   end if;
