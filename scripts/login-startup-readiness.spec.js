@@ -485,12 +485,12 @@ test('late first Pages response and retry both arrive, but each asset executes e
     await fulfillInstrumented(route,name);
   });
   await page.route('**/js/finora-pages-business.js*',async route=>{
-    businessAttempts++;
+    const attempt=++businessAttempts;
     const response=await route.fetch();
     const body=await response.text();
-    if(businessAttempts===1)await new Promise(resolve=>setTimeout(resolve,7600));
+    if(attempt===1)await new Promise(resolve=>setTimeout(resolve,7600));
     await route.fulfill({response,body:instrument('finora-pages-business.js',body)});
-    responseOrder.push(businessAttempts===1?'late-first':'retry');
+    responseOrder.push(attempt===1?'late-first':'retry');
   });
   await page.route('**/js/generated-dynamic-handlers.js*',route=>fulfillInstrumented(route,'generated-dynamic-handlers.js'));
   await page.route('**/js/finora-extension-bundle.js*',route=>fulfillInstrumented(route,'finora-extension-bundle.js'));
