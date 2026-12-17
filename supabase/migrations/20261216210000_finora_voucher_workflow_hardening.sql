@@ -119,7 +119,7 @@ begin
 
   v_req_rev := public.finora_voucher_workflow_setting(v_rec.org,v_rec.company,'requireReview');
   v_req_sep := public.finora_voucher_workflow_setting(v_rec.org,v_rec.company,'requireSeparateFinalizer');
-  v_preparer := v_rec.created_by;
+  v_preparer := coalesce(v_rec.created_by,v_rec.row_owner);
   v_reviewer := v_rec.reviewed_by;
 
   if not public.finora_voucher_transition_allowed(v_from,v_to) then
@@ -466,8 +466,8 @@ begin
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
 
-  if v_rec.status not in ('draft','submitted','reviewed','rejected') then
-    raise exception 'FINORA_VOUCHER_NOT_DELETABLE: وضعیت % قابل حذف نیست؛ سند قطعی فقط با برگشت اصلاح می‌شود',v_rec.status;
+  if v_rec.status<>'draft' then
+    raise exception 'FINORA_VOUCHER_DELETE_DRAFT_ONLY: فقط پیش‌نویس دستی حذف می‌شود؛ سند ارسال/بازبینی‌شده باید از گردش رسمی عبور کند (وضعیت %)',v_rec.status;
   end if;
   if v_rec.source_type<>'manual' or v_rec.source_id<>'' then
     raise exception 'FINORA_SOURCE_DELETE_USE_ORIGIN';
@@ -1175,3 +1175,147 @@ revoke all on function public.finora_voucher_direct_delete(text,text) from publi
 grant execute on function public.finora_voucher_direct_delete(text,text) to authenticated;
 
 -- rollback is executable via supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql.
+
+
+-- ---------------------------------------------------------------------------
+-- ۹) بستن مسیر عمومی sync برای تغییر/حذف مستقیم گردش اسناد
+--     current_user مرز اعتماد است؛ GUC قابل جعل توسط کلاینت نیست.
+-- ---------------------------------------------------------------------------
+create or replace function public.finora_voucher_write_guard()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $fn$
+declare
+  v_trusted boolean := current_user in ('postgres','service_role');
+  v_uid uuid;
+  v_created_by text;
+  v_old_status text;
+  v_new_status text;
+  v_old_meta jsonb;
+  v_new_meta jsonb;
+begin
+  if tg_op='INSERT' then
+    if new.collection<>'journalVouchers' or v_trusted then
+      return new;
+    end if;
+
+    v_uid := auth.uid();
+    if v_uid is null or new.owner_id is distinct from v_uid then
+      raise exception 'FINORA_VOUCHER_CREATOR_MISMATCH: draft owner must match the authenticated actor';
+    end if;
+    v_created_by := nullif(new.data->>'createdBy','');
+    if v_created_by is not null and v_created_by is distinct from v_uid::text then
+      raise exception 'FINORA_VOUCHER_CREATOR_MISMATCH: createdBy is server-bound to the authenticated actor';
+    end if;
+    if v_created_by is null then
+      new.data := new.data || jsonb_build_object('createdBy',v_uid::text);
+    end if;
+    return new;
+  end if;
+
+  if tg_op='UPDATE' then
+    if old.collection<>'journalVouchers' and new.collection<>'journalVouchers' then
+      return new;
+    end if;
+    if old.collection is distinct from new.collection
+       or old.id is distinct from new.id
+       or old.owner_id is distinct from new.owner_id
+       or old.organization_id is distinct from new.organization_id then
+      raise exception 'FINORA_VOUCHER_IDENTITY_IMMUTABLE: tenant, owner, collection and id cannot change';
+    end if;
+    if v_trusted then
+      return new;
+    end if;
+    if new.data is not distinct from old.data then
+      return new;
+    end if;
+
+    v_old_status := coalesce(old.data->>'status','draft');
+    v_new_status := coalesce(new.data->>'status','draft');
+    if v_new_status is distinct from v_old_status then
+      raise exception 'FINORA_VOUCHER_TRANSITION_RPC_REQUIRED: status changes must use finora_voucher_transition';
+    end if;
+    if v_old_status in ('submitted','reviewed','rejected','posted','reversed') then
+      raise exception 'FINORA_VOUCHER_STATE_IMMUTABLE: non-draft vouchers can only change through the server workflow';
+    end if;
+
+    v_old_meta := jsonb_build_object(
+      'createdBy',old.data->'createdBy',
+      'reviewedBy',old.data->'reviewedBy',
+      'finalizedBy',old.data->'finalizedBy',
+      'postedBy',old.data->'postedBy',
+      'postedAt',old.data->'postedAt',
+      'finalNumber',old.data->'finalNumber',
+      'reversalVoucherId',old.data->'reversalVoucherId',
+      'reversedAt',old.data->'reversedAt',
+      'statusReason',old.data->'statusReason',
+      'statusChangedAt',old.data->'statusChangedAt',
+      'sourceType',old.data->'sourceType',
+      'sourceId',old.data->'sourceId',
+      'voucherType',old.data->'voucherType',
+      'isReversal',old.data->'isReversal',
+      'reversalOf',old.data->'reversalOf',
+      'number',old.data->'number',
+      'draftNumber',old.data->'draftNumber',
+      'refNumber',old.data->'refNumber',
+      'submittedAt',old.data->'submittedAt',
+      'reviewedAt',old.data->'reviewedAt',
+      'finalizedAt',old.data->'finalizedAt'
+    );
+    v_new_meta := jsonb_build_object(
+      'createdBy',new.data->'createdBy',
+      'reviewedBy',new.data->'reviewedBy',
+      'finalizedBy',new.data->'finalizedBy',
+      'postedBy',new.data->'postedBy',
+      'postedAt',new.data->'postedAt',
+      'finalNumber',new.data->'finalNumber',
+      'reversalVoucherId',new.data->'reversalVoucherId',
+      'reversedAt',new.data->'reversedAt',
+      'statusReason',new.data->'statusReason',
+      'statusChangedAt',new.data->'statusChangedAt',
+      'sourceType',new.data->'sourceType',
+      'sourceId',new.data->'sourceId',
+      'voucherType',new.data->'voucherType',
+      'isReversal',new.data->'isReversal',
+      'reversalOf',new.data->'reversalOf',
+      'number',new.data->'number',
+      'draftNumber',new.data->'draftNumber',
+      'refNumber',new.data->'refNumber',
+      'submittedAt',new.data->'submittedAt',
+      'reviewedAt',new.data->'reviewedAt',
+      'finalizedAt',new.data->'finalizedAt'
+    );
+    if v_new_meta is distinct from v_old_meta then
+      raise exception 'FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED: workflow and numbering fields are server-managed';
+    end if;
+    return new;
+  end if;
+
+  if tg_op='DELETE' then
+    if old.collection<>'journalVouchers' then
+      return old;
+    end if;
+    if not v_trusted then
+      raise exception 'FINORA_VOUCHER_DELETE_RPC_REQUIRED: voucher deletion must use the audited server RPC';
+    end if;
+    if coalesce(old.data->>'status','draft')<>'draft' then
+      raise exception 'FINORA_VOUCHER_DELETE_DRAFT_ONLY: only a draft voucher may be deleted';
+    end if;
+    return old;
+  end if;
+
+  return new;
+end
+$fn$;
+
+comment on function public.finora_voucher_write_guard() is
+  'جلوگیری از دور زدن گردش سند از مسیر sync/REST؛ فقط RPCهای SECURITY DEFINER مجاز به تغییر وضعیت یا حذف هستند.';
+
+drop trigger if exists trg_finora_voucher_write_guard on public.records;
+create trigger trg_finora_voucher_write_guard
+  before insert or update or delete on public.records
+  for each row execute function public.finora_voucher_write_guard();
+
+revoke all on function public.finora_voucher_write_guard() from public, anon, authenticated;
