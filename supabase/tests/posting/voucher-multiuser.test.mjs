@@ -107,7 +107,9 @@ async function boot() {
     ($1,$2,'accounts','A1','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
     ($1,$2,'accounts','A2','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
     ($1,$2,'postingProfiles','PP-SALE','{"companyId":"CO-MU","kind":"sale","debitAccountId":"A1","creditAccountId":"A2","active":true}'::jsonb),
-    ($1,$2,'invoices','INV-MU-1','{"companyId":"CO-MU","grandTotal":100,"accountingStatus":"draft"}'::jsonb)
+    ($1,$2,'postingProfiles','PP-PURCHASE','{"companyId":"CO-MU","kind":"purchase","debitAccountId":"A1","creditAccountId":"A2","active":true}'::jsonb),
+    ($1,$2,'invoices','INV-MU-1','{"companyId":"CO-MU","grandTotal":100,"accountingStatus":"draft"}'::jsonb),
+    ($1,$2,'purchases','PUR-MU-1','{"companyId":"CO-MU","grandTotal":75,"accountingStatus":"draft"}'::jsonb)
   `,[PREPARER,ORG,CO,FY]);
   return db;
 }
@@ -615,6 +617,58 @@ check('MU-24', 'گارد داخلی برگشت فقط سند قطعی و برگ�
   /FINORA_ONLY_POSTED_REVERSIBLE/.test(notPostedGuard)
   && /FINORA_ALREADY_REVERSED/.test(alreadyReversedGuard),
   `notPosted=${notPostedGuard} alreadyReversed=${alreadyReversedGuard}`);
+
+
+// ---- MU-25: finora_post_event مستقیم اجازهٔ قطعی‌سازی منبع را ندارد ----
+const sourcePayload = {
+  companyId: CO, fiscalYearId: FY, date: '1405/01/01', description: 'synthetic sale',
+  sourceType: 'sale', sourceId: 'INV-MU-1', sourceVersion: 1, sourceCollection: 'invoices',
+  postingKind: 'sale', voucherType: 'sale',
+  lines: [{accountId:'A1',debit:100,credit:0},{accountId:'A2',debit:0,credit:100}]
+};
+const directPosted = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_post_event($1::jsonb) as r',
+  [JSON.stringify({...sourcePayload,mode:'posted'})]
+)));
+check('MU-25', 'RPC عمومی finora_post_event نمی‌تواند مسیر قطعی‌سازی منبع را دور بزند',
+  !directPosted.ok && /FINORA_POST_SOURCE_EVENT_REQUIRED/.test(directPosted.error), directPosted.error);
+
+// ---- MU-26: ایجاد draft از RPC مجاز است، اما postedAt/postedBy ندارد ----
+const draftPayload = {
+  companyId: CO, fiscalYearId: FY, date: '1405/01/01', description: 'synthetic purchase draft',
+  sourceType: 'purchase', sourceId: 'PUR-MU-1', sourceVersion: 1, sourceCollection: 'purchases',
+  postingKind: 'purchase', voucherType: 'purchase', mode: 'draft',
+  lines: [{accountId:'A1',debit:75,credit:0},{accountId:'A2',debit:0,credit:75}]
+};
+const draftCall = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_post_event($1::jsonb) as r',[JSON.stringify(draftPayload)]
+)));
+const draftResult = draftCall.ok ? draftCall.value.rows[0].r : null;
+const draftRow = draftResult?.voucherId
+  ? (await db.query(`select data from public.records where collection='journalVouchers' and id=$1`,[draftResult.voucherId])).rows[0]?.data
+  : null;
+check('MU-26', 'ثبت draft از مسیر سرور وضعیت draft را حفظ می‌کند و زمان/عامل قطعی ندارد',
+  draftCall.ok && draftResult?.ok===true && draftRow?.status==='draft'
+    && !draftRow.postedAt && !draftRow.postedBy,
+  draftCall.error || JSON.stringify({result:draftResult,status:draftRow?.status,postedAt:draftRow?.postedAt}));
+
+// ---- MU-27: مسیر source-validated RPC می‌تواند همان رویداد را اتمیک قطعی کند ----
+const sourceCall = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_post_source_event($1::jsonb) as r',[JSON.stringify(sourcePayload)]
+)));
+const sourceResult = sourceCall.ok ? sourceCall.value.rows[0].r : null;
+const invoiceRow = (await db.query(
+  `select data from public.records where organization_id=$1 and collection='invoices' and id='INV-MU-1'`,[ORG]
+)).rows[0]?.data;
+const postedSourceVoucher = sourceResult?.voucherId
+  ? (await db.query(`select data from public.records where organization_id=$1 and collection='journalVouchers' and id=$2`,[ORG,sourceResult.voucherId])).rows[0]?.data
+  : null;
+check('MU-27', 'source RPC معتبر می‌تواند سند و منبع را در یک تراکنش posted و linked کند',
+  sourceCall.ok && sourceResult?.ok===true && sourceResult?.sourceLinked===true
+    && invoiceRow?.accountingStatus==='posted'
+    && invoiceRow?.journalVoucherId===sourceResult?.voucherId
+    && postedSourceVoucher?.status==='posted',
+  sourceCall.error || JSON.stringify({result:sourceResult,invoice:invoiceRow?.accountingStatus,voucher:postedSourceVoucher?.status}));
 
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(x => !x.ok);
