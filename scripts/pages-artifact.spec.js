@@ -156,11 +156,17 @@ test('A blocked production bundle fails closed and never exposes a partial finan
       status:document.getElementById('auth-login-status').textContent,
       loginVisible:getComputedStyle(document.getElementById('auth-screen')).display!=='none',
       currentUser:currentUser,
-      failures:window.FinoraStartupStatus.failedExtensionCount
+      failures:window.FinoraStartupStatus.failedExtensionCount,
+      entered:window.__finoraLastEnterApp,
+      failedAssets:window.FinoraStartupStatus.failedAssets,
+      report:window.FinoraLoginIncident.report()
     };
   });
   expect(output.failures).toBe(14);
   expect(output.status).toContain('BOOT_APP_ASSETS_FAILED');
+  expect(output.entered).toMatchObject({ok:false,stage:'APP_ASSETS',code:'BOOT_APP_ASSETS_FAILED'});
+  expect(output.failedAssets).toContain('finora-extension-bundle.js');
+  expect(output.report).toContain('منابع ناموفق: finora-extension-bundle.js');
   expect(output.status).not.toContain('fixture-no-account');
   expect(output.loginVisible).toBe(true);
   expect(output.currentUser).toBe(null);
@@ -199,11 +205,17 @@ test('A blocked required core Pages group prevents opening partial financial wor
      status:document.getElementById('auth-login-status').textContent,
      visible:getComputedStyle(document.getElementById('auth-screen')).display,
      user:currentUser,
-     missing:window.FinoraStartupStatus.blockingPagesAssetFailed
+     missing:window.FinoraStartupStatus.blockingPagesAssetFailed,
+     entered:window.__finoraLastEnterApp,
+     failedAssets:window.FinoraStartupStatus.failedAssets,
+     report:window.FinoraLoginIncident.report()
    };
  });
  expect(output.missing).toBe(true);
  expect(output.status).toContain('BOOT_APP_ASSETS_FAILED');
+ expect(output.entered).toMatchObject({ok:false,stage:'APP_ASSETS',code:'BOOT_APP_ASSETS_FAILED'});
+ expect(output.failedAssets).toContain('finora-pages-accounting.js');
+ expect(output.report).toContain('منابع ناموفق: finora-pages-accounting.js');
  expect(output.status).not.toContain('fixture-person');
  expect(output.visible).toBe('flex');
  expect(output.user).toBe(null);
