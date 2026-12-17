@@ -1404,6 +1404,20 @@ begin
     raise exception 'FINORA_POST_EVENT_DRAFT_METADATA_PATCH_FAILED: draft INSERT postedAt/postedBy not found';
   end if;
   v_original := v_def;
+  v_def := replace(
+    v_def,
+    '''sourceType'', v_source_type,' || chr(10) ||
+    '    ''sourceId'', v_source_id,' || chr(10) ||
+    '    ''sourceVersion'', v_source_version,',
+    '''sourceType'', v_source_type,' || chr(10) ||
+    '    ''sourceId'', v_source_id,' || chr(10) ||
+    '    ''sourceCollection'', nullif(p_event->>''sourceCollection'',''''),' || chr(10) ||
+    '    ''sourceVersion'', v_source_version,'
+  );
+  if v_def=v_original then
+    raise exception 'FINORA_POST_EVENT_SOURCE_COLLECTION_PATCH_FAILED: source collection field not found';
+  end if;
+  v_original := v_def;
   v_def := regexp_replace(
     v_def,
     E'if v_mode = ''posted'' then[[:space:]]+update public.records.*?where owner_id=v_uid and collection=''journalVouchers'' and id=v_voucher_id;[[:space:]]+end if;',
@@ -1613,7 +1627,7 @@ begin
     foreach v_key in array array[
       'status','createdBy','reviewedBy','finalizedBy','postedBy','postedAt',
       'finalNumber','reversalVoucherId','reversedAt','statusReason','statusChangedAt',
-      'sourceType','sourceId','voucherType','isReversal','reversalOf',
+      'sourceType','sourceId','sourceCollection','voucherType','isReversal','reversalOf',
       'number','draftNumber','refNumber','submittedAt','reviewedAt','finalizedAt',
       'returnedToDraftAt','returnedToDraftBy','reopenedAt','reopenedBy',
       'postingTxnId','postingEngine'
