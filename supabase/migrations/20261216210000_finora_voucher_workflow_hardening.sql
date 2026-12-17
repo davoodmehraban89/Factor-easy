@@ -365,10 +365,11 @@ comment on function public.finora_voucher_assign_final_number_for(text,uuid,uuid
   'تخصیص شمارهٔ قطعی با قفل و دامنهٔ صریح owner/organization.';
 
 -- ---------------------------------------------------------------------------
--- ۲) صف گردش: فقط عضو فعال سازمان می‌تواند صف همان سازمان را بخواند.
+-- ۲) صف گردش: سازمان فعال صریح است؛ عضویت در سازمان دیگر، دامنه را گسترش نمی‌دهد.
 -- ---------------------------------------------------------------------------
+drop function if exists public.finora_voucher_queue(uuid,text,text);
 create or replace function public.finora_voucher_queue(
-  p_owner uuid,p_company text,p_queue text)
+  p_organization uuid,p_owner uuid,p_company text,p_queue text)
 returns table(voucher_id text,status text,total_debit numeric,created_by uuid,
               submitted_at text,reviewed_by uuid,date text,description text)
 language sql
@@ -386,13 +387,14 @@ as $$
          r.data->>'description'
     from public.records r
    where r.collection='journalVouchers'
+     and r.organization_id=p_organization
      and r.owner_id=p_owner
      and coalesce(r.data->>'companyId','')=p_company
      and coalesce(r.data->>'sourceType','manual') in ('manual','reversal')
      and (coalesce(r.data->>'sourceType','manual')='reversal' or coalesce(r.data->>'sourceId','')='')
      and exists (
        select 1 from public.organization_members m
-        where m.organization_id=r.organization_id and m.user_id=auth.uid() and m.status='active')
+        where m.organization_id=p_organization and m.user_id=auth.uid() and m.status='active')
      and case p_queue
        when 'review' then public.finora_voucher_has_any(
          r.organization_id,auth.uid(),'accounting',array['read','review','approve'])
@@ -409,8 +411,8 @@ as $$
    order by coalesce(r.data->>'statusChangedAt',r.data->>'createdAt','') asc;
 $$;
 
-comment on function public.finora_voucher_queue(uuid,text,text) is
-  'صف گردش دستی/برگشت، محدود به عضو فعال همان سازمان و شرکت.';
+comment on function public.finora_voucher_queue(uuid,uuid,text,text) is
+  'صف گردش دستی/برگشت، محدود به سازمان صریح، عضو فعال همان سازمان و شرکت.';
 
 -- ---------------------------------------------------------------------------
 -- ۳) حذف عادی: فقط سند دستیِ پیش از قطعی‌سازی، با snapshot کامل
@@ -703,8 +705,8 @@ comment on function public.finora_voucher_direct_delete(text,text) is
 -- ACL نهایی: RPCهای محصول برای authenticated؛ helperهای privileged داخلی.
 revoke all on function public.finora_voucher_transition(text,text,text) from public, anon;
 grant execute on function public.finora_voucher_transition(text,text,text) to authenticated;
-revoke all on function public.finora_voucher_queue(uuid,text,text) from public, anon;
-grant execute on function public.finora_voucher_queue(uuid,text,text) to authenticated;
+revoke all on function public.finora_voucher_queue(uuid,uuid,text,text) from public, anon;
+grant execute on function public.finora_voucher_queue(uuid,uuid,text,text) to authenticated;
 revoke all on function public.finora_voucher_delete(text,text) from public, anon;
 grant execute on function public.finora_voucher_delete(text,text) to authenticated;
 revoke all on function public.finora_voucher_return_to_draft(text,text) from public, anon;
