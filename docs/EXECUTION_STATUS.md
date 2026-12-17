@@ -1092,3 +1092,12 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - No Production database, Auth/RLS/roles/grants, financial records, DNS, or hosting writes were performed. PR #382 remains unmerged and un-deployed.
 - Documentation PR #383 initially passed Quality `49996196655` and Security `49996196413`; its head was subsequently updated to include the review result, so CI must be checked again for the new head.
 - R16 owner-device login remains NOT VERIFIED. The single live queue is `docs/CURRENT_WORK.md §2`.
+
+
+## 2026-12-17 — R16 owner confirmation and PR #382 remediation
+
+- R16: **PASS / OWNER-CONFIRMED** after the owner's explicit successful-login confirmation.
+- Independent PR #382 review findings were converted into code/test changes on the candidate branch: organization sync return contract, owner-only test-mode reopen/delete, draft-only direct deletion, one-time reversal number allocation, explicit organization queue, reversal-safe bulk reopen, executable rollback and production-faithful tenant-key fixtures.
+- Production `records` key was read-only verified as `(organization_id, collection, id)`; old migration/sync suites use an explicit legacy owner-key fixture only where they replay historical pre-organization migrations.
+- Duplicate repository migration version `20261207000000` was split in the candidate branch by renaming the stock privileges migration to `20261207000001`; neither old duplicate version was present in the read-only Production migration history.
+- CI on the latest candidate head is pending. No Production writes, migration application, DNS change, merge, or deployment occurred.
