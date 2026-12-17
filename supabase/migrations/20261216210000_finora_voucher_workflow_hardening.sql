@@ -1319,6 +1319,10 @@ begin
   if coalesce(v_source_data->>'companyId','')<>v_company then
     raise exception 'FINORA_SOURCE_COMPANY_MISMATCH';
   end if;
+  if coalesce(v_source_data->>'deletedAt','')<>''
+     or coalesce((v_source_data->>'deleted')::boolean,false) then
+    raise exception 'FINORA_SOURCE_DELETED';
+  end if;
   if coalesce(v_source_data->>'journalVoucherId','') not in ('',p_voucher_id) then
     raise exception 'FINORA_SOURCE_ALREADY_LINKED';
   end if;
