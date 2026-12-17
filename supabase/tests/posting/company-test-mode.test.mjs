@@ -113,18 +113,26 @@ async function seedPosted(id, {co = CO1, createdBy = OWNER} = {}) {
     `select public.finora_voucher_next_number_internal($1,$2,$3,'draft') n`, [OWNER, co, FY])).rows[0].n;
   const f = (await db.query(
     `select public.finora_voucher_next_number_internal($1,$2,$3,'final') n`, [OWNER, co, FY])).rows[0].n;
-  await db.query(
-    `insert into public.records(owner_id,organization_id,collection,id,data)
-     values($1,$2,'journalVouchers',$3,$4::jsonb)`,
-    [OWNER, ORG, id, JSON.stringify({id, ownerUserId: OWNER, companyId: co, fiscalYearId: FY,
-      status: 'posted', refNumber: String(r), draftNumber: String(d), finalNumber: String(f),
-      number: String(d), createdBy, date: '1405/09/01', description: 'سند ' + id,
-      totalDebit: 100, totalCredit: 100})]);
-  await db.query(
-    `insert into public.records(owner_id,organization_id,collection,id,data)
-     values($1,$2,'journalLines',$3,$4::jsonb)`,
-    [OWNER, ORG, id + '-L', JSON.stringify({id: id + '-L', ownerUserId: OWNER,
-      companyId: co, voucherId: id, accountId: 'A1', debit: 100, credit: 0})]);
+  // Historical posted rows are fixture data, not a live posting operation.
+  // Seed parent + children with triggers disabled, then restore the real guards
+  // before every assertion/RPC under test.
+  await db.exec('set session_replication_role = replica;');
+  try {
+    await db.query(
+      `insert into public.records(owner_id,organization_id,collection,id,data)
+       values($1,$2,'journalVouchers',$3,$4::jsonb)`,
+      [OWNER, ORG, id, JSON.stringify({id, ownerUserId: OWNER, companyId: co, fiscalYearId: FY,
+        status: 'posted', refNumber: String(r), draftNumber: String(d), finalNumber: String(f),
+        number: String(d), createdBy, date: '1405/09/01', description: 'سند ' + id,
+        totalDebit: 100, totalCredit: 100})]);
+    await db.query(
+      `insert into public.records(owner_id,organization_id,collection,id,data)
+       values($1,$2,'journalLines',$3,$4::jsonb)`,
+      [OWNER, ORG, id + '-L', JSON.stringify({id: id + '-L', ownerUserId: OWNER,
+        companyId: co, voucherId: id, accountId: 'A1', debit: 100, credit: 0})]);
+  } finally {
+    await db.exec('set session_replication_role = origin;');
+  }
 }
 
 const statusOf = async (id) => (await db.query(
