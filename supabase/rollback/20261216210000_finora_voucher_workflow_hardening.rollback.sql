@@ -1,0 +1,53 @@
+\set ON_ERROR_STOP on
+
+-- Run ONLY against a disposable database/clone after applying
+-- 20261216210000_finora_voucher_workflow_hardening.sql.
+-- This restores the last pre-candidate function definitions and ACLs.
+-- It does not target or connect to Production.
+
+-- Remove the new explicit-organization queue overload before restoring the old contract.
+drop function if exists public.finora_voucher_queue(uuid,uuid,text,text);
+
+-- Restore the pre-candidate voucher lifecycle and queue RPCs.
+\ir ../migrations/20261213110000_finora_voucher_review_finalize.sql
+
+-- Restore the pre-candidate owner-scoped bulk reopen function.
+\ir ../migrations/20261213170000_finora_reopen_org_scope.sql
+
+-- Restore the pre-candidate test-mode/delete/snapshot RPCs and helper ACLs.
+\ir ../migrations/20261213180000_finora_delete_snapshot.sql
+
+-- Remove candidate-only helper overloads after callers have been restored.
+drop function if exists public.finora_post_reversal_event(text,uuid,uuid,text);
+drop function if exists public.finora_voucher_assign_final_number_for(text,uuid,uuid);
+
+-- Fail closed if the old signatures/ACLs were not restored or candidate overloads remain.
+do $$
+begin
+  if to_regprocedure('public.finora_voucher_queue(uuid,text,text)') is null then
+    raise exception 'ROLLBACK_FAILED: legacy finora_voucher_queue signature missing';
+  end if;
+  if to_regprocedure('public.finora_voucher_queue(uuid,uuid,text,text)') is not null then
+    raise exception 'ROLLBACK_FAILED: candidate finora_voucher_queue overload remains';
+  end if;
+  if to_regprocedure('public.finora_post_reversal_event(text,uuid,uuid,text)') is not null then
+    raise exception 'ROLLBACK_FAILED: candidate reversal helper remains';
+  end if;
+  if to_regprocedure('public.finora_voucher_assign_final_number_for(text,uuid,uuid)') is not null then
+    raise exception 'ROLLBACK_FAILED: candidate final-number helper remains';
+  end if;
+  if to_regprocedure('public.finora_reopen_all_posted(uuid,boolean,text,text)') is null then
+    raise exception 'ROLLBACK_FAILED: bulk reopen function missing';
+  end if;
+  if not has_function_privilege('authenticated',
+    'public.finora_voucher_return_to_draft(text,text)','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: authenticated return-to-draft ACL not restored';
+  end if;
+  if has_function_privilege('anon',
+    'public.finora_voucher_return_to_draft(text,text)','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: anon can execute return-to-draft';
+  end if;
+end
+$$;
+
+select 'ROLLBACK_OK: voucher workflow candidate reverted to 20261213110000/13170000/13180000 definitions' as result;
