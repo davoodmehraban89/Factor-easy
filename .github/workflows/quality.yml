@@ -459,7 +459,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$CLI_DATABASE_URL" in
-            *127.0.0.1*:finora_cli_migrations) ;;
+            *127.0.0.1*:5432/finora_cli_migrations) ;;
             *) echo "Refusing non-disposable Supabase CLI target"; exit 2 ;;
           esac
           createdb -h 127.0.0.1 -p 5432 -U postgres finora_cli_migrations
