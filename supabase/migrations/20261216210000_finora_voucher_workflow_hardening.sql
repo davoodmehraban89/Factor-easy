@@ -590,21 +590,8 @@ begin
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
 
   if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
-    if v_rec.source_type='reversal' then
-      if not exists (
-        select 1 from public.records original
-         where original.collection='journalVouchers' and original.id=v_rec.source_id
-           and original.organization_id=v_rec.org and original.owner_id=v_rec.row_owner
-           and original.data->>'status'='draft'
-           and coalesce(original.data->>'reversalVoucherId','')=''
-      ) then
-        raise exception 'FINORA_REVERSAL_ORIGINAL_NOT_REOPENED: ابتدا بازگشایی سازمانی را اجرا کنید';
-      end if;
-      v_source_reset := true;
-    else
-      v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
-      if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
-    end if;
+    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
+    if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
   end if;
 
   insert into public.finora_voucher_events
@@ -684,8 +671,21 @@ begin
   v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
 
   if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
-    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
-    if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
+    if v_rec.source_type='reversal' then
+      if not exists (
+        select 1 from public.records original
+         where original.collection='journalVouchers' and original.id=v_rec.source_id
+           and original.organization_id=v_rec.org and original.owner_id=v_rec.row_owner
+           and original.data->>'status'='draft'
+           and coalesce(original.data->>'reversalVoucherId','')=''
+      ) then
+        raise exception 'FINORA_REVERSAL_ORIGINAL_NOT_REOPENED: ابتدا بازگشایی سازمانی را اجرا کنید';
+      end if;
+      v_source_reset := true;
+    else
+      v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
+      if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
+    end if;
   end if;
 
   insert into public.finora_voucher_events
