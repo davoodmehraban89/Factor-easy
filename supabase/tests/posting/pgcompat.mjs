@@ -170,10 +170,10 @@ create table if not exists public.organization_member_roles (
   role_id text not null, active boolean default true
 );
     create or replace function private.current_organization_ids() returns setof uuid
-    language sql stable security definer set search_path = '' as $
+    language sql stable security definer set search_path = '' as $orgids$
       select m.organization_id from public.organization_members m
        where m.user_id = (select auth.uid()) and m.status = 'active'
-    $$;
+    $orgids$;
     create or replace function private.default_organization_id() returns uuid
     language sql stable security definer set search_path = '' as $$
       select m.organization_id from public.organization_members m
