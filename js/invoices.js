@@ -979,4 +979,4 @@ function renderInvoices(){
 function finoraEnsureInitialInvoiceRow(){const body=document.getElementById('invoice-items-table-body');if(body&&!body.querySelector('tr')&&!document.getElementById('edit-invoice-id')?.value)addInvoiceItemRow()}
 if(typeof window.finoraWhenAppAssetsReady==='function')window.finoraWhenAppAssetsReady(finoraEnsureInitialInvoiceRow);
 else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',finoraEnsureInitialInvoiceRow,{once:true});
-else document.addEventListener('DOMContentLoaded',finoraEnsureInitialInvoiceRow,{once:true});
+else finoraEnsureInitialInvoiceRow();
