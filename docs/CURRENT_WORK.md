@@ -48,27 +48,26 @@
 | P3 — PR triage | دسته‌بندی ۷۴ PR باز | MERGE-READY / NEEDS-REBASE / DEPENDS-ON-MIGRATION / DRAFT-DO-NOT-MERGE / SUPERSEDED؛ فقط بستن superseded با شاهد و comment پیوندی؛ بدون bulk merge. |
 | P4 — پذیرش مالی | چک‌لیست مالک | backup، ترتیب Migration، dry-run، تست چک ۵۰۰/۱۰۰، و demo سه‌نفرهٔ draft→review→final. |
 
-### ۲.۲ اولین کار قابل‌اجرا همین حالا
+### ۲.۲ وضعیت P1 — بازبینی و اصلاح PR #382
 
-**P1-B — اصلاح findingهای مستقل PR #382، روی همان شاخه و بدون تغییر Production.**
+**بازبینی مستقل انجام شد؛ اصلاحات اولیه روی شاخهٔ PR #382 ثبت شده‌اند.** موارد زیر از یافته‌ها به تغییر کد/آزمون تبدیل شده‌اند:
 
-1. قرارداد `runSync()` را یکدست کن: wrapper سازمانی در موفقیت `true` برگرداند، در شکست `syncLastError` را ثبت کند و flush فقط پس از sync موفق و diff خالی اجازهٔ انتقال بدهد.
-2. RPCهای destructive حالت آزمون را به مالک فعال همان سازمان محدود کن؛ `finora_voucher_direct_delete` فقط draft مجاز باشد و نتواند posted/reversed را دور از reopen-first حذف کند.
-3. helper بازنشانی سند منبع را با `owner_id + organization_id + collection + id` محدود کن و تعداد ردیف‌های تغییرکرده را دقیقاً یک بررسی کن.
-4. شمارهٔ draft برگشت را یک‌بار بساز و همان مقدار را در `draftNumber` و فیلد سازگاری `number` ذخیره کن؛ آزمون برابری و مصرف یک‌بارهٔ شمارنده اضافه شود.
-5. `finora_voucher_queue` را به سازمان صریح و عضویت همان سازمان محدود کن؛ ACL و همهٔ فراخوانی‌ها/آزمون‌ها هم‌زمان اصلاح شوند.
-6. برای Migration candidate rollback اجرایی و قابل آزمون بساز؛ متن توضیحی داخل فایل، rollback محسوب نمی‌شود.
-7. دو blocker باقی‌ماندهٔ Phase 1 را هم در محیط disposable ببند: reset سند منبع در bulk reopen باید owner-scoped باشد؛ سند برگشت نباید به mapper اسناد منبع نامعتبر فرستاده شود.
-8. برای هر finding آزمون منفی‌ای اضافه کن که روی head فعلی fail شود، سپس suiteهای PGlite/Browser و CI کامل را روی SHA جدید اجرا کن. PR #382 تا بسته‌شدن همهٔ findingها Draft/HOLD می‌ماند.
+1. قرارداد wrapper سازمانی `runSync()` اکنون `true/false` برمی‌گرداند و `syncLastError` را مدیریت می‌کند؛ آزمون Playwright برای flush موفق سازمانی اضافه شد.
+2. RPCهای destructive حالت آزمون به مالک فعال سازمان محدود شدند؛ حذف مستقیم فقط برای سند `draft` مجاز است؛ آزمون منفی عضو غیرمالک دارای `configure/finalize` اضافه شد.
+3. helper reset منبع، organization-scoped باقی می‌ماند؛ با توجه به کلید واقعی Production یعنی `(organization_id, collection, id)`، اصلاح درست، enforce کردن owner-only در caller و نه افزودن owner_id خیالی به کلید است.
+4. شمارهٔ draft برگشت یک‌بار تخصیص می‌یابد و در هر دو فیلد سازگاری استفاده می‌شود؛ آزمون برابری اضافه شد.
+5. صف گردش اکنون organization صریح می‌گیرد؛ فراخوانی‌ها و آزمون جداسازی صف بین دو سازمان به‌روزرسانی شد.
+6. بازگشایی گروهی برای `sourceType=reversal` mapper سند عملیاتی را صدا نمی‌زند؛ UPDATE به organization و owner همان ردیف محدود و تعداد ردیف تغییرکرده بررسی می‌شود.
+7. rollback اجرایی اضافه شد؛ آزمون disposable اکنون تعریف RPCها را قبل/بعد مقایسه می‌کند و محرمانه‌ماندن helperها را پس از rollback حفظ می‌کند.
+8. آزمون PGlite برای schema واقعی tenant به کلید `organization_id` برگشت؛ تست‌های تاریخی migration/sync قدیمی با fixture تاریخی owner-key اجرا می‌شوند، نه با جعل schema Production.
 
-### ۲.۳ اقدام محدود مالک برای بستن P0
+**CI روی head فعلی هنوز در حال اجراست.** اجرای قبلی، دو مشکل harness/rollback را آشکار کرد؛ اصلاح شدند و commitهای جدید دوباره در CI هستند. تا پایان CI و بررسی شواهد Supabase CLI/PostgREST/JWT، PR #382 همچنان Draft/HOLD و غیرقابل merge/deploy است.
 
-این دو URL را روی همان iPhone و همان شبکه‌ای که ورود در آن شکست خورده باز کن؛ فقط نتیجهٔ بازشدن/نشدن را اعلام کن، نه رمز یا اطلاعات حساب:
+### ۲.۳ وضعیت P0 — ورود مالک
 
-- `https://factoreasy.ir/js/core.js?v=20261110-account-read-v3&finora_diag=688ecfe8-5578-4a48-ac52-483c439f1ac5`
-- `https://factoreasy.ir/manifest.json?finora_diag=688ecfe8-5578-4a48-ac52-483c439f1ac5`
+<badge color="success">PASS — OWNER CONFIRMED</badge>
 
-اگر هر دو باز نشوند، مسیر شبکه تا GitHub Pages مظنون اصلی می‌ماند؛ اگر هر دو باز شوند، مرحلهٔ fetch در Safari/تنظیمات مرورگر باید جداگانه بررسی شود. افزودن AAAA، فعال‌کردن Cloudflare proxy، تغییر DNS یا مهاجرت میزبانی فقط پس از تصمیم صریح مالک انجام می‌شود.
+مالک در ۲۰۲۶-۱۲-۱۷ صریحاً تأیید کرد: «درست شد ورود انجام شد». گیت R16 بسته شد. هیچ تغییر DNS، Cloudflare proxy، میزبانی یا Production برای این نتیجه انجام نشد. صحت شرکت/دادهٔ نمایش‌داده‌شده پس از ورود، در صورت بروز اختلاف، پذیرش مستقل tenant/data خواهد بود.
 
 ## ۳. انجام فنی / وضعیت Issue (نه صف اجرا)
 
