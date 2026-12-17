@@ -157,6 +157,10 @@ for (const file of files) {
           .map(part => [part.split('\\n')[0], part]));
         const changed = [...new Set([...beforeParts.keys(), ...afterParts.keys()])]
           .filter(sig => beforeParts.get(sig) !== afterParts.get(sig));
+        for (const sig of changed) {
+          console.error('ROLLBACK_BEFORE ' + sig + '\\n' + (beforeParts.get(sig) || '<missing>'));
+          console.error('ROLLBACK_AFTER ' + sig + '\\n' + (afterParts.get(sig) || '<missing>'));
+        }
         failures.push({
           file: rollbackFile,
           detail: 'rollback function-definition mismatch: ' + changed.slice(0, 12).join(', ')
