@@ -65,7 +65,7 @@
 
 ### ۲.۳ وضعیت P0 — ورود مالک
 
-<badge color="success">PASS — OWNER CONFIRMED</badge>
+**PASS — OWNER CONFIRMED**
 
 مالک در ۲۰۲۶-۱۲-۱۷ صریحاً تأیید کرد: «درست شد ورود انجام شد». گیت R16 بسته شد. هیچ تغییر DNS، Cloudflare proxy، میزبانی یا Production برای این نتیجه انجام نشد. صحت شرکت/دادهٔ نمایش‌داده‌شده پس از ورود، در صورت بروز اختلاف، پذیرش مستقل tenant/data خواهد بود.
 
