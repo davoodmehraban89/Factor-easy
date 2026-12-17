@@ -93,6 +93,18 @@
         lines.push(STAGE_LABEL[k] || k + ': ' + p95 + 'ms (p95، ' + xs.length + ' نمونه)');
       });
     }
+    // Only fixed local asset basenames are exposed; never include full URLs,
+    // cache-busting parameters, user identifiers, tokens or response bodies.
+    const startup=window.FinoraStartupStatus||{};
+    const safeAssets=(Array.isArray(startup.failedAssets)?startup.failedAssets:[])
+      .map(value=>String(value||'').split('/').pop().split('?')[0])
+      .filter(name=>/^(?:finora-pages-(?:foundation|business|accounting)|finora-extension-bundle)\.js$/.test(name));
+    if(safeAssets.length)lines.push('منابع ناموفق: '+[...new Set(safeAssets)].join('، '));
+    const pending=String(startup.pendingAsset||'').split('/').pop().split('?')[0];
+    if(/^[a-z0-9-]+\.js$/i.test(pending))
+      lines.push('منبع در انتظار: '+pending+(startup.pendingAssetAttempt?' · تلاش '+Number(startup.pendingAssetAttempt):''));
+    if(Number(startup.failedExtensionCount)>0)
+      lines.push('ماژول‌های ضروری ناموفق: '+Number(startup.failedExtensionCount)+' از '+Number(startup.extensionCount||0));
     lines.push('', 'رخدادها:');
     trail.slice(-12).forEach(e => {
       lines.push((e.ms == null ? '—' : e.ms + 'ms') + ' · ' + (STAGE_LABEL[e.stage] || e.stage) + (e.detail ? ' · ' + e.detail : ''));
