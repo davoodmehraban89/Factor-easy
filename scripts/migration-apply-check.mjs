@@ -193,7 +193,7 @@ for (const f of failures) console.log(`FAIL ${f.file}: ${f.detail}`);
 for (const f of preflightFailures) console.log(`BLOCKED ${f.file}: ${f.detail}`);
 
 if (failures.length || preflightFailures.length || rollbackChecks !== 1) {
-  console.error(`\n${failures.length} مهاجرت روی پایگاه‌دادهٔ خالی اجرا نمی‌شود: یک نصب تازهٔ Supabase با همین ترتیب شکست می‌خورد.`);
+  console.error(`\napply/rollback failures=${failures.length}; tracker preflight blockers=${preflightFailures.length}; rollback checks=${rollbackChecks}. Raw psql success is not Supabase CLI tracker acceptance.`);
   process.exit(1);
 }
 console.log('PASS: همهٔ مهاجرت‌ها اجرا شدند و rollback کاندیدا روی پایگاه‌دادهٔ دورریختنی دقیقاً به snapshot قبلی برگشت.');
