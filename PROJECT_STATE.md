@@ -613,3 +613,14 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - main پس از ادغام: `421653e68c6086f54c564d132712c83b10af85b0`. در اولین بازخوانی push checks، static-quality و CodeQL هنوز در حال اجرا بودند؛ نتیجهٔ نهایی باید جداگانه بازخوانی شود.
 - PR #377 به‌دلیل جلو رفتن main دیگر mergeable نیست؛ checkpoint مستندات روی branch تازهٔ مبتنی بر main فعلی بازسازی و به‌صورت PR جایگزین ارائه می‌شود. هیچ history rewrite یا force-push انجام نمی‌شود.
 - اجرای اصلاحات کد از این checkpoint آغاز می‌شود: ابتدا #374 روی مبنای فعلی با آزمون دقیق، سپس #376 همراه بررسی قراردادهای SQL/RPC و رفع blockerهای امنیتی Phase 1. PRهایی که صریحاً Draft/DO NOT MERGE یا وابسته‌اند بدون بستن وابستگی‌ها ادغام نمی‌شوند.
+
+
+## 2026-12-17 — Owner authorization: continue PR #382 remediation and PR completion
+
+- Owner request: «استارت رفع خطاها و اصلاحات و نهایتا تکمیل pr ها رو بزن». This authorizes continued implementation, testing, correction, and evidence-based PR completion; it does not authorize Production rollout or bulk merging of unrelated PRs.
+- Active candidate: PR #382, branch `fix/voucher-workflow-server-authoritative-main-20261216`, base `main` at `552816015e3fb76dc7420f92247cacebb2fd0460`, verified head before this checkpoint `801a9be77447f0c729eb728cab053864309fe9f9`.
+- Exact-head CI run `50037126884`: Security checks SUCCESS; Quality checks FAILURE. Confirmed blockers: sale/ledger test rejected the nested posting update with `FINORA_VOUCHER_TRANSITION_RPC_REQUIRED`; disposable migration apply/rollback comparison found `public.finora_voucher_delete(text,text)` mismatch; static SQL gate MIG-01 found literal newline escapes in candidate migration lines 1189 and 1208.
+- Root-cause evidence: trigger-level `current_query()` sees the inner `finora_post_event` statement, while the source-wrapper check looks only for `finora_post_source_event`/`finora_post_sale`; rollback omitted migration `20261213140000_finora_company_boundary.sql`, which is the latest pre-candidate definition of `finora_voucher_delete`; the MIG-01 check is correctly flagging E-string newline escapes in the candidate migration.
+- Work authorized: fix the nested RPC gate without weakening direct-write protection; restore rollback order; replace literal newline escapes with `chr(10)`; add/adjust regression assertions; rerun exact-head Quality and Security and inspect logs. Reconcile documentation PR #383 after the candidate head and test evidence are current.
+- Safety boundary: all schema/migration/rollback experiments remain on disposable databases. Supabase Production remains read-only. No `db push`, migration repair, Production DDL/DML, Auth/RLS/role/grant change, financial record mutation, DNS/hosting change, or merge/deploy is authorized by this request.
+- PR triage scope: prioritize the active #382/#383 handoff and classify other open PRs by dependency/readiness. Do not bulk-merge or bulk-close unrelated draft, expected-RED, migration-dependent, or superseded PRs.
