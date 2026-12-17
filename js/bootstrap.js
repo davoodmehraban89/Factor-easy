@@ -78,9 +78,16 @@ window.addEventListener('DOMContentLoaded',async()=>{
   const sources=FINORA_EXTENSION_BUNDLE_URL?[FINORA_EXTENSION_BUNDLE_URL]:FINORA_EXTENSION_SCRIPTS;
   const results=await Promise.allSettled(sources.map(finoraLoadScript));
   const failed=results.flatMap((r,i)=>r.status==='rejected'?[sources[i]]:[]);
+  const previousFailedAssets=Array.isArray(window.FinoraStartupStatus.failedAssets)?window.FinoraStartupStatus.failedAssets:[];
+  const failedAssetNames=failed.map(src=>{
+    try{return new URL(src,document.baseURI).pathname.split('/').pop();}
+    catch(_){return '';}
+  }).filter(name=>/^[a-z0-9-]+\.js$/i.test(name));
   Object.assign(window.FinoraStartupStatus,{
     extensionCount:FINORA_EXTENSION_SCRIPTS.length,
     failedExtensionCount:FINORA_EXTENSION_BUNDLE_URL&&failed.length?FINORA_EXTENSION_SCRIPTS.length:failed.length,
+    failedAssets:[...new Set([...previousFailedAssets,...failedAssetNames])].slice(0,8),
+    failedAppAssetCount:failed.length,
     extensionBundle:!!FINORA_EXTENSION_BUNDLE_URL,
     extensionLoadMs:Math.round(performance.now()-started),
     extensionRetryEnabled:true,
