@@ -95,6 +95,7 @@ const snapshotSql = `
 with target(sig) as (values
  ('public.finora_voucher_transition(text,text,text)'),
  ('public.finora_voucher_queue(uuid,text,text)'),
+ ('public.finora_voucher_queue(uuid,uuid,text,text)'),
  ('public.finora_voucher_delete(text,text)'),
  ('public.finora_voucher_return_to_draft(text,text)'),
  ('public.finora_voucher_direct_delete(text,text)'),
@@ -102,13 +103,40 @@ with target(sig) as (values
  ('public.finora_post_event(jsonb)'),
  ('public.finora_voucher_write_guard()'),
  ('public.finora_reopen_all_posted(uuid,boolean,text,text)'),
- ('public.finora_test_mode_set(uuid,text,boolean,text)')
+ ('public.finora_test_mode_set(uuid,text,boolean,text)'),
+ ('public.finora_post_reversal_event(text,uuid,uuid,text)'),
+ ('public.finora_voucher_assign_final_number_for(text,uuid,uuid)'),
+ ('public.finora_assert_numbering_installed()'),
+ ('public.finora_require_org_owner(uuid,text)'),
+ ('public.finora_reopen_plan(uuid)'),
+ ('public.finora_reopen_verify(uuid)'),
+ ('public.finora_test_mode_enabled(uuid,text)'),
+ ('public.finora_require_test_mode(uuid,text,text)'),
+ ('private.finora_post_event_finalize(text,uuid,text,numeric,numeric)')
+),
+resolved as (
+  select t.sig,p.oid,p.proowner,p.proacl
+    from target t
+    left join pg_catalog.pg_proc p
+      on p.oid=pg_catalog.to_regprocedure(t.sig)::oid
 )
 select string_agg(
   sig || chr(31) ||
-  coalesce(pg_get_functiondef(to_regprocedure(sig)::oid),'MISSING'),
+  coalesce(pg_catalog.pg_get_functiondef(oid),'MISSING') || chr(31) ||
+  case when oid is null then 'MISSING'
+       else coalesce((
+         select string_agg(
+           a.grantee::text || ':' || a.grantor::text || ':' ||
+           a.privilege_type || ':' || a.is_grantable::text,
+           ',' order by a.grantee,a.grantor,a.privilege_type,a.is_grantable
+         )
+         from pg_catalog.aclexplode(
+           coalesce(proacl,pg_catalog.acldefault('f',proowner))
+         ) a
+       ),'')
+  end,
   chr(30) order by sig
-) from target
+) from resolved
 `;
 
 function functionSnapshot() {
@@ -168,7 +196,7 @@ for (const file of files) {
           .filter(sig => beforeParts.get(sig) !== afterParts.get(sig));
         failures.push({
           file: rollbackFile,
-          detail: 'rollback function-definition mismatch: ' + changed.slice(0, 12).join(', ')
+          detail: 'rollback function-definition/ACL mismatch: ' + changed.slice(0, 12).join(', ')
         });
       } else {
         rollbackChecks += 1;
