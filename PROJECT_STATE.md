@@ -613,3 +613,32 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - main پس از ادغام: `421653e68c6086f54c564d132712c83b10af85b0`. در اولین بازخوانی push checks، static-quality و CodeQL هنوز در حال اجرا بودند؛ نتیجهٔ نهایی باید جداگانه بازخوانی شود.
 - PR #377 به‌دلیل جلو رفتن main دیگر mergeable نیست؛ checkpoint مستندات روی branch تازهٔ مبتنی بر main فعلی بازسازی و به‌صورت PR جایگزین ارائه می‌شود. هیچ history rewrite یا force-push انجام نمی‌شود.
 - اجرای اصلاحات کد از این checkpoint آغاز می‌شود: ابتدا #374 روی مبنای فعلی با آزمون دقیق، سپس #376 همراه بررسی قراردادهای SQL/RPC و رفع blockerهای امنیتی Phase 1. PRهایی که صریحاً Draft/DO NOT MERGE یا وابسته‌اند بدون بستن وابستگی‌ها ادغام نمی‌شوند.
+
+
+## 2026-12-17 — شواهد گزارش ورود و تفکیک مشکل شبکه از برنامه
+
+### مبنای GitHub و انتشار
+- main بازخوانی‌شده: `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `49864651346`: شش job از جمله static-quality و migration-apply-database موفق.
+- Security run `49864651244`: Release/QA safety invariants و CodeQL موفق؛ Dependency review skipped.
+- Release gate `49866247434` و Deploy gated Pages `49866316433` روی همین SHA موفق. لاگ Deploy، build stamp `763dd5f26471` و Pages build version برابر `552816015e3fb76dc7420f92247cacebb2fd0460` را ثبت می‌کند.
+- خواندن صفحهٔ عمومی نیز `finora-build=763dd5f26471` را برگرداند؛ پس mismatch نسخهٔ منتشرشده با main مشاهده نشد.
+- PR #382 در head `8053f7f546b666587cad1f539a62e22037b09615` باز و Draft است؛ Quality `49894137897` و Security `49894140337` موفق‌اند، اما این موفقیت‌ها blockerهای Phase 1 را نمی‌بندند. PR #373 روی base قدیمی `c362405` است و static-quality روی head فعلی آن RED؛ merge نشود.
+
+### گزارش مالک
+- زمان گزارش: `2026-12-17T06:45:31.643Z` UTC؛ کد `LOGIN_BOOTSTRAP_TIMEOUT`؛ build stamp `763dd5f26471`.
+- `SITE_JS_TIMEOUT` و `MANIFEST_TIMEOUT` هر دو در `12003ms`; `AUTH_OK` در `1640ms`; `REST_HTTP_401` در `1268ms`; `SIMPLE_HTTP_200` در `1632ms`.
+- در `js/login-connectivity.js`، REST root با درخواست GET بدون JWT بررسی می‌شود؛ 401 از این probe صرفاً نشان می‌دهد gateway پاسخ داده است و اثبات خرابی Auth یا دسترسی tenant نیست.
+- دو URL دقیق core.js و manifest، با query شناسهٔ تشخیصی گزارش، از شبکهٔ مستقل پاسخ موفق دادند (حدود 506ms و 719ms). این فقط دسترسی از شبکهٔ آزمون را اثبات می‌کند، نه گوشی/ISP مالک را.
+
+### DNS و میزبان
+- zone دامنه فعال است. apex چهار رکورد A استاندارد GitHub Pages دارد: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`.
+- هر چهار A و رکورد www در حالت DNS-only هستند (`proxied=false`); برای apex رکورد AAAA ثبت نشده است. www به `davoodmehraban89.github.io` اشاره می‌کند اما به apex برمی‌گردد.
+- در درخت main فایل یا registration مربوط به service worker پیدا نشد.
+- شواهد با اختلال مسیر دستگاه/شبکه به GitHub Pages یا محدودیت مرورگر سازگارترند؛ علت نهایی روی دستگاه مالک هنوز **نامعلوم** است. نبود AAAA یک نکتهٔ پیکربندی برای IPv6 است، نه علت اثبات‌شده.
+- هر تغییر DNS، فعال‌کردن Cloudflare proxy، افزودن AAAA یا تغییر میزبان نیازمند تصمیم صریح مالک است؛ هیچ‌کدام در این checkpoint انجام نشد.
+
+### مرزهای پذیرش و Production
+- R16 همچنان **NOT VERIFIED** است؛ فقط ورود واقعی مالک و نمایش شرکت/نمای کاری آن را می‌بندد.
+- Supabase Production همچنان فقط read-only؛ هیچ DDL/DML، db push/repair، Auth/RLS/role/grant، migration یا تغییر دادهٔ مالی انجام نشد.
+- هیچ PR کد ادغام نشد و هیچ Migration اعمال نشد. صف واحد و اولین کار اجرایی فقط در `docs/CURRENT_WORK.md §۲` نگهداری می‌شود.
