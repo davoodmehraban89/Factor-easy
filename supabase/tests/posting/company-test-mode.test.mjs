@@ -479,7 +479,7 @@ async function main() {
     bulkReopen.error || JSON.stringify({original:bulkOriginal?.status,reversal:bulkReversal?.status,
       originalLink:bulkOriginal?.reversalVoucherId,reversalLink:bulkReversal?.reversalOf}));
 
-  await db.query(`select public.finora_test_mode_set($1,$2,true,'حذف سند برگشت پس از بازگشایی')`,[ORG,CO3]);
+  await db.query(`select public.finora_test_mode_set($1,$2,true,'حذف سند برگشت پس از بازگشایی')`,[ORG,CO_BULK]);
   const deleteReversal=await attempt(()=>db.query(
     `select public.finora_voucher_direct_delete('BULK-REV','حذف دستی پس از بازگشایی گروهی') r`));
   const originalAfterReversalDelete=(await db.query(
