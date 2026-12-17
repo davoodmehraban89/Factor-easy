@@ -2,7 +2,9 @@
 
 -- Run ONLY against a disposable database/clone after applying
 -- 20261216210000_finora_voucher_workflow_hardening.sql.
--- This restores the last pre-candidate function definitions and ACLs.
+-- This restores the last pre-candidate function definitions and unchanged ACLs.
+-- For voucher RPCs intentionally hardened by the candidate, it preserves the
+-- safer authenticated-only ACLs and explicitly verifies anon/PUBLIC remain denied.
 -- It does not target or connect to Production.
 
 -- Remove candidate-only trigger before restoring prior RPC definitions.
