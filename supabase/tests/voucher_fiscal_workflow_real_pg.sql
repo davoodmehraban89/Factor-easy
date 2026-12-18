@@ -195,6 +195,57 @@ begin
     end if;
     reset role;
   end loop;
-  raise notice 'PASS: three actors, default/expired grace, justified renewal, reviewed adjustments, official ledger and audit';
+  -- Adjustment review is mandatory even when the company's ordinary review
+  -- policy is disabled. Neither skipping review nor self-review may authorize
+  -- an out-of-period adjustment.
+  reset role;
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  values(preparer,org,'settings','settings',
+    jsonb_build_object('voucherWorkflow',jsonb_build_object('requireReview',false)))
+  on conflict (organization_id,collection,id) do update
+    set data=public.records.data||excluded.data;
+  for variant in 1..2 loop
+    candidate:=voucher||'-no-review-'||variant;
+    perform set_config('request.jwt.claim.sub',preparer::text,true);
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate,
+        jsonb_build_object('id',candidate,'companyId',company,'status','draft','date',prior_year||'/10/15',
+          'fiscalYearId',fiscal,'isAdjustment',true,'adjustmentReason','Required year-end correction',
+          'createdBy',preparer,'totalDebit',137,'totalCredit',137)
+      from public.records where owner_id=preparer and organization_id=org
+        and collection='journalVouchers' and id=voucher;
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate||'-'||(data->>'lineNo'),
+        jsonb_set(data,'{voucherId}',to_jsonb(candidate))
+      from public.records where owner_id=preparer and organization_id=org
+        and collection='journalLines' and data->>'voucherId'=voucher;
+    set local role authenticated;
+    perform public.finora_voucher_transition(candidate,'submit','Submit adjustment with review policy off');
+    if variant=2 then
+      -- This action must not create a valid adjustment approval when the
+      -- preparer attempts to review their own document.
+      perform public.finora_voucher_transition(candidate,'review','Attempted self-review');
+    end if;
+    perform set_config('request.jwt.claim.sub',finalizer::text,true);
+    begin
+      perform public.finora_voucher_transition(candidate,'finalize','Try finalize without independent review');
+      raise exception 'FAIL: adjustment finalized without an independent reviewer (variant %)',variant;
+    exception when others then
+      if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
+    end;
+    reset role;
+    -- The universal trigger must reject the same bypass on source-event paths
+    -- that do not call finora_voucher_transition.
+    perform set_config('request.jwt.claim.sub',preparer::text,true);
+    begin
+      update public.records set data=data||jsonb_build_object('status','posted')
+       where owner_id=preparer and organization_id=org
+         and collection='journalVouchers' and id=candidate;
+      raise exception 'FAIL: universal official-date trigger accepted an unreviewed adjustment';
+    exception when others then
+      if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
+    end;
+  end loop;
+  raise notice 'PASS: three actors, grace, approved adjustments, and mandatory independent adjustment review when requireReview=false';
 end $test$;
 rollback;
