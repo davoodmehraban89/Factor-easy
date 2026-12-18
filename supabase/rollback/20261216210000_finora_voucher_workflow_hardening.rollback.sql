@@ -45,6 +45,7 @@ revoke all on function public.finora_voucher_has_any(uuid,uuid,text,text[]) from
 -- Remove candidate-only helper overloads after callers have been restored.
 drop function if exists public.finora_post_reversal_event(text,uuid,uuid,text);
 drop function if exists public.finora_voucher_assign_final_number_for(text,uuid,uuid);
+drop function if exists public.finora_reset_linked_source(text,text,uuid,uuid,uuid);
 
 -- Fail closed if the old signatures/ACLs were not restored or candidate overloads remain.
 do $$

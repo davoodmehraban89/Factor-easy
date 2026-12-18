@@ -590,7 +590,7 @@ begin
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
 
   if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
-    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
+    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_rec.row_owner,v_uid);
     if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
   end if;
 
@@ -683,7 +683,7 @@ begin
       end if;
       v_source_reset := true;
     else
-      v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_uid);
+      v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_rec.row_owner,v_uid);
       if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
     end if;
   end if;
@@ -930,7 +930,7 @@ begin
 end $fn$;
 
 create or replace function public.finora_reset_linked_source(
-  p_source_type text, p_source_id text, p_organization uuid, p_actor uuid)
+  p_source_type text, p_source_id text, p_organization uuid, p_source_owner uuid, p_actor uuid)
 returns boolean
 language plpgsql
 security definer
@@ -956,7 +956,7 @@ begin
        set data = data || jsonb_build_object('accountingStatus','draft',
           'reopenedAt',now(),'reopenedBy',p_actor)
      where collection='cheques' and id=v_source_id
-       and organization_id=p_organization;
+       and organization_id=p_organization and owner_id=p_source_owner;
     get diagnostics v_rows = row_count;
     return v_rows > 0;
   end if;
@@ -975,14 +975,20 @@ begin
                 from unnest(v_fields) f)
    where collection = v_collection
      and id = p_source_id
-     and (p_organization is null or organization_id = p_organization);
+     and organization_id = p_organization
+     and owner_id = p_source_owner;
 
   get diagnostics v_rows = row_count;
   return v_rows > 0;
 end $fn$;
 
-comment on function public.finora_reset_linked_source(text,text,uuid,uuid) is
-  'سند منبع پیوندی را با فیلد واقعی وضعیت دفتری به draft برمی‌گرداند. مشترک بین حذف و بازگشت.';
+revoke all on function public.finora_reset_linked_source(text,text,uuid,uuid,uuid)
+  from public, anon, authenticated;
+revoke all on function public.finora_reset_linked_source(text,text,uuid,uuid)
+  from public, anon, authenticated;
+
+comment on function public.finora_reset_linked_source(text,text,uuid,uuid,uuid) is
+  'بازنشانی منبع فقط در همان سازمان و با مالک دقیق ردیف سند؛ helper داخلی بدون EXECUTE عمومی.';
 
 -- ---------------------------------------------------------------------------
 -- ۶) بازگشایی گروهی: فقط سازمان/مالک ردیف؛ reversal منبع عملیاتی نیست.

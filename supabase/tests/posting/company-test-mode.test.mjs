@@ -582,6 +582,28 @@ async function main() {
       && (await statusOf('SD5'))?.status === 'posted',
     missingSourceReset || 'سند باید posted باقی بماند');
 
+  // A voucher's source link must never reset a same-tenant row owned by
+  // another user. owner_id is an authority attribute even inside one org.
+  await seedPosted('SD6', {co: CO1});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records set data=data || '{"sourceType":"sale","sourceId":"INV-OWNER-MISMATCH"}'::jsonb
+    where collection='journalVouchers' and id='SD6'`);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'invoices','INV-OWNER-MISMATCH',
+      '{"id":"INV-OWNER-MISMATCH","companyId":"CO-TM1","accountingStatus":"posted","documentStatus":"posted"}'::jsonb)`,
+    [ACCOUNTANT, ORG]);
+  await db.exec('set session_replication_role = origin;');
+  const ownerMismatchReset = (await db.query(
+    `select public.finora_test_try_return('SD6') e`)).rows[0].e;
+  const mismatchedSource = (await db.query(
+    `select data from public.records where collection='invoices' and id='INV-OWNER-MISMATCH'`)).rows[0].data;
+  check('TM-33', 'بازگشایی سند نمی‌تواند منبع متعلق به مالک ردیف دیگری را تغییر دهد',
+    /FINORA_SOURCE_RESET_NOT_CONFIRMED/.test(ownerMismatchReset)
+      && (await statusOf('SD6'))?.status === 'posted'
+      && mismatchedSource.accountingStatus === 'posted'
+      && mismatchedSource.documentStatus === 'posted',
+    ownerMismatchReset || JSON.stringify(mismatchedSource));
+
   // Guard individual reversal transitions: a reversal is reopened/deleted only
   // together with its original through the organization-level operation.
   await setSession(db, {uid: OWNER, license: 'on'});
