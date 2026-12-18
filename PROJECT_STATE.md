@@ -683,3 +683,18 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - PR #374 و #376 در ۱۶ دسامبر بدون merge بسته شده‌اند؛ PR #373 در ۱۷ دسامبر بدون merge بسته شده است. این تغییرات وارد main نشده‌اند و باید جداگانه triage/rebuild شوند.
 - PR #382 تا تکمیل static-quality، بازبینی مستقل، آزمون‌های concurrency و HTTP replay، و پذیرش مالی Draft/HOLD باقی می‌ماند. Phase 2 وابسته شروع نمی‌شود؛ کارهای مستقل امن می‌توانند ادامه یابند.
 - PR #383 سندی هنوز باز است و این checkpoint باید در آن ثبت شود؛ هیچ ادعای merge/deploy برای این نوبت وجود ندارد.
+
+
+## 2026-12-18 — hardening مالک/شرکت در مسیر reopen و آزمون exact-head
+
+- main همچنان `552816015e3fb76dc7420f92247cacebb2fd0460` و protected است؛ PR #382 باز و Draft/HOLD، head `b3e7bb1798b47783cceb4d460469749a825977b6`.
+- یافتهٔ تازه در بازبینی کد: مسیر bulk reopen برای sourceهای غیر cheque با organization و id محدود بود اما owner/company را تطبیق نمی‌داد. اصلاح شد: UPDATE منبع اکنون با organization + owner + company انجام می‌شود و row-count کنترل می‌شود.
+- helper مشترک reset نیز به امضای شش‌آرگومانی ارتقا یافت: source type/id، organization، owner، company و actor. مسیرهای cheque و invoice/purchase/payment/expense هر دو company-scoped هستند. دسترسی مستقیم به helper داخلی revoke است. Rollback overload شش‌آرگومانی و overloadهای کاندید را حذف می‌کند.
+- آزمون‌های منفی جدید: TM-33B (منبع در همان سازمان و مالک اما شرکت متفاوت)، TM-34A (مالک متفاوت در bulk reopen)، TM-34E (شرکت متفاوت در bulk reopen). آزمون‌های موجود TM-33 و TM-34 نیز همراهشان اجرا می‌شوند.
+- یک شکست واقعی گیت در head میانی `d21891e` شناسایی شد: کد خطای تازه `FINORA_SOURCE_RESET_AMBIGUOUS` در debt/test contract ثبت نشده بود. کد با قرارداد موجود `FINORA_SOURCE_NOT_FOUND_OR_AMBIGUOUS` جایگزین شد؛ head بعدی از آن کد جدید استفاده نمی‌کند.
+- آخرین exact-head runها: Quality `50310275276`؛ پنج job پایگاه‌داده شامل migration-apply، D1، C8، identity-wave5a و sale-ledger-stock-integrity موفق‌اند. static-quality در مرحلهٔ مرورگر/پذیرش UI در حال اجراست. Security `50310275342`: Release/QA safety و CodeQL موفق؛ Dependency Review طبق شرط opt-in skipped.
+- روی head قبلی `a2109eb` همهٔ شش job Quality موفق شدند؛ روی همان head disposable migration/tracker `134/134`، rollback و PostgREST/JWT `2/2` موفق بودند. این شواهد را نباید به head جدید نسبت داد تا اجرای exact-head جدید کامل شود.
+- GitHub review مورخ ۲۰۲۶-۱۲-۱۷ توسط مالک مخزن ثبت شده بود؛ بنابراین آن را بازبینی شخص ثالث نمی‌نامیم. بازبینی مستقل واقعی هنوز لازم است.
+- R16 ورود مالک در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ پذیرش داده/tenant جداگانه باقی می‌ماند.
+- هیچ تغییری روی main، Production Supabase، DNS، Auth/RLS/role/grant یا داده مالی انجام نشد.
+- Promotion gate همچنان HOLD: exact-head CI، بازبینی شخص ثالث، concurrency/HTTP replay، و پذیرش حسابداری پیش از merge/deploy لازم‌اند.

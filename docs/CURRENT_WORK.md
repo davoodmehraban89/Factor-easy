@@ -14,7 +14,7 @@
 | CI روی main | Quality run `49864651346`: هر ۶ job موفق؛ Security run `49864651244`: Release/QA safety و CodeQL موفق، Dependency review به‌صورت skipped |
 | Release و Pages | Release gate `49866247434` موفق؛ Deploy gated Pages `49866316433` موفق روی همین SHA؛ build stamp خروجی `763dd5f26471` |
 | سایت عمومی | `factoreasy.ir`، stamp خوانده‌شده `763dd5f26471`؛ با خروجی Pages همان SHA منطبق |
-| PR #382 | باز و Draft/HOLD؛ head `a2109ebc9dfc1bbe9218874d22f77de59a9bff09`؛ Quality `50306950296` در حال اجرا (۵/۶ job موفق، static-quality فعال)؛ Security `50306950630` موفق (CodeQL و release safety؛ dependency review skipped) |
+| PR #382 | باز و Draft/HOLD؛ head `b3e7bb1798b47783cceb4d460469749a825977b6`؛ Quality `50310275276` در حال اجرا (۵ job پایگاه‌داده موفق؛ static-quality در حال اجرا)؛ Security `50310275342` موفق (CodeQL و release/QA safety؛ dependency review skipped) |
 | PR #373 | بسته‌شده بدون merge در ۲۰۲۶-۱۲-۱۷؛ هیچ تغییری وارد main نشد |
 | PR #370 | Draft/WIP و CI قبلی قرمز؛ نامزد ادغام نیست |
 | PR #352 / #291 و زنجیره‌های قدیمی | Draft/وابسته؛ بدون تطبیق dependency ادغام نشوند |
@@ -42,7 +42,7 @@
 
 | اولویت | کار | وضعیت و شرط بسته‌شدن |
 |---|---|---|
-| P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 باز می‌ماند تا مالک دو URL منبع را روی همان iPhone باز کند و سپس ورود واقعی/نمای شرکت را تأیید کند. هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
+| P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
 | P1 — PR #382 | Voucher RPC Security و صحت گردش دفتر | بازبینی مستقل روی head `8053f7f546b666587cad1f539a62e22037b09615` انجام و ۷ finding به‌صورت review در GitHub ثبت شد؛ علاوه بر آن دو blocker قدیمی Phase 1 در reopen/source mapping باز هستند. PR همچنان Draft/HOLD؛ تا اصلاح، آزمون منفی، rollback واقعی و مجوز مستقل rollout، merge/deploy ممنوع. |
 | P2 — Phase 1 | CLI/tracker، duplicate migration، rollback، PostgREST/JWT، Browser، concurrency/replay و security review | BLOCKED؛ هر آزمون روی محیط دورریختنی/clone؛ Production فقط read-only. raw SQL apply یا PGlite جای این شواهد را نمی‌گیرد. |
 | P3 — PR triage | دسته‌بندی ۷۴ PR باز | MERGE-READY / NEEDS-REBASE / DEPENDS-ON-MIGRATION / DRAFT-DO-NOT-MERGE / SUPERSEDED؛ فقط بستن superseded با شاهد و comment پیوندی؛ بدون bulk merge. |
@@ -50,18 +50,18 @@
 
 ### ۲.۲ وضعیت P1 — بازبینی و اصلاح PR #382
 
-**بازبینی مالک و اصلاحات کاندیدا روی شاخهٔ PR #382 ثبت شده‌اند؛ بازبینی مستقل نهایی هنوز لازم است.** وضعیت دقیق head `a2109ebc9dfc1bbe9218874d22f77de59a9bff09` است. موارد زیر از یافته‌ها به تغییر کد/آزمون تبدیل شده‌اند:
+**بازبینی فنی مالک و اصلاحات کاندیدا روی شاخهٔ PR #382 ثبت شده‌اند؛ بازبینی مستقل شخص ثالث هنوز لازم است.** وضعیت دقیق head `b3e7bb1798b47783cceb4d460469749a825977b6` است. موارد زیر از یافته‌ها به تغییر کد/آزمون تبدیل شده‌اند:
 
 1. قرارداد wrapper سازمانی `runSync()` اکنون `true/false` برمی‌گرداند و `syncLastError` را مدیریت می‌کند؛ آزمون Playwright برای flush موفق سازمانی اضافه شد.
 2. RPCهای destructive حالت آزمون به مالک فعال سازمان محدود شدند؛ حذف مستقیم فقط برای سند `draft` مجاز است؛ آزمون منفی عضو غیرمالک دارای `configure/finalize` اضافه شد.
-3. helper reset منبع اکنون هم `organization_id` و هم `owner_id` دقیق ردیف سند را فیلتر می‌کند؛ کلید اصلی Production همچنان `(organization_id, collection, id)` است و `owner_id` صرفاً مرز مالکیت رکورد است. آزمون منفی TM-33 نیز اضافه شد.
+3. helper reset منبع اکنون با `organization_id`، `owner_id` و `companyId` دقیق ردیف سند تطبیق می‌کند؛ بازگشایی گروهی نیز هر سه scope را رعایت می‌کند. آزمون‌های منفی TM-33، TM-33B، TM-34A و TM-34E مرز مالک/شرکت را می‌سنجند.
 4. شمارهٔ draft برگشت یک‌بار تخصیص می‌یابد و در هر دو فیلد سازگاری استفاده می‌شود؛ آزمون برابری اضافه شد.
 5. صف گردش اکنون organization صریح می‌گیرد؛ فراخوانی‌ها و آزمون جداسازی صف بین دو سازمان به‌روزرسانی شد.
 6. بازگشایی گروهی برای `sourceType=reversal` mapper سند عملیاتی را صدا نمی‌زند؛ UPDATE به organization و owner همان ردیف محدود و تعداد ردیف تغییرکرده بررسی می‌شود.
 7. rollback اجرایی در `supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql` وجود دارد؛ job جدید روی DB دورریختنی `rollback_checks=1` را PASS کرده و Supabase CLI tracker نیز `134/134` را پذیرفته است.
 8. آزمون PGlite برای schema واقعی tenant به کلید `organization_id` برگشت؛ تست‌های تاریخی migration/sync قدیمی با fixture تاریخی owner-key اجرا می‌شوند، نه با جعل schema Production.
 
-**وضعیت CI head فعلی:** پنج job پایگاه‌داده موفق؛ `static-quality` هنوز در حال اجراست. Security run موفق است؛ Dependency Review طبق شرط opt-in skipped است. migration apply: 134/134؛ Supabase CLI tracker: 134/134؛ rollback: PASS؛ PostgREST/JWT suite: 2/2 روی سرویس دورریختنی. تا پایان Quality، بازبینی مستقل، concurrency/replay و پذیرش حسابداری، PR #382 Draft/HOLD و غیرقابل merge/deploy می‌ماند.
+**وضعیت CI head فعلی:** Quality run `50310275276`؛ پنج job پایگاه‌داده موفق و `static-quality` در حال اجراست. Security run `50310275342`؛ CodeQL و release/QA safety موفق، Dependency Review به‌علت شرط opt-in skipped است. در head قبلی `a2109eb`، migration apply و tracker 134/134، rollback و PostgREST/JWT 2/2 روی سرویس دورریختنی موفق بودند. آزمون exact-head جدید برای helper شش‌آرگومانی و scope شرکت هنوز نهایی نشده است. PR #382 تا پایان CI، بازبینی شخص ثالث، concurrency/replay و پذیرش حسابداری Draft/HOLD و غیرقابل merge/deploy می‌ماند.
 
 ### ۲.۳ وضعیت P0 — ورود مالک
 
@@ -139,7 +139,7 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 
 ### آنچه این بسته ثابت نمی‌کند
 - هیچ p95 روی دادهٔ چند‌شرکتی بزرگ یا شبکهٔ کند واقعی اندازه‌گیری نشد.
-- پذیرش روی دستگاه مالک **باز** است؛ آزمون موفق با حساب **آزمایشی میزبانی‌شدهٔ مجاز** انجام نشد (حساب در دسترس نبود).
+- پذیرش ورود روی دستگاه مالک **PASS / OWNER-CONFIRMED** در ۲۰۲۶-۱۲-۱۷ است؛ این تأیید، صحت تمام داده‌های مالی یا جداسازی tenant را به‌تنهایی ثابت نمی‌کند.
 
 ## ۵. بند ۵ کتابچه — چاپ A4/A5 و بازیابی بکاپ (انجام‌شده)
 
