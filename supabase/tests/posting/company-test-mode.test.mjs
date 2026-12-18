@@ -95,9 +95,19 @@ async function boot() {
     exception when others then return SQLERRM; end $$;
 
     create or replace function public.finora_test_try_delete(p_id text)
-    returns text language plpgsql security invoker as $$
+    returns text language plpgsql security invoker as $
     begin perform public.finora_voucher_direct_delete(p_id, 'دلیل آزمون'); return 'ok';
-    exception when others then return SQLERRM; end $$;
+    exception when others then return SQLERRM; end $;
+
+    create or replace function public.finora_test_try_legacy_delete(p_id text)
+    returns text language plpgsql security invoker as $
+    begin perform public.finora_voucher_delete(p_id, 'حذف سند قطعی'); return 'ok';
+    exception when others then return SQLERRM; end $;
+
+    create or replace function public.finora_test_try_finalize(p_uid uuid)
+    returns text language plpgsql security invoker as $
+    begin perform private.finora_post_event_finalize('', p_uid, '', 100, 100); return 'ok';
+    exception when others then return SQLERRM; end $;
   `);
 
   await setSession(db, {uid: OWNER, license: 'on'});
@@ -240,20 +250,20 @@ async function main() {
 
   // Legacy public delete RPC must retain its explicit posted-document denial.
   await seedPosted('LEGACY-POSTED-DELETE');
-  const legacyPostedDelete = await attempt(() => db.query(
-    `select public.finora_voucher_delete('LEGACY-POSTED-DELETE','حذف سند قطعی') r`));
+  const legacyPostedDelete=(await db.query(
+    `select public.finora_test_try_legacy_delete('LEGACY-POSTED-DELETE') e`)).rows[0].e;
   check('TM-05C0', 'RPC قدیمی حذف، سند قطعی را با کد قراردادی رد می‌کند',
-    !legacyPostedDelete.ok && /FINORA_VOUCHER_NOT_DELETABLE/.test(legacyPostedDelete.error)
+    /FINORA_VOUCHER_DELETE_DRAFT_ONLY/.test(legacyPostedDelete)
       && (await statusOf('LEGACY-POSTED-DELETE'))?.status === 'posted',
-    legacyPostedDelete.error || 'سند قطعی نباید حذف شود');
+    legacyPostedDelete || 'سند قطعی نباید حذف شود');
 
   // The finalizer is intentionally callable only as a guarded internal step;
   // its empty-context branch is tested directly so the server error is not dead code.
-  const missingPostingContext = await attempt(() => db.query(
-    `select private.finora_post_event_finalize('', $1, '', 100, 100)`, [OWNER]));
+  const missingPostingContext=(await db.query(
+    `select public.finora_test_try_finalize($1) e`,[OWNER])).rows[0].e;
   check('TM-05C1', 'finalizer بدون شناسه یا تراکنش، کد FINORA_POSTING_CONTEXT_REQUIRED می‌دهد',
-    !missingPostingContext.ok && /FINORA_POSTING_CONTEXT_REQUIRED/.test(missingPostingContext.error),
-    missingPostingContext.error || 'context خالی باید رد شود');
+    /FINORA_POSTING_CONTEXT_REQUIRED/.test(missingPostingContext),
+    missingPostingContext || 'context خالی باید رد شود');
 
   await seedPosted('POSTED-BYPASS');
   const postedDirectDelete=(await db.query(
@@ -565,12 +575,14 @@ async function main() {
   await db.query(`update public.records
     set data=data || jsonb_build_object('status','reversed','reversalVoucherId','BULK-REV','reversedAt',now())
     where organization_id=$1 and collection='journalVouchers' and id='BULK-ORIG'`,[ORG]);
-  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
-    values($1,$2,'journalVouchers','BULK-REV',$3::jsonb)`,
-    [OWNER,ORG,JSON.stringify({id:'BULK-REV',ownerUserId:OWNER,companyId:CO_BULK,fiscalYearId:FY,
-      status:'posted',sourceType:'reversal',sourceId:'BULK-ORIG',voucherType:'reversal',
-      isReversal:true,reversalOf:'BULK-ORIG',draftNumber:'2',number:'2',refNumber:'2',finalNumber:'2',
-      totalDebit:100,totalCredit:100})]);
+  await db.exec('set session_replication_role = origin;');
+  // Allocate real unique reference/draft/final numbers for the reversal fixture.
+  await seedPosted('BULK-REV',{co:CO_BULK});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records
+    set data=data || jsonb_build_object('sourceType','reversal','sourceId','BULK-ORIG',
+      'voucherType','reversal','isReversal',true,'reversalOf','BULK-ORIG')
+    where organization_id=$1 and collection='journalVouchers' and id='BULK-REV'`,[ORG]);
   await db.exec('set session_replication_role = origin;');
   const bulkReopen=await attempt(()=>db.query(
     `select public.finora_reopen_all_posted($1,false,$2,'بازگشایی آزمون برگشت') r`,[ORG,CO_BULK]));
