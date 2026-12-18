@@ -770,7 +770,8 @@ async function main() {
     if (flags.metadata) body.push(
       "  perform jsonb_build_object(",
       "    'postedAt', now(),",
-      "    'postedBy', v_uid",
+      "    'postedBy', v_uid,",
+      "    'placeholderMetadata', true",
       "  );");
     if (flags.source) body.push(
       "  perform jsonb_build_object(",
