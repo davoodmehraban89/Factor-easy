@@ -106,6 +106,10 @@ begin
    or public.finora_jalali_key(v_issue)>public.finora_jalali_key(v_fy.data->>'endDate') then
    if coalesce(new.data->>'isAdjustment','false')<>'true'
      or nullif(btrim(coalesce(new.data->>'adjustmentReason','')),'') is null
+     or nullif(new.data->>'createdBy','') is null
+     or nullif(new.data->>'reviewedBy','') is null
+     or new.data->>'reviewedBy'=new.data->>'createdBy'
+     or nullif(new.data->>'adjustmentApprovedBy','') is null
      or new.data->>'adjustmentApprovedBy' is distinct from new.data->>'reviewedBy' then
      raise exception 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED';
    end if;
@@ -290,7 +294,12 @@ begin
        or public.finora_jalali_key(v_fy.data->>'endDate') is null then raise exception 'FINORA_DATE_OUT_OF_PERIOD'; end if;
     if public.finora_jalali_key(v_issue) < public.finora_jalali_key(v_fy.data->>'startDate')
        or public.finora_jalali_key(v_issue) > public.finora_jalali_key(v_fy.data->>'endDate') then
-      if v_rec.is_adjustment is distinct from true or nullif(btrim(v_rec.adjustment_reason),'') is null
+      if v_rec.is_adjustment is distinct from true
+         or nullif(btrim(v_rec.adjustment_reason),'') is null
+         or v_from<>'reviewed'
+         or v_reviewer is null
+         or v_reviewer=v_preparer
+         or nullif(v_rec.adjustment_approved_by,'') is null
          or v_rec.adjustment_approved_by is distinct from v_reviewer::text then
         raise exception 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED';
       end if;
