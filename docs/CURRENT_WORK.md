@@ -11,14 +11,12 @@
 
 ---
 
-## اجرای جاری — ۲۰۲۶-۱۲-۱۸
+## اجرای جاری — ۲۰۲۶-۱۲-۱۹
 
-- دستور مالک: ادامهٔ بدون توقف همهٔ کارهای لازم روی بستهٔ سال مالی و Phase 1، با اجرای پیاپی اصلاح، آزمون، بازبینی و ثبت شواهد.
-- مبنای زنده: PR #382 Draft/Open، head برابر `e7678129be819d3ded4640c15c384d40ee9ae6e6`؛ CI دقیق همین SHA در Quality run `50357609814` و Security run `50357609790` موفق بوده است. متن PR هنوز SHA قدیمی `ba7c5c3` را ادعا می‌کند.
-- نقص بازتولیدپذیر در کد: کنترل تعدیل خارج از دوره باید بازبین غیرخالی و متفاوت از تهیه‌کننده را حتی با `requireReview=false` الزام کند؛ مسیر Trigger منبع و RPC انتقال هر دو باید همین قاعده را اعمال کنند.
-- شاخهٔ اصلاحی ساخته شد: `fix/fiscal-adjustment-independent-review-20261218` از head تأییدشدهٔ #382.
-- مرزها: فقط candidate و PostgreSQL/Supabase disposable؛ Production read-only؛ بدون db push/repair، Merge یا Deploy.
-- اولین بستهٔ اجرایی: بستن خودبازبینی/بازبین غایب تعدیل، افزودن آزمون منفی، سپس اجرای Quality/Security و بررسی rollback واقعی. پس از آن UI و صف Phase 1 ادامه می‌یابد.
+- PR #382 باز و Draft است؛ head: `ca51f7742a572f3c26a9f4a18c80dbbf08191cd6`.
+- Quality run `50372031746`: پنج job دیتابیس موفق؛ static-quality فقط به‌دلیل سقف واژهٔ نقطهٔ شروع شکست خورد (۴۵۲۳/۴۵۰۰). Security run `50372031732` موفق.
+- اصلاح کنترل تعدیل مستقل، آزمون‌های PostgreSQL و فرم ثبت دلیل تعدیل در PR ثبت شده‌اند؛ آزمون UI بعد از آخرین CI اضافه شده و باید دوباره اعتبارسنجی شود.
+- Production فقط read-only؛ بدون Merge، Deploy، db push یا تغییر دادهٔ عملیاتی.
 
 ---
 
@@ -32,12 +30,12 @@
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `421653e68c6086f54c564d132712c83b10af85b0` — squash merge PR #378 |
+| `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` — نوک زنده در ۲۰۲۶-۱۲-۱۹ |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
-| PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
-| PR #376 | باز؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ Quality/Security قبلی موفق؛ باید diff و RPC/Migration compatibility روی مبنای فعلی بازبینی شود |
-| PR #377 | branch قدیمی بعد از ادغام #378 از main عقب است؛ جایگزین مستندات روی branch جدید ساخته می‌شود |
+| PR #374 | بسته، ادغام‌نشده؛ نیازمند تصمیم دربارهٔ بازسازی روی main فعلی |
+| PR #376 | بسته، ادغام‌نشده؛ چرخهٔ RPC باید در صف Phase 1 دوباره triage شود |
+| PR #382 | باز و Draft؛ head `ca51f7742a572f3c26a9f4a18c80dbbf08191cd6`؛ اصلاح مستقل تعدیل خارج از دوره و UI دلیل تعدیل |
 | PR #373 | باز، base قدیمی و Quality قبلی قرمز؛ rebase و تشخیص شکست لازم |
 | PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
 | PR #352 / #291 | Draft و وابسته به پذیرش/وابستگی‌های قبلی؛ ادغام خودکار ممنوع |
@@ -71,13 +69,13 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت اول — PR #374 را روی main فعلی بازسازی، مستقل بازبینی و با CI دقیق ادغام کن.**
+**اولویت اول — PR #382 را تا پذیرش کامل کنترل تعدیل و UI سال مالی پیش ببر؛ سپس گیت‌های Phase 1 را از صف زیر ادامه بده.**
 
-- main فعلی `421653e68c6086f54c564d132712c83b10af85b0` است. #374 روی base قبلی `887c479` ساخته شده؛ تغییر main از آن نقطه تا `f69f8bd` فقط مستندات بود و #378 فقط ابزار CI/Migration را تغییر داد. با این حال، نسخهٔ تازهٔ #374 باید از main فعلی شاخه بگیرد و exact-head CI را بگذراند.
-- دامنهٔ #374: `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js`. هدف: اثر چک ثبت‌شده در ماندهٔ عملیاتی و دفتر طرف‌حساب، جداسازی company، رد سند rejected و بُعد غیر COUNTERPARTY. قبل از ادغام، برگشت چک و جلوگیری از دوباره‌شماری پرداخت/چک را هم در مدل واقعی کنترل کن.
-- پس از CI و بازبینی مستقل، PR قدیمی فقط وقتی بسته می‌شود که PR جایگزین روی main فعلی موجود و قابل ردیابی باشد.
+- head فعال #382 روی main فعلی ساخته شده است. اصلاحات شامل الزام بازبین مستقل برای تعدیل خارج از دوره، رد self-review حتی با `requireReview=false`، آزمون مسیر RPC و Trigger، و ذخیرهٔ دلیل تعدیل در فرم سند دستی است.
+- Quality روی head فعلی به‌دلیل ۲۳ واژه بیش از سقف ۴۵۰۰ شکست خورد؛ پنج job دیتابیس موفق و Security موفق است. پس از اصلاح بودجهٔ متن، اجرای exact-head و تست مرورگر الزامی است.
+- فرم تمدید مهلت مالک و RPC تاریخچهٔ تصمیم‌ها هنوز باز است؛ قبل از UI باید scope سازمان/شرکت/سال، نقش مالک و append-only بودن تصمیم‌ها در قرارداد سرور پیاده شود.
 
-**سپس — PR #376، تکمیل چرخهٔ سه‌مرحله‌ای server-authoritative.**
+**سپس — triage دوبارهٔ PRهای بستهٔ #374 و #376؛ هیچ‌کدام ادغام نشده‌اند.**
 
 - #376 به توابع موجود در Migrationهای main مانند `finora_voucher_transition`، `finora_voucher_return_to_draft`، `finora_voucher_delete` و `finora_voucher_direct_delete` متصل می‌شود؛ وجود فایل Migration در مخزن به معنی نصب آن در Production نیست.
 - کل diff و caller contract، sync flush، fail-closed، atomicity حذف/بازگشایی، SoD، company/org scope، snapshot/audit و برگشت سند باید بازبینی شوند. CI باید روی base/head فعلی تکرار شود.
@@ -99,8 +97,8 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | ساخت PR جایگزین #374 از main فعلی و exact-head CI | اولین اقدام |
-| ۲ | بازبینی مستقل #376 و اتصال آن به قراردادهای SQL موجود | باز |
+| ۱ | بستن UI و exact-head CI برای PR #382؛ تکمیل فرم تمدید و تاریخچهٔ تصمیم مالک | فعال |
+| ۲ | triage و در صورت نیاز بازسازی #374 و #376 از main فعلی | باز |
 | ۳ | ممیزی caller-bound/search_path و overloadهای قدیمی Phase 1 | باز |
 | ۴ | Supabase CLI/tracker و duplicate migration version در disposable | باز |
 | ۵ | rollback واقعی Migration و PostgREST/JWT/Browser/concurrency | باز |
