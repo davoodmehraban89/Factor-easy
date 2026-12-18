@@ -95,17 +95,17 @@ async function boot() {
     exception when others then return SQLERRM; end $$;
 
     create or replace function public.finora_test_try_delete(p_id text)
-    returns text language plpgsql security invoker as $
+    returns text language plpgsql security invoker as $$
     begin perform public.finora_voucher_direct_delete(p_id, 'دلیل آزمون'); return 'ok';
     exception when others then return SQLERRM; end $;
 
     create or replace function public.finora_test_try_legacy_delete(p_id text)
-    returns text language plpgsql security invoker as $
+    returns text language plpgsql security invoker as $$
     begin perform public.finora_voucher_delete(p_id, 'حذف سند قطعی'); return 'ok';
     exception when others then return SQLERRM; end $;
 
     create or replace function public.finora_test_try_finalize(p_uid uuid)
-    returns text language plpgsql security invoker as $
+    returns text language plpgsql security invoker as $$
     begin perform private.finora_post_event_finalize('', p_uid, '', 100, 100); return 'ok';
     exception when others then return SQLERRM; end $;
   `);
