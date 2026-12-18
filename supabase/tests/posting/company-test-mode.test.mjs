@@ -757,7 +757,7 @@ async function main() {
   // Migration patch guards: negative fixtures exercise every fail-closed branch.
   // -----------------------------------------------------------------------
   const migrationSql = M('20261216210000_finora_voucher_workflow_hardening.sql');
-  const patchMatch = migrationSql.match(/do \\$migration\\$[\\s\\S]*?\\$migration\\$;/);
+  const patchMatch = migrationSql.match(/do \$migration\$[\s\S]*?\$migration\$;/);
   const patchBlock = patchMatch?.[0];
   assert.ok(patchBlock, 'Migration patch DO block must be discoverable');
 
@@ -808,7 +808,7 @@ async function main() {
       "  return '{}'::jsonb;",
       "end",
       "$fn$;"
-    ].join('\\n');
+    ].join('\n');
   }
 
   const probeDb = new PGlite();
@@ -856,7 +856,7 @@ async function main() {
 
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
-  console.log(`\\nTOTAL ${results.length} | PASS ${pass} | FAIL ${fail}`);
+  console.log(`\nTOTAL ${results.length} | PASS ${pass} | FAIL ${fail}`);
   if (fail) process.exitCode = 1;
 }
 
