@@ -986,8 +986,6 @@ end $fn$;
 
 revoke all on function public.finora_reset_linked_source(text,text,uuid,uuid,text,uuid)
   from public, anon, authenticated;
-revoke all on function public.finora_reset_linked_source(text,text,uuid,uuid,uuid)
-  from public, anon, authenticated;
 revoke all on function public.finora_reset_linked_source(text,text,uuid,uuid)
   from public, anon, authenticated;
 
