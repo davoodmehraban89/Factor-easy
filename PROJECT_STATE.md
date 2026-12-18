@@ -670,3 +670,16 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Production records primary key was verified read-only as `(organization_id, collection, id)`. The PGlite harness now defaults to this key; historical pre-organization migration suites explicitly opt into the legacy owner-key fixture.
 - Duplicate migration version `20261207000000` was resolved in the candidate branch by assigning the stock privilege migration version `20261207000001`. Production migration history read-only showed no row for either duplicate version.
 - Latest exact-head CI is pending; prior run exposed harness and rollback failures, both addressed in subsequent commits. No merge, Production migration, DNS change, or financial-data write occurred.
+
+
+## 2026-12-18 — ادامهٔ اصلاحات PR #382 و بازخوانی زنده
+
+- main ثابت: `552816015e3fb76dc7420f92247cacebb2fd0460`. PR #382 هنوز Draft است؛ head جدید `a2109ebc9dfc1bbe9218874d22f77de59a9bff09`.
+- اصلاح تازه: helper `finora_reset_linked_source` اکنون هم organization و هم owner ردیف voucher را می‌گیرد و فقط همان ردیف مبدأ را reset می‌کند؛ برای cheque و سایر sourceها یکسان است. EXECUTE عمومی/authenticated از helper داخلی revoke شده؛ rollback نیز drop overload جدید را پوشش می‌دهد. آزمون منفی TM-33 مالک متفاوت در همان سازمان را می‌سنجد.
+- Quality run `50306950296`: پنج job شامل migration-apply، D1، C8، identity-wave5a و sale-ledger-stock-integrity موفق؛ static-quality هنگام ثبت این checkpoint در حال اجراست.
+- Migration evidence روی DB دورریختنی: raw apply `134/134`، `rollback_checks=1` و snapshot برابر؛ Supabase CLI tracker `134/134`. این شواهد صرفاً disposable هستند.
+- Security run `50306950630`: CodeQL و release/QA safety موفق؛ dependency review به‌علت شرط opt-in skipped.
+- Supabase Production دوباره فقط read-only بررسی شد: ۸۳ migration تا `20261212120733`؛ ۷۹۲ رکورد، صفر mismatch بین owner فعال و سازمان، صفر duplicate posted-source group؛ RPCهای voucher هنوز در Production یافت نشدند. هیچ Production write انجام نشد.
+- PR #374 و #376 در ۱۶ دسامبر بدون merge بسته شده‌اند؛ PR #373 در ۱۷ دسامبر بدون merge بسته شده است. این تغییرات وارد main نشده‌اند و باید جداگانه triage/rebuild شوند.
+- PR #382 تا تکمیل static-quality، بازبینی مستقل، آزمون‌های concurrency و HTTP replay، و پذیرش مالی Draft/HOLD باقی می‌ماند. Phase 2 وابسته شروع نمی‌شود؛ کارهای مستقل امن می‌توانند ادامه یابند.
+- PR #383 سندی هنوز باز است و این checkpoint باید در آن ثبت شود؛ هیچ ادعای merge/deploy برای این نوبت وجود ندارد.

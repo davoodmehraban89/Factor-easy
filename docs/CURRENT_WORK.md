@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۱۷ · GitHub، Pages، Cloudflare DNS و Supabase فقط read-only بازخوانی شدند؛ Production و DNS تغییر نکردند.
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۱۸ · GitHub و Supabase Production فقط read-only؛ تغییر کد فقط روی شاخهٔ PR #382؛ هیچ Production/DNS write انجام نشد.
 
 ---
 
@@ -14,11 +14,11 @@
 | CI روی main | Quality run `49864651346`: هر ۶ job موفق؛ Security run `49864651244`: Release/QA safety و CodeQL موفق، Dependency review به‌صورت skipped |
 | Release و Pages | Release gate `49866247434` موفق؛ Deploy gated Pages `49866316433` موفق روی همین SHA؛ build stamp خروجی `763dd5f26471` |
 | سایت عمومی | `factoreasy.ir`، stamp خوانده‌شده `763dd5f26471`؛ با خروجی Pages همان SHA منطبق |
-| PR #382 | باز و Draft/HOLD؛ head `8053f7f546b666587cad1f539a62e22037b09615`؛ Quality `49894137897` و Security `49894140337` موفق؛ ادغام ممنوع تا تکمیل شواهد Phase 1 و مجوز rollout |
-| PR #373 | باز، head `8adc15157a66f3e50616569975aaeda8634aee77`، base قدیمی `c3624051453182c154276bdfaabe0272cd74649d`؛ Quality/static-quality روی head موجود RED؛ بدون rebase و رفع شکست merge نشود |
+| PR #382 | باز و Draft/HOLD؛ head `a2109ebc9dfc1bbe9218874d22f77de59a9bff09`؛ Quality `50306950296` در حال اجرا (۵/۶ job موفق، static-quality فعال)؛ Security `50306950630` موفق (CodeQL و release safety؛ dependency review skipped) |
+| PR #373 | بسته‌شده بدون merge در ۲۰۲۶-۱۲-۱۷؛ هیچ تغییری وارد main نشد |
 | PR #370 | Draft/WIP و CI قبلی قرمز؛ نامزد ادغام نیست |
 | PR #352 / #291 و زنجیره‌های قدیمی | Draft/وابسته؛ بدون تطبیق dependency ادغام نشوند |
-| PRهای باز | ۷۴ مورد؛ triage مرحله‌ای لازم، بدون merge یا close انبوه |
+| PR #374 / #376 | هر دو در ۲۰۲۶-۱۲-۱۶ بسته‌شده بدون merge؛ اصلاحاتشان وارد main نشده‌اند و در صف بازسازی مستقل قرار می‌گیرند |
 | Supabase Production | آخرین بررسی read-only: ۸۳ migration؛ آخرین `20261212120733_finora_working_books`؛ RPCهای جدید voucher در Production یافت نشدند |
 | Migration drift | ۱۳۳ فایل مخزن؛ ۷۵ نسخهٔ مخزن در تاریخچه Production نیست؛ ۲۶ نسخهٔ Production فایل دقیق ندارند؛ نسخهٔ `20261207000000` تکراری |
 | Production/DNS writes | هیچ‌کدام؛ صفر DDL/DML، db push/repair، Auth/RLS/role/grant، داده مالی یا تغییر DNS |
@@ -50,18 +50,18 @@
 
 ### ۲.۲ وضعیت P1 — بازبینی و اصلاح PR #382
 
-**بازبینی مستقل انجام شد؛ اصلاحات اولیه روی شاخهٔ PR #382 ثبت شده‌اند.** موارد زیر از یافته‌ها به تغییر کد/آزمون تبدیل شده‌اند:
+**بازبینی مالک و اصلاحات کاندیدا روی شاخهٔ PR #382 ثبت شده‌اند؛ بازبینی مستقل نهایی هنوز لازم است.** وضعیت دقیق head `a2109ebc9dfc1bbe9218874d22f77de59a9bff09` است. موارد زیر از یافته‌ها به تغییر کد/آزمون تبدیل شده‌اند:
 
 1. قرارداد wrapper سازمانی `runSync()` اکنون `true/false` برمی‌گرداند و `syncLastError` را مدیریت می‌کند؛ آزمون Playwright برای flush موفق سازمانی اضافه شد.
 2. RPCهای destructive حالت آزمون به مالک فعال سازمان محدود شدند؛ حذف مستقیم فقط برای سند `draft` مجاز است؛ آزمون منفی عضو غیرمالک دارای `configure/finalize` اضافه شد.
-3. helper reset منبع، organization-scoped باقی می‌ماند؛ با توجه به کلید واقعی Production یعنی `(organization_id, collection, id)`، اصلاح درست، enforce کردن owner-only در caller و نه افزودن owner_id خیالی به کلید است.
+3. helper reset منبع اکنون هم `organization_id` و هم `owner_id` دقیق ردیف سند را فیلتر می‌کند؛ کلید اصلی Production همچنان `(organization_id, collection, id)` است و `owner_id` صرفاً مرز مالکیت رکورد است. آزمون منفی TM-33 نیز اضافه شد.
 4. شمارهٔ draft برگشت یک‌بار تخصیص می‌یابد و در هر دو فیلد سازگاری استفاده می‌شود؛ آزمون برابری اضافه شد.
 5. صف گردش اکنون organization صریح می‌گیرد؛ فراخوانی‌ها و آزمون جداسازی صف بین دو سازمان به‌روزرسانی شد.
 6. بازگشایی گروهی برای `sourceType=reversal` mapper سند عملیاتی را صدا نمی‌زند؛ UPDATE به organization و owner همان ردیف محدود و تعداد ردیف تغییرکرده بررسی می‌شود.
-7. rollback اجرایی اضافه شد؛ آزمون disposable اکنون تعریف RPCها را قبل/بعد مقایسه می‌کند و محرمانه‌ماندن helperها را پس از rollback حفظ می‌کند.
+7. rollback اجرایی در `supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql` وجود دارد؛ job جدید روی DB دورریختنی `rollback_checks=1` را PASS کرده و Supabase CLI tracker نیز `134/134` را پذیرفته است.
 8. آزمون PGlite برای schema واقعی tenant به کلید `organization_id` برگشت؛ تست‌های تاریخی migration/sync قدیمی با fixture تاریخی owner-key اجرا می‌شوند، نه با جعل schema Production.
 
-**CI روی head فعلی هنوز در حال اجراست.** اجرای قبلی، دو مشکل harness/rollback را آشکار کرد؛ اصلاح شدند و commitهای جدید دوباره در CI هستند. تا پایان CI و بررسی شواهد Supabase CLI/PostgREST/JWT، PR #382 همچنان Draft/HOLD و غیرقابل merge/deploy است.
+**وضعیت CI head فعلی:** پنج job پایگاه‌داده موفق؛ `static-quality` هنوز در حال اجراست. Security run موفق است؛ Dependency Review طبق شرط opt-in skipped است. migration apply: 134/134؛ Supabase CLI tracker: 134/134؛ rollback: PASS؛ PostgREST/JWT suite: 2/2 روی سرویس دورریختنی. تا پایان Quality، بازبینی مستقل، concurrency/replay و پذیرش حسابداری، PR #382 Draft/HOLD و غیرقابل merge/deploy می‌ماند.
 
 ### ۲.۳ وضعیت P0 — ورود مالک
 
