@@ -98,6 +98,7 @@ await err(() => db.query(`select public.finora_voucher_assign_numbers('NO-SUCH')
 // ---- ۵) VOUCHER_NOT_DRAFT — حذف موقت روی سند قطعی
 await as(OWNER);
 await putVoucher('VE-POSTED', {status: 'posted', isReversal: true, reversalOf: 'X'});
+await err(() => db.query(`select public.finora_voucher_delete_draft('VE-POSTED', null)`));
 await err(() => db.query(`select public.finora_voucher_delete('VE-POSTED', null)`));
 
 // ---- ۶) VOUCHER_BORN_POSTED — درج سند posted
@@ -124,8 +125,8 @@ await err(() => db.query(`select public.finora_voucher_transition('VE1','telepor
 // ---- ۹) TRANSITION_INVALID — پرش وضعیت (submitted → posted)
 await as(OWNER);
 await putVoucher('VE2');
-await db.query(`update public.records set data = data || '{"status":"submitted"}'::jsonb where id='VE2'`);
-await err(() => db.query(`select public.finora_voucher_transition('VE2','finalize','دلیل')`));
+await db.query(`update public.records set data = data || '{"status":"posted"}'::jsonb where id='VE2'`);
+await err(() => db.query(`select public.finora_voucher_transition('VE2','submit',null)`));
 
 // ---- ۱۰) REVIEW_REQUIRED — قطعی‌سازی سند بازبینی‌نشده توسط قطعی‌کنندهٔ جدا
 // نکتهٔ کشف‌شده: اگر قطعی‌کننده خودِ تهیه‌کننده باشد، SoD **اول** می‌گیرد
@@ -140,9 +141,10 @@ await as(OUTSIDER);
 await err(() => db.query(`select public.finora_voucher_transition('VE3','finalize','دلیل')`));
 
 // ---- ۱۱) REVERSAL_REASON_REQUIRED — برگشت بدون دلیل
+await putVoucher('VE6', {createdBy: OUTSIDER});
+await db.query(`update public.records set data = data || '{"status":"posted"}'::jsonb where id='VE6'`);
 await as(OWNER);
-await db.query(`update public.records set data = data || '{"status":"posted"}'::jsonb where id='VE3'`);
-await err(() => db.query(`select public.finora_voucher_transition('VE3','reverse','')`));
+await err(() => db.query(`select public.finora_voucher_transition('VE6','reverse','')`));
 
 // ---- ۱۱ب) ORGANIZATION_MEMBERSHIP_REQUIRED — کاربر بیرون از سازمان
 // OUTSIDER تا اینجا عضو ORG بود (برای دیدن کدهای مجوز و SoD). عضویتش حذف
