@@ -122,7 +122,7 @@ await err(() => db.query(`select public.finora_voucher_transition('VE1','telepor
 // بیرونی) باقی می‌ماند و آزمون به‌جای قراردادِ مورد نظر، CAPABILITY می‌گیرد —
 // همین یک‌بار آزمون را گمراه کرد.
 
-// ---- ۹) TRANSITION_INVALID — پرش وضعیت (submitted → posted)
+// ---- ۹) TRANSITION_INVALID — ارسال دوبارهٔ سند قطعی (posted → submitted)
 await as(OWNER);
 await putVoucher('VE2');
 await db.query(`update public.records set data = data || '{"status":"posted"}'::jsonb where id='VE2'`);
