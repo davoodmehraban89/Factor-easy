@@ -659,6 +659,20 @@ async function main() {
       'voucherType','reversal','isReversal',true,'reversalOf','BULK-ORIG')
     where organization_id=$1 and collection='journalVouchers' and id='BULK-REV'`,[ORG]);
   await db.exec('set session_replication_role = origin;');
+
+  // A source row in the same organization but owned by another member must
+  // not be reset by a voucher owned by OWNER during the organization reopen.
+  await seedPosted('BULK-OWNER-SOURCE-MISMATCH',{co:CO_BULK});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records
+    set data=data || jsonb_build_object('sourceType','sale','sourceId','INV-BULK-OWNER-MISMATCH')
+    where organization_id=$1 and collection='journalVouchers' and id='BULK-OWNER-SOURCE-MISMATCH'`,[ORG]);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'invoices','INV-BULK-OWNER-MISMATCH',
+      '{"id":"INV-BULK-OWNER-MISMATCH","companyId":"CO-TM-BULK","accountingStatus":"posted","documentStatus":"posted"}'::jsonb)`,
+    [ACCOUNTANT,ORG]);
+  await db.exec('set session_replication_role = origin;');
+
   const bulkReopen=await attempt(()=>db.query(
     `select public.finora_reopen_all_posted($1,false,$2,'بازگشایی آزمون برگشت') r`,[ORG,CO_BULK]));
   const bulkOriginal=(await db.query(
@@ -670,6 +684,14 @@ async function main() {
       && !bulkOriginal?.reversalVoucherId && !bulkReversal?.reversalOf,
     bulkReopen.error || JSON.stringify({original:bulkOriginal?.status,reversal:bulkReversal?.status,
       originalLink:bulkOriginal?.reversalVoucherId,reversalLink:bulkReversal?.reversalOf}));
+
+  const bulkOwnerMismatchSource=(await db.query(
+    `select data from public.records where organization_id=$1 and collection='invoices'
+      and id='INV-BULK-OWNER-MISMATCH'`,[ORG])).rows[0]?.data;
+  check('TM-34A','بازگشایی گروهی منبع متعلق به مالک دیگری در همان سازمان را تغییر نمی‌دهد',
+    bulkReopen.ok && bulkOwnerMismatchSource?.accountingStatus==='posted'
+      && bulkOwnerMismatchSource?.documentStatus==='posted',
+    bulkReopen.error || JSON.stringify(bulkOwnerMismatchSource));
 
   await db.query(`select public.finora_test_mode_set($1,$2,true,'حذف سند برگشت پس از بازگشایی')`,[ORG,CO_BULK]);
   const deleteReversal=await attempt(()=>db.query(

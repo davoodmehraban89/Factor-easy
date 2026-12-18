@@ -1132,9 +1132,16 @@ begin
                         from unnest(v_fields) f)
            where collection = v_collection
              and id = v_row.data->>'sourceId'
-             and organization_id = p_organization;
-
-          if found then v_sources := v_sources + 1; else v_skipped := v_skipped + 1; end if;
+             and organization_id = p_organization
+             and owner_id = v_row.owner_id;
+          get diagnostics v_rows = row_count;
+          if v_rows = 1 then
+            v_sources := v_sources + 1;
+          elsif v_rows = 0 then
+            v_skipped := v_skipped + 1;
+          else
+            raise exception 'FINORA_SOURCE_RESET_AMBIGUOUS';
+          end if;
         end if;
       end if;
 
