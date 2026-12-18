@@ -152,4 +152,38 @@ assert.equal(moveCount,1,`expected 1 stock movement, found ${moveCount}`);
 assert.equal(sourceState,'posted',`source accounting state is ${sourceState}`);
 assert.equal(balanced,'t','concurrent source-post journal is not balanced');
 console.log('PASS PostgREST/JWT: two concurrent authorized sale RPCs produce one posted voucher, one stock movement and one balanced ledger');
-console.log('TOTAL 3 | PASS 3 | FAIL 0');
+// Concurrent outbound requests with different idempotency keys must not both
+// consume the same remaining stock. The prior successful sale leaves ITEM-B=5.
+const outIds = ['POSTGREST-OUT-A-' + randomUUID(),'POSTGREST-OUT-B-' + randomUUID()];
+const outPayload = id => ({p_payload:{
+  warehouseCode:'WH-I',itemCode:'ITEM-B',kind:'out',qty:4,date:'1405/02/01',
+  sourceType:'sale',sourceId:id,idempotencyKey:id
+}});
+const outResults = await Promise.all(outIds.map(id=>rpc('finora_stock_move',outPayload(id))));
+assert.equal(outResults.filter(x=>x.status===200&&x.body?.ok===true).length,1,
+  `exactly one competing stock issue must succeed: ${JSON.stringify(outResults)}`);
+assert.equal(outResults.filter(x=>x.status>=400&&/FINORA_STOCK_INSUFFICIENT/.test(JSON.stringify(x.body))).length,1,
+  `the second competing stock issue must fail for insufficient stock: ${JSON.stringify(outResults)}`);
+const itemBAfterRace = dbScalar(`select coalesce((select qty from public.finora_stock_position('WH-I','ITEM-B')),0)`);
+assert.equal(Number(itemBAfterRace),1,`warehouse lock allowed an invalid negative balance: ${itemBAfterRace}`);
+console.log('PASS PostgREST/JWT: competing outbound requests serialize and cannot overspend warehouse stock');
+
+// Reusing an idempotency key with a different payload is a conflict, not a
+// silent replay of a movement with different quantity.
+const mismatchKey = 'POSTGREST-IDEM-MISMATCH-' + randomUUID();
+const firstMovement = await rpc('finora_stock_move',{p_payload:{
+  warehouseCode:'WH-I',itemCode:'ITEM-B',kind:'in',qty:1,unitCost:100,
+  date:'1405/02/01',sourceType:'adjustment',sourceId:'IDEM-MISMATCH',idempotencyKey:mismatchKey
+}});
+assert.equal(firstMovement.status,200,`initial idempotent movement failed: ${JSON.stringify(firstMovement.body)}`);
+const mismatchedReplay = await rpc('finora_stock_move',{p_payload:{
+  warehouseCode:'WH-I',itemCode:'ITEM-B',kind:'in',qty:2,unitCost:100,
+  date:'1405/02/01',sourceType:'adjustment',sourceId:'IDEM-MISMATCH',idempotencyKey:mismatchKey
+}});
+assert.ok(mismatchedReplay.status>=400&&/FINORA_VERSION_CONFLICT/.test(JSON.stringify(mismatchedReplay.body)),
+  `different payload reused an idempotency key: ${JSON.stringify(mismatchedReplay)}`);
+const mismatchRows = Number(dbScalar(`select count(*) from public.finora_stock_movements
+  where owner_id='${ownerId}' and idempotency_key='${mismatchKey}'`));
+assert.equal(mismatchRows,1,`idempotency mismatch created ${mismatchRows} rows`);
+console.log('PASS PostgREST/JWT: idempotency keys reject changed movement payloads');
+console.log('TOTAL 5 | PASS 5 | FAIL 0');

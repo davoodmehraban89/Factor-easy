@@ -112,7 +112,8 @@ with target(sig,compare_acl) as (values
  ('public.finora_reopen_verify(uuid)',true),
  ('public.finora_test_mode_enabled(uuid,text)',true),
  ('public.finora_require_test_mode(uuid,text,text)',true),
- ('private.finora_post_event_finalize(text,uuid,text,numeric,numeric)',true)
+ ('private.finora_post_event_finalize(text,uuid,text,numeric,numeric)',true),
+ ('public.finora_stock_move(jsonb)',true)
 ),
 resolved as (
   select t.sig,t.compare_acl,p.oid,p.proowner,p.proacl

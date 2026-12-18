@@ -138,4 +138,80 @@ begin
 end
 $$;
 
+create or replace function public.finora_stock_move(p_payload jsonb)
+returns jsonb
+language plpgsql security invoker set search_path = public
+as $
+declare
+  v_uid    uuid := auth.uid();
+  v_wh     text := p_payload->>'warehouseCode';
+  v_item   text := p_payload->>'itemCode';
+  v_kind   text := p_payload->>'kind';
+  v_qty    numeric := nullif(p_payload->>'qty','')::numeric;
+  v_cost   numeric := nullif(p_payload->>'unitCost','')::numeric;
+  v_date   text := p_payload->>'date';
+  v_idem   text := p_payload->>'idempotencyKey';
+  v_company text;
+  v_existing uuid;
+  v_avail  numeric;
+  v_id     uuid;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+
+  if v_kind is null or v_kind not in ('opening','in','out','adjustment_in','adjustment_out','transfer_in','transfer_out') then
+    raise exception 'FINORA_STOCK_KIND_INVALID: %', coalesce(v_kind,'null');
+  end if;
+
+  if coalesce(v_qty,0) <= 0 then
+    raise exception 'FINORA_STOCK_QTY_INVALID: qty must be positive (direction comes from kind)';
+  end if;
+
+  if v_date is null or v_date !~ '^[0-9]{4}/[0-9]{2}/[0-9]{2}
+ then
+    raise exception 'FINORA_DATE_FORMAT: %', coalesce(v_date,'null');
+  end if;
+
+  if v_kind in ('in','opening','adjustment_in','transfer_in') and v_cost is null then
+    raise exception 'FINORA_STOCK_COST_REQUIRED: incoming movement needs unitCost';
+  end if;
+
+  select company_id into v_company from public.finora_warehouses w
+  where w.owner_id = v_uid and w.code = v_wh and w.active limit 1;
+  if v_company is null then
+    raise exception 'FINORA_WAREHOUSE_UNKNOWN: %', v_wh;
+  end if;
+
+  -- idempotency: اگر همین کلید قبلاً ثبت شده، همان حرکت برگردانده می‌شود
+  if v_idem is not null then
+    select id into v_existing from public.finora_stock_movements s
+    where s.owner_id = v_uid and s.idempotency_key = v_idem limit 1;
+    if v_existing is not null then
+      return jsonb_build_object('ok', true, 'movementId', v_existing, 'duplicate', true);
+    end if;
+  end if;
+
+  -- موجودی منفی ممنوع (بدون قفل‌های خیالی؛ محاسبه از همان ردیف‌ها)
+  if v_kind in ('out','adjustment_out','transfer_out') then
+    select p.qty into v_avail from public.finora_stock_position(v_wh, v_item) p;
+    if coalesce(v_avail,0) < v_qty then
+      raise exception 'FINORA_STOCK_INSUFFICIENT: available % requested %', coalesce(v_avail,0), v_qty;
+    end if;
+  end if;
+
+  insert into public.finora_stock_movements(
+    owner_id, company_id, warehouse_code, item_code, kind, qty, unit_cost, v_date,
+    source_type, source_id, idempotency_key)
+  values (v_uid, v_company, v_wh, v_item, v_kind, v_qty, v_cost, v_date,
+          p_payload->>'sourceType', p_payload->>'sourceId', v_idem)
+  returning id into v_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'movementId', v_id,
+    'duplicate', false,
+    'position', (select jsonb_build_object('qty', p.qty, 'avgCost', p.avg_cost, 'value', p.value_total)
+                 from public.finora_stock_position(v_wh, v_item) p)
+  );
+end $;
+
 select 'ROLLBACK_OK: voucher workflow candidate reverted to 20261213110000/13170000/13180000 definitions' as result;
