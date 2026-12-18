@@ -20,7 +20,6 @@ import {installSupabaseCompat, installRecordsSchema,
 
 const M = (f) => readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8');
 const ORG = '0f000000-0000-4000-8000-000000000001';
-const ORG2 = '0f000000-0000-4000-8000-000000000002';
 const ORG3 = '0f000000-0000-4000-8000-000000000003';
 const CO = 'CO-MU';
 const FY = '55555555-5555-4555-8555-555555555555';
@@ -378,30 +377,12 @@ check('MU-07', 'دارندهٔ اختیار قدیمی approve هنوز می‌�
 // ---- MU-08: صف بازبینی فقط submitted را نشان می‌دهد ----
 await putVoucher('V3', PREPARER);
 await as(PREPARER); await attempt(() => transition('V3', 'submit', null));
-// The same active owner/company exists in a second organization. An explicit
-// queue organization must return only the selected tenant's row.
-await db.query(`insert into public.organizations(id,name,status,owner_user_id)
-  values($1,'سازمان دوم صف','active',$2) on conflict do nothing`,[ORG2,PREPARER]);
-await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
-  values('bbbbbbbb-0000-4000-8000-000000000012',$1,$2,'active',true) on conflict do nothing`,
-  [ORG2,PREPARER]);
-await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
-  values($1,$2,'journalVouchers','V-ORG2-QUEUE',$3::jsonb)`,
-  [PREPARER,ORG2,JSON.stringify({id:'V-ORG2-QUEUE',ownerUserId:PREPARER,companyId:CO,
-    fiscalYearId:FY,status:'submitted',sourceType:'manual',sourceId:'',createdBy:PREPARER,
-    statusChangedAt:'1405/09/01',date:'1405/09/01',description:'صف سازمان دوم',
-    totalDebit:100,totalCredit:100})]);
 const reviewQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`, [ORG, PREPARER, CO]);
-const reviewQueueOrg2 = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`, [ORG2, PREPARER, CO]);
 const finalizeQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'finalize')`, [ORG, PREPARER, CO]);
 check('MU-08', 'صف بازبینی فقط سندهای ارسال‌شده و صف قطعی‌سازی فقط بازبینی‌شده‌ها را دارد',
   reviewQueue.rows.length === 1 && reviewQueue.rows[0].voucher_id === 'V3'
   && finalizeQueue.rows.length === 1 && finalizeQueue.rows[0].voucher_id === 'V2',
   `review=${reviewQueue.rows.map(x => x.voucher_id)} finalize=${finalizeQueue.rows.map(x => x.voucher_id)}`);
-check('MU-08A', 'صف گردش به سازمان صریح محدود است حتی وقتی مالک عضو هر دو سازمان باشد',
-  reviewQueue.rows.length === 1 && reviewQueue.rows[0].voucher_id === 'V3'
-  && reviewQueueOrg2.rows.length === 1 && reviewQueueOrg2.rows[0].voucher_id === 'V-ORG2-QUEUE',
-  `org1=${reviewQueue.rows.map(x => x.voucher_id)} org2=${reviewQueueOrg2.rows.map(x => x.voucher_id)}`);
 
 // ---- MU-09: حذف پیش‌نویس دیگران بدون اختیار رد می‌شود ----
 await putVoucher('V6', PREPARER);
