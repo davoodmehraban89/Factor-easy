@@ -43,7 +43,7 @@
 | اولویت | کار | وضعیت و شرط بسته‌شدن |
 |---|---|---|
 | P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
-| P1 — PR #382 | Voucher RPC Security، stock concurrency و fiscal finalization | head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`؛ Migration/CLI 135/135، fiscal acceptance و rollback موفق؛ Security موفق؛ Quality در Real DOM smoke است. PR Draft/HOLD. |
+| P1 — PR #382 | Voucher RPC Security، stock concurrency و fiscal finalization | head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`؛ Quality ۶/۶ و Security موفق؛ Migration/CLI 135/135؛ fiscal acceptance و rollback موفق. PR Draft/HOLD. |
 | P2 — Phase 1 | PostgREST/JWT، Browser، concurrency/replay، caller-bound/search_path و بازبینی مستقل | بخشی از شواهد disposable موفق؛ ممیزی امنیتی مستقل و پذیرش حسابداری هنوز باز. Production فقط read-only. |
 | P3 — PR triage | دسته‌بندی PRهای باز | #374 با #381 جایگزین و ادغام شد؛ #376 با #382 superseded؛ #370 همچنان Draft/WIP و قابلیت fiscal آن در #382 بازسازی افزایشی شده است. بدون bulk merge. |
 | P4 — پذیرش مالی | چک‌لیست مالک | backup، ترتیب Migration، dry-run، تست چک ۵۰۰/۱۰۰، و demo سه‌نفرهٔ draft→review→final. |
@@ -58,7 +58,7 @@
 - آزمون واقعی PostgreSQL: migration apply `135/135`؛ Supabase CLI tracker `135/135`؛ سه‌نقشی سال مالی، مهلت پیش‌فرض/منقضی، تمدید مالک، تعدیل تأییدشده، دفتر رسمی و audit موفق.
 - Rollback روی DB دورریختنی اجرا شد و transition function، constraintهای capabilities و trigger تاریخ رسمی را بازگرداند؛ هیچ artifact مربوط به fiscal باقی نماند.
 - Error-code contract checker اکنون SQL server tests را نیز می‌خواند؛ کدهای تازهٔ grace، adjustment، fiscal lock و immutable audit در SQL test تحریک می‌شوند.
-- Security run `50355482847` موفق (CodeQL و release/QA safety؛ Dependency Review طبق opt-in skipped). Quality run `50355482849` هنوز در مرحلهٔ Real DOM smoke است؛ تا اتمام مرورگر، exact-head Quality سبز اعلام نمی‌شود.
+- Security run `50355482847` موفق (CodeQL و release/QA safety؛ Dependency Review طبق opt-in skipped). Quality run `50355482849` هر ۶ job موفق؛ DOM ۳۲۴، login ۱۵، F02 ۹ و About/support ۵ آزمون موفق. Security run `50355482847` موفق.
 - بازبینی مستقل شخص ثالث، پذیرش حسابداری/چندکاربره و تأیید نهایی مالک همچنان لازم‌اند. Production فقط read-only؛ هیچ db push، merge یا deploy انجام نشده است.
 
 ### ۲.۳ وضعیت P0 — ورود مالک
@@ -219,3 +219,15 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 - migration apply: `134/134`; rollback snapshot: `rollback_checks=1`; Supabase CLI tracker: `134/134`.
 - Security `50314290347`: CodeQL و Release/QA safety موفق؛ Dependency Review به‌علت opt-in skipped.
 - PR #382 همچنان Draft/HOLD؛ بازبینی مستقل شخص ثالث و پذیرش حسابداری لازم است. CI سبز مجوز merge/deploy یا Production migration محسوب نمی‌شود.
+
+
+### 2026-12-18 — exact-head acceptance complete for PR #382
+
+- Exact head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`.
+- Quality run `50355482849`: 6/6 jobs success. Static quality: DOM/Playwright 324 passed; login acceptance on generated Pages 15 passed; F02 access control 9 passed; About/support 5 passed; error-code contract 3/3 passed.
+- Security run `50355482847`: CodeQL and release/QA safety success; Dependency Review skipped by opt-in condition.
+- Database jobs: sale-ledger-stock-integrity, migration-apply-database, identity-wave5a, d1-request and c8-policy all success.
+- Migration apply 135/135; Supabase CLI tracker 135/135; rollback_checks=1.
+- Fiscal PostgreSQL acceptance: three actors, default/expired grace, owner-only reasoned extension, locked-year rejection, reviewed adjustment, official trial balance and immutable audit passed.
+- Fiscal rollback restored previous transition definition, capability constraints and official-date trigger; no fiscal candidate artifacts remained.
+- PR #382 remains Draft/HOLD pending independent third-party review, accounting acceptance and explicit promotion authorization. Production remains read-only.

@@ -731,3 +731,14 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Error-code contract checker now includes SQL tests; explicit SQL scenarios exercise grace-closed, adjustment-approval, fiscal-year-lock and audit-immutability errors.
 - Security run `50355482847` succeeded (CodeQL and release/QA safety; dependency review skipped by opt-in). Quality run `50355482849` still in Real DOM smoke; do not report exact-head Quality complete until browser and remaining checks finish.
 - Production remains read-only. No migration db push/repair, Production DDL/DML, Auth/RLS/role/grant changes, financial data mutation, merge, or deployment occurred.
+
+
+### 2026-12-18 — PR #382 exact-head CI completed
+
+- Exact head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`; Quality `50355482849` all 6 jobs succeeded.
+- DOM/Playwright 324 passed; real generated Pages login 15 passed; F02 9 passed; About/support 5 passed; error-code contract 3/3 passed.
+- Security `50355482847`: CodeQL and release/QA safety succeeded; dependency review skipped by opt-in condition.
+- Real PostgreSQL sale/ledger/stock 28/28 and PostgREST/JWT 5/5 passed, including concurrent same-source sale idempotency, stock overdraw prevention, and payload-aware replay rejection.
+- Migration apply 135/135; Supabase CLI tracker 135/135; rollback snapshot checks 1.
+- Fiscal-year acceptance and rollback passed on disposable PostgreSQL: three actors, grace defaults/expiry/owner renewal, locked-year rejection, approved adjustments, official ledger/audit, and restoration of pre-candidate transition/constraints/trigger.
+- PR #382 remains Draft/HOLD pending independent review, accounting acceptance, and separate promotion authorization. Production remained read-only; no merge or deployment occurred.
