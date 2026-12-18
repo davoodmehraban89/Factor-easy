@@ -18,6 +18,7 @@ begin
   raise exception 'FAIL: original official-date trigger was not restored';
  end if;
  if to_regprocedure('public.finora_set_voucher_grace(uuid,text,text,date,text)') is not null
+    or to_regprocedure('public.finora_list_voucher_grace(uuid,text,text)') is not null
     or to_regprocedure('public.finora_jalali_date(date)') is not null then
   raise exception 'FAIL: fiscal candidate helper functions survived rollback';
  end if;
