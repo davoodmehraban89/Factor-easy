@@ -1067,3 +1067,42 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
 - **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
 - R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
+
+
+## 2026-12-17 — P0 login: exact device report, Pages readback and DNS evidence
+
+- Baseline: `main=552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Main CI: Quality `49864651346` (6/6 jobs success); Security `49864651244` (CodeQL and Release/QA safety success; Dependency review skipped).
+- Release gate `49866247434` success; Deploy gated Pages `49866316433` success. Deploy log: Pages build stamp `763dd5f26471`, Pages build version `552816015e3fb76dc7420f92247cacebb2fd0460`. Public page meta readback returned the same stamp.
+- Owner screenshot: `LOGIN_BOOTSTRAP_TIMEOUT`; `SITE_JS_TIMEOUT=12003ms`; `MANIFEST_TIMEOUT=12003ms`; `AUTH_OK=1640ms`; `REST_HTTP_401=1268ms`; `SIMPLE_HTTP_200=1632ms`.
+- The REST 401 is from an unauthenticated GET to the REST root; it confirms gateway response only and is not evidence of failed Auth or tenant RLS.
+- Exact core.js and manifest URLs including the report's `finora_diag` query were fetched successfully from an independent network (approximately 506ms and 719ms). This does not verify the owner's mobile network.
+- Cloudflare DNS readback: four correct GitHub Pages A records, DNS-only (`proxied=false`); no apex AAAA; www CNAME redirects back to apex. No service-worker registration/file was found in the repository. Most likely remaining category is the owner's network/browser path to GitHub Pages, not a missing artifact; final cause is unverified.
+- PR #382 remains Draft/HOLD at `8053f7f546b666587cad1f539a62e22037b09615`; Quality `49894137897` and Security `49894140337` success do not satisfy Phase 1 blockers. PR #373 remains on old base `c362405`, static-quality RED, not merge-ready.
+- R16 remains NOT VERIFIED pending owner-device login and company/workspace confirmation. No Production writes, DNS changes, hosting changes, PR merges or migrations were performed in this checkpoint.
+- Next runnable item: independently review PR #382 and build the disposable-DB evidence package. The single live queue is `docs/CURRENT_WORK.md §2`.
+
+
+## 2026-12-17 — Independent review of PR #382 (BLOCKED / HOLD)
+
+- Reviewed exact PR head `8053f7f546b666587cad1f539a62e22037b09615` (12 changed files). Quality `49894137897` and Security `49894140337` are green on that SHA; the PR remains Draft/HOLD.
+- Submitted seven review findings: organization `runSync()` wrapper returns undefined on success; destructive test-mode RPCs do not enforce active-owner authorization; direct delete lacks a draft-only status guard; linked-source reset is not owner-scoped; reversal consumes draft numbering twice; queue RPC lacks explicit organization scope; migration rollback is prose, not executable.
+- Also confirmed two pre-existing Phase 1 blockers: bulk reopen source reset omits owner scope, and reversal vouchers can be passed into a source-type mapper with no reversal mapping.
+- Existing evidence limits: PGlite multi-user/test-mode, fake-server browser tests, and raw PostgreSQL migration apply do not prove Supabase CLI/tracker behavior, executable rollback, PostgREST/JWT, production browser, or source concurrency/replay.
+- No Production database, Auth/RLS/roles/grants, financial records, DNS, or hosting writes were performed. PR #382 remains unmerged and un-deployed.
+- Documentation PR #383 initially passed Quality `49996196655` and Security `49996196413`; its head was subsequently updated to include the review result, so CI must be checked again for the new head.
+- R16 owner-device login remains NOT VERIFIED. The single live queue is `docs/CURRENT_WORK.md §2`.
+
+
+## 2026-12-17 — R16 owner confirmation and PR #382 remediation
+
+- R16: **PASS / OWNER-CONFIRMED** after the owner's explicit successful-login confirmation.
+- Independent PR #382 review findings were converted into code/test changes on the candidate branch: organization sync return contract, owner-only test-mode reopen/delete, draft-only direct deletion, one-time reversal number allocation, explicit organization queue, reversal-safe bulk reopen, executable rollback and production-faithful tenant-key fixtures.
+- Production `records` key was read-only verified as `(organization_id, collection, id)`; old migration/sync suites use an explicit legacy owner-key fixture only where they replay historical pre-organization migrations.
+- Duplicate repository migration version `20261207000000` was split in the candidate branch by renaming the stock privileges migration to `20261207000001`; neither old duplicate version was present in the read-only Production migration history.
+- CI on the latest candidate head is pending. No Production writes, migration application, DNS change, merge, or deployment occurred.
+
+
+### Login PR cleanup — 2026-12-17
+- PR #373, #384, and #385 were closed as superseded after the owner confirmed login success on the deployed main build.
+- None of those login candidate branches was merged or deployed. Their commits and review history remain available; reopen only if a fresh device/network trace reproduces the failure.
