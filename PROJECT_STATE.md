@@ -650,3 +650,13 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Confirmed code-level risk: out-of-period adjustment validation compares approval and reviewer values but does not independently require a non-null reviewer distinct from the preparer. With company `requireReview=false`, self-review or missing review must still be rejected for adjustments. Apply the same invariant in the universal source-post trigger and the transition RPC.
 - Work branch created from the verified #382 head: `fix/fiscal-adjustment-independent-review-20261218`. No Production writes, migration push/repair, merge, or deployment authorized; all database validation must use disposable PostgreSQL/Supabase environments.
 - Execution model: sequential by the coordinating lead; no parallel subagents available in this session. Independent review remains a mandatory gate for financial/permission/migration changes.
+
+
+### 2026-12-18 — Fiscal adjustment approval hardening and UI contract
+
+- Implemented in PR #382 branch: universal `zz_finora_official_date` trigger now rejects out-of-period adjustments unless reason, preparer, independent reviewer and matching non-empty approval identity are present. `finora_voucher_transition` independently requires reviewed state and reviewer distinct from preparer, regardless of `requireReview`.
+- Added real PostgreSQL regression scenarios for `requireReview=false`: no review, self-review, and direct posted transition through the universal trigger are all rejected. Existing valid three-actor adjustment path remains covered.
+- Exact-head Quality run `50371647512` on SHA `35e363605c3af51bab70d1b4d4c370d64f690cd5`: all database jobs succeeded; migration apply/rollback succeeded; CLI tracker accepted 135/135; fiscal acceptance notice passed; rollback returned `ROLLBACK_OK`. Static-quality still running at last poll. Security run `50371647435` succeeded (CodeQL and release safety; dependency review skipped by opt-in condition).
+- Additional UI contract added after that CI head: manual journal form now collects a documented adjustment reason, requires it for adjustment vouchers, and persists `isAdjustment` / `adjustmentReason` on create and draft update. This later UI commit has not yet been CI-verified.
+- UI limitation remains: owner grace-extension form/history is not yet implemented; no safe client-side history read RPC currently exists. Do not claim UI completion until secure read contract, role gating, browser tests and build stamp pass.
+- Production remains read-only. PR #382 Draft/HOLD; no merge/deploy/db push.
