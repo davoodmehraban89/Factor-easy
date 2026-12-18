@@ -108,7 +108,7 @@ async function main() {
     let captured = null;
     const w = makeWindow(async (fn, args) => {
       captured = { fn, args };
-      return { data: { ok: true, reversalVoucherId: 'JV2', reversalNumber: '2' }, error: null };
+      return { data: { ok: true, to: 'reversed', reversalVoucherId: 'JV2', reversalNumber: '2' }, error: null };
     });
     let err = null;
     try { await w.FinoraPostingEngine.reverseVoucher('JV1', '   '); } catch (e) { err = e; }
