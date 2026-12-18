@@ -61,6 +61,7 @@ await installOrganizationSchema(db);
 await db.exec(M('20261212120000_finora_voucher_numbering.sql'));
 await db.exec(M('20261212130000_finora_voucher_number_backfill.sql'));
 await db.exec(M('20261212140000_finora_voucher_lifecycle.sql'));
+await db.exec(M('20261213110000_finora_voucher_review_finalize.sql'));
 for (const u of [OWNER, OUTSIDER]) {
   await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [u]);
   await db.query(`insert into public.organizations(id,name,status,owner_user_id)
@@ -97,7 +98,7 @@ await err(() => db.query(`select public.finora_voucher_assign_numbers('NO-SUCH')
 // ---- ۵) VOUCHER_NOT_DRAFT — حذف موقت روی سند قطعی
 await as(OWNER);
 await putVoucher('VE-POSTED', {status: 'posted', isReversal: true, reversalOf: 'X'});
-await err(() => db.query(`select public.finora_voucher_delete_draft('VE-POSTED', null)`));
+await err(() => db.query(`select public.finora_voucher_delete('VE-POSTED', null)`));
 
 // ---- ۶) VOUCHER_BORN_POSTED — درج سند posted
 await err(() => putVoucher('VE-BORN', {status: 'posted'}));
