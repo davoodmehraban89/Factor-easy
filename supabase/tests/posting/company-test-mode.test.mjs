@@ -604,6 +604,30 @@ async function main() {
       && mismatchedSource.documentStatus === 'posted',
     ownerMismatchReset || JSON.stringify(mismatchedSource));
 
+  // A source in the same tenant and owner but a different company is also out
+  // of scope for this voucher's reset operation.
+  await setSession(db, {uid: OWNER, license: 'on'});
+  await db.query(`select public.finora_test_mode_set($1,$2,true,'آزمون مرز شرکت')`,[ORG,CO1]);
+  await seedPosted('SD7', {co: CO1});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records set data=data || '{"sourceType":"sale","sourceId":"INV-COMPANY-MISMATCH"}'::jsonb
+    where collection='journalVouchers' and id='SD7'`);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'invoices','INV-COMPANY-MISMATCH',
+      '{"id":"INV-COMPANY-MISMATCH","companyId":"CO-TM2","accountingStatus":"posted","documentStatus":"posted"}'::jsonb)`,
+    [OWNER, ORG]);
+  await db.exec('set session_replication_role = origin;');
+  const companyMismatchReset = (await db.query(
+    `select public.finora_test_try_return('SD7') e`)).rows[0].e;
+  const companyMismatchedSource = (await db.query(
+    `select data from public.records where collection='invoices' and id='INV-COMPANY-MISMATCH'`)).rows[0].data;
+  check('TM-33B','بازگشایی سند نمی‌تواند منبع متعلق به شرکت دیگری را تغییر دهد',
+    /FINORA_SOURCE_RESET_NOT_CONFIRMED/.test(companyMismatchReset)
+      && (await statusOf('SD7'))?.status==='posted'
+      && companyMismatchedSource.accountingStatus==='posted'
+      && companyMismatchedSource.documentStatus==='posted',
+    companyMismatchReset || JSON.stringify(companyMismatchedSource));
+
   // Guard individual reversal transitions: a reversal is reopened/deleted only
   // together with its original through the organization-level operation.
   await setSession(db, {uid: OWNER, license: 'on'});
@@ -669,8 +693,14 @@ async function main() {
     where organization_id=$1 and collection='journalVouchers' and id='BULK-OWNER-SOURCE-MISMATCH'`,[ORG]);
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
     values($1,$2,'invoices','INV-BULK-OWNER-MISMATCH',
-      '{"id":"INV-BULK-OWNER-MISMATCH","companyId":"CO-TM-BULK","accountingStatus":"posted","documentStatus":"posted"}'::jsonb)`,
+      '{"id":"INV-BULK-OWNER-MISMATCH","companyId":"CO-TM-BULK","accountingStatus":"posted","documentStatus":"posted"}'::jsonb),
+    ($1,$2,'invoices','INV-BULK-COMPANY-MISMATCH',
+      '{"id":"INV-BULK-COMPANY-MISMATCH","companyId":"CO-TM1","accountingStatus":"posted","documentStatus":"posted"}'::jsonb)`,
     [ACCOUNTANT,ORG]);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'journalVouchers','BULK-COMPANY-MISMATCH',
+      '{"id":"BULK-COMPANY-MISMATCH","companyId":"CO-TM-BULK","fiscalYearId":"55555555-5555-4555-8555-555555555551","status":"posted","sourceType":"sale","sourceId":"INV-BULK-COMPANY-MISMATCH","createdBy":"aaaaaaaa-0000-4000-8000-000000000001"}'::jsonb)`,
+    [OWNER,ORG]);
   await db.exec('set session_replication_role = origin;');
 
   const bulkReopen=await attempt(()=>db.query(
@@ -692,6 +722,14 @@ async function main() {
     bulkReopen.ok && bulkOwnerMismatchSource?.accountingStatus==='posted'
       && bulkOwnerMismatchSource?.documentStatus==='posted',
     bulkReopen.error || JSON.stringify(bulkOwnerMismatchSource));
+
+  const bulkCompanyMismatchSource=(await db.query(
+    `select data from public.records where organization_id=$1 and collection='invoices'
+      and id='INV-BULK-COMPANY-MISMATCH'`,[ORG])).rows[0]?.data;
+  check('TM-34E','بازگشایی گروهی منبع متعلق به شرکت دیگری را تغییر نمی‌دهد',
+    bulkReopen.ok && bulkCompanyMismatchSource?.accountingStatus==='posted'
+      && bulkCompanyMismatchSource?.documentStatus==='posted',
+    bulkReopen.error || JSON.stringify(bulkCompanyMismatchSource));
 
   await db.query(`select public.finora_test_mode_set($1,$2,true,'حذف سند برگشت پس از بازگشایی')`,[ORG,CO_BULK]);
   const deleteReversal=await attempt(()=>db.query(
