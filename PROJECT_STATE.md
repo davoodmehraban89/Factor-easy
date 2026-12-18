@@ -698,3 +698,15 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - R16 ورود مالک در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ پذیرش داده/tenant جداگانه باقی می‌ماند.
 - هیچ تغییری روی main، Production Supabase، DNS، Auth/RLS/role/grant یا داده مالی انجام نشد.
 - Promotion gate همچنان HOLD: exact-head CI، بازبینی شخص ثالث، concurrency/HTTP replay، و پذیرش حسابداری پیش از merge/deploy لازم‌اند.
+
+
+## 2026-12-18 — stock concurrency and exact-head evidence
+
+- PR #382 remains open Draft/HOLD; current head `c374724486a985ccebf35193b4537e7b1c758603`; main remains `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- A real race was reproduced through PostgREST/JWT: concurrent sale requests could collide on the stock movement idempotency unique index. The candidate migration now serializes stock writes per warehouse using transaction advisory locks, validates that a reused idempotency key carries the same movement payload, and reconciles insert conflicts rather than leaking raw 23505.
+- Exact-head real PostgreSQL/PostgREST evidence: sale/ledger/stock suite 28/28; PostgREST/JWT suite 5/5. Concurrent same-source sales yield one posted voucher/one movement/balanced ledger; concurrent different outbound keys cannot overspend stock; changed-payload replay is rejected with FINORA_VERSION_CONFLICT.
+- Migration apply 134/134; rollback snapshot check 1, now including finora_stock_move(jsonb) definition and ACL; Supabase CLI tracker 134/134.
+- Quality run 50314290354: five database jobs success; static-quality still running the browser smoke sequence. Migration SQL parse, voucher multi-user compatibility, and preceding phase acceptance gates passed.
+- Security run 50314290347: CodeQL and release/QA safety success; dependency review skipped by opt-in condition.
+- PGlite compatibility: replaced compile-time stock table %rowtype dependency with explicit scalar variables; real PostgreSQL owns the runtime table dependency.
+- PR #382 body refreshed. No main, Production Supabase, DNS, Auth/RLS/role/grant, or financial-data writes were performed. Promotion remains HOLD pending final exact-head browser CI, third-party review, and accounting acceptance.

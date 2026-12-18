@@ -14,7 +14,7 @@
 | CI روی main | Quality run `49864651346`: هر ۶ job موفق؛ Security run `49864651244`: Release/QA safety و CodeQL موفق، Dependency review به‌صورت skipped |
 | Release و Pages | Release gate `49866247434` موفق؛ Deploy gated Pages `49866316433` موفق روی همین SHA؛ build stamp خروجی `763dd5f26471` |
 | سایت عمومی | `factoreasy.ir`، stamp خوانده‌شده `763dd5f26471`؛ با خروجی Pages همان SHA منطبق |
-| PR #382 | باز و Draft/HOLD؛ head `b3e7bb1798b47783cceb4d460469749a825977b6`؛ Quality `50310275276` در حال اجرا (۵ job پایگاه‌داده موفق؛ static-quality در حال اجرا)؛ Security `50310275342` موفق (CodeQL و release/QA safety؛ dependency review skipped) |
+| PR #382 | باز و Draft/HOLD؛ head `c374724486a985ccebf35193b4537e7b1c758603`؛ Quality `50314290354` (۵ job پایگاه‌داده موفق؛ static-quality در مرحلهٔ مرورگر)؛ Security `50314290347` موفق (CodeQL و release/QA safety؛ dependency review skipped) |
 | PR #373 | بسته‌شده بدون merge در ۲۰۲۶-۱۲-۱۷؛ هیچ تغییری وارد main نشد |
 | PR #370 | Draft/WIP و CI قبلی قرمز؛ نامزد ادغام نیست |
 | PR #352 / #291 و زنجیره‌های قدیمی | Draft/وابسته؛ بدون تطبیق dependency ادغام نشوند |
@@ -42,7 +42,7 @@
 
 | اولویت | کار | وضعیت و شرط بسته‌شدن |
 |---|---|---|
-| P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
+| P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
 | P1 — PR #382 | Voucher RPC Security و صحت گردش دفتر | بازبینی مستقل روی head `8053f7f546b666587cad1f539a62e22037b09615` انجام و ۷ finding به‌صورت review در GitHub ثبت شد؛ علاوه بر آن دو blocker قدیمی Phase 1 در reopen/source mapping باز هستند. PR همچنان Draft/HOLD؛ تا اصلاح، آزمون منفی، rollback واقعی و مجوز مستقل rollout، merge/deploy ممنوع. |
 | P2 — Phase 1 | CLI/tracker، duplicate migration، rollback، PostgREST/JWT، Browser، concurrency/replay و security review | BLOCKED؛ هر آزمون روی محیط دورریختنی/clone؛ Production فقط read-only. raw SQL apply یا PGlite جای این شواهد را نمی‌گیرد. |
 | P3 — PR triage | دسته‌بندی ۷۴ PR باز | MERGE-READY / NEEDS-REBASE / DEPENDS-ON-MIGRATION / DRAFT-DO-NOT-MERGE / SUPERSEDED؛ فقط بستن superseded با شاهد و comment پیوندی؛ بدون bulk merge. |
@@ -198,3 +198,16 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 - هزینه/توکن/تعداد واقعی فراخوانی ایجنت‌ها: **لاگ ندارد ⇒ نامعلوم** (R15).
 - Production E2E، هم‌زمانی واقعی کاربران، بازیابی پشتیبان: **تأیید نشده**.
 - وضعیت لحظه‌ای Supabase عملیاتی: بدون preflight ادعا نمی‌شود (R17).
+
+
+## ۷. آخرین checkpoint — ۲۰۲۶-۱۲-۱۸ / PR #382 exact head
+
+- main ثابت و protected: `552816015e3fb76dc7420f92247cacebb2fd0460`. PR #382 باز و Draft/HOLD؛ head فعلی `c374724486a985ccebf35193b4537e7b1c758603`.
+- یافتهٔ واقعی هم‌زمانی: دو فروش هم‌زمان با یک source گاهی روی unique key حرکت انبار به 23505 می‌رسیدند. تابع `finora_stock_move` در candidate migration با advisory transaction lock سطح warehouse، payload-aware idempotency و conflict reconciliation اصلاح شد.
+- آزمون واقعی PostgreSQL/PostgREST با JWT روی head فعلی: sale/ledger/stock `28/28`؛ PostgREST/JWT `5/5`. دو درخواست هم‌زمان فروش فقط یک voucher و یک stock movement ساختند؛ دو خروج هم‌زمان نتوانستند موجودی را منفی کنند؛ idempotency key با payload متفاوت با `FINORA_VERSION_CONFLICT` رد شد.
+- Migration apply: `134/134`؛ rollback snapshot `rollback_checks=1`؛ Supabase CLI tracker `134/134`. Snapshot rollback اکنون تعریف و ACL تابع `finora_stock_move(jsonb)` را نیز بررسی می‌کند.
+- Quality run `50314290354`: پنج job پایگاه‌داده موفق؛ `static-quality` در مرحلهٔ Real DOM smoke است. Migration SQL parse و آزمون چندنقشی voucher موفق‌اند؛ گیت‌های فاز تا این نقطه موفق‌اند.
+- Security run `50314290347`: CodeQL و Release/QA safety موفق؛ Dependency Review طبق شرط opt-in skipped.
+- برای سازگاری PGlite، وابستگی کامپایل‌زمانی `%rowtype` به جدول stock از تابع candidate حذف شد؛ PGlite نیازی به شبیه‌سازی جدول انبار ندارد، در حالی که SQL واقعی در PostgreSQL اجرا می‌شود.
+- PR body #382 با این شواهد به‌روزرسانی شد. PR همچنان Draft/HOLD؛ بازبینی شخص ثالث، تکمیل exact-head browser CI و پذیرش حسابداری لازم است.
+- هیچ تغییری روی main، Production Supabase، DNS، Auth/RLS/role/grant یا دادهٔ مالی انجام نشده است.
