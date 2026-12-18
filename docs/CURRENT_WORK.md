@@ -43,25 +43,23 @@
 | اولویت | کار | وضعیت و شرط بسته‌شدن |
 |---|---|---|
 | P0 — LOGIN | ورود در دستگاه مالک | تشخیص فنی تا حد شبکه محدود شده؛ R16 در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ هیچ تغییر DNS/میزبانی بدون اجازه جداگانه. |
-| P1 — PR #382 | Voucher RPC Security و صحت گردش دفتر | بازبینی مستقل روی head `8053f7f546b666587cad1f539a62e22037b09615` انجام و ۷ finding به‌صورت review در GitHub ثبت شد؛ علاوه بر آن دو blocker قدیمی Phase 1 در reopen/source mapping باز هستند. PR همچنان Draft/HOLD؛ تا اصلاح، آزمون منفی، rollback واقعی و مجوز مستقل rollout، merge/deploy ممنوع. |
-| P2 — Phase 1 | CLI/tracker، duplicate migration، rollback، PostgREST/JWT، Browser، concurrency/replay و security review | BLOCKED؛ هر آزمون روی محیط دورریختنی/clone؛ Production فقط read-only. raw SQL apply یا PGlite جای این شواهد را نمی‌گیرد. |
-| P3 — PR triage | دسته‌بندی ۷۴ PR باز | MERGE-READY / NEEDS-REBASE / DEPENDS-ON-MIGRATION / DRAFT-DO-NOT-MERGE / SUPERSEDED؛ فقط بستن superseded با شاهد و comment پیوندی؛ بدون bulk merge. |
+| P1 — PR #382 | Voucher RPC Security، stock concurrency و fiscal finalization | head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`؛ Migration/CLI 135/135، fiscal acceptance و rollback موفق؛ Security موفق؛ Quality در Real DOM smoke است. PR Draft/HOLD. |
+| P2 — Phase 1 | PostgREST/JWT، Browser، concurrency/replay، caller-bound/search_path و بازبینی مستقل | بخشی از شواهد disposable موفق؛ ممیزی امنیتی مستقل و پذیرش حسابداری هنوز باز. Production فقط read-only. |
+| P3 — PR triage | دسته‌بندی PRهای باز | #374 با #381 جایگزین و ادغام شد؛ #376 با #382 superseded؛ #370 همچنان Draft/WIP و قابلیت fiscal آن در #382 بازسازی افزایشی شده است. بدون bulk merge. |
 | P4 — پذیرش مالی | چک‌لیست مالک | backup، ترتیب Migration، dry-run، تست چک ۵۰۰/۱۰۰، و demo سه‌نفرهٔ draft→review→final. |
 
 ### ۲.۲ وضعیت P1 — بازبینی و اصلاح PR #382
 
-**بازبینی فنی مالک و اصلاحات کاندیدا روی شاخهٔ PR #382 ثبت شده‌اند؛ بازبینی مستقل شخص ثالث هنوز لازم است.** وضعیت دقیق head `b3e7bb1798b47783cceb4d460469749a825977b6` است. موارد زیر از یافته‌ها به تغییر کد/آزمون تبدیل شده‌اند:
+**وضعیت فعلی head:** `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`؛ PR باز و Draft/HOLD.
 
-1. قرارداد wrapper سازمانی `runSync()` اکنون `true/false` برمی‌گرداند و `syncLastError` را مدیریت می‌کند؛ آزمون Playwright برای flush موفق سازمانی اضافه شد.
-2. RPCهای destructive حالت آزمون به مالک فعال سازمان محدود شدند؛ حذف مستقیم فقط برای سند `draft` مجاز است؛ آزمون منفی عضو غیرمالک دارای `configure/finalize` اضافه شد.
-3. helper reset منبع اکنون با `organization_id`، `owner_id` و `companyId` دقیق ردیف سند تطبیق می‌کند؛ بازگشایی گروهی نیز هر سه scope را رعایت می‌کند. آزمون‌های منفی TM-33، TM-33B، TM-34A و TM-34E مرز مالک/شرکت را می‌سنجند.
-4. شمارهٔ draft برگشت یک‌بار تخصیص می‌یابد و در هر دو فیلد سازگاری استفاده می‌شود؛ آزمون برابری اضافه شد.
-5. صف گردش اکنون organization صریح می‌گیرد؛ فراخوانی‌ها و آزمون جداسازی صف بین دو سازمان به‌روزرسانی شد.
-6. بازگشایی گروهی برای `sourceType=reversal` mapper سند عملیاتی را صدا نمی‌زند؛ UPDATE به organization و owner همان ردیف محدود و تعداد ردیف تغییرکرده بررسی می‌شود.
-7. rollback اجرایی در `supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql` وجود دارد؛ job جدید روی DB دورریختنی `rollback_checks=1` را PASS کرده و Supabase CLI tracker نیز `134/134` را پذیرفته است.
-8. آزمون PGlite برای schema واقعی tenant به کلید `organization_id` برگشت؛ تست‌های تاریخی migration/sync قدیمی با fixture تاریخی owner-key اجرا می‌شوند، نه با جعل schema Production.
-
-**وضعیت CI head فعلی:** Quality run `50310275276`؛ پنج job پایگاه‌داده موفق و `static-quality` در حال اجراست. Security run `50310275342`؛ CodeQL و release/QA safety موفق، Dependency Review به‌علت شرط opt-in skipped است. در head قبلی `a2109eb`، migration apply و tracker 134/134، rollback و PostgREST/JWT 2/2 روی سرویس دورریختنی موفق بودند. آزمون exact-head جدید برای helper شش‌آرگومانی و scope شرکت هنوز نهایی نشده است. PR #382 تا پایان CI، بازبینی شخص ثالث، concurrency/replay و پذیرش حسابداری Draft/HOLD و غیرقابل merge/deploy می‌ماند.
+- PR #374 بسته و با PR #381 جایگزین شد؛ #381 در main ادغام شده است. PR #376 نیز superseded شده و مسیر server-authoritative آن در #382 بازسازی شده است.
+- PR #370 همچنان Draft/WIP است. Migration قدیمی ۹۵۸ خطی به‌دلیل جایگزینی توابع گردش قدیمی مستقیماً ادغام نشد؛ سیاست fiscal آن با Migration افزایشی `20261218211000_finora_fiscal_year_finalization_guard.sql` به #382 منتقل شد.
+- تاریخ رسمی از زمان سرور و timezone شرکت مشتق می‌شود؛ تاریخ صدور حفظ می‌شود؛ grace سال گذشته پیش‌فرض بسته و فقط با تصمیم دلیل‌دار مالک سازمان باز می‌شود؛ سال قفل‌شده و تعدیل بدون تأیید بازبین رد می‌شوند.
+- آزمون واقعی PostgreSQL: migration apply `135/135`؛ Supabase CLI tracker `135/135`؛ سه‌نقشی سال مالی، مهلت پیش‌فرض/منقضی، تمدید مالک، تعدیل تأییدشده، دفتر رسمی و audit موفق.
+- Rollback روی DB دورریختنی اجرا شد و transition function، constraintهای capabilities و trigger تاریخ رسمی را بازگرداند؛ هیچ artifact مربوط به fiscal باقی نماند.
+- Error-code contract checker اکنون SQL server tests را نیز می‌خواند؛ کدهای تازهٔ grace، adjustment، fiscal lock و immutable audit در SQL test تحریک می‌شوند.
+- Security run `50355482847` موفق (CodeQL و release/QA safety؛ Dependency Review طبق opt-in skipped). Quality run `50355482849` هنوز در مرحلهٔ Real DOM smoke است؛ تا اتمام مرورگر، exact-head Quality سبز اعلام نمی‌شود.
+- بازبینی مستقل شخص ثالث، پذیرش حسابداری/چندکاربره و تأیید نهایی مالک همچنان لازم‌اند. Production فقط read-only؛ هیچ db push، merge یا deploy انجام نشده است.
 
 ### ۲.۳ وضعیت P0 — ورود مالک
 

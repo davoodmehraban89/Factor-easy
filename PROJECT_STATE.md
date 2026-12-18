@@ -720,3 +720,14 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Migration apply 134/134; rollback snapshot checks 1; Supabase CLI tracker 134/134.
 - Security run `50314290347`: CodeQL and release/QA safety succeeded; dependency review skipped by opt-in condition.
 - PR #382 remains Draft/HOLD. Third-party review and accounting acceptance are still required; green CI does not authorize merge/deploy or Production migration.
+
+
+### 2026-12-18 — Fiscal-year candidate evidence and live queue
+
+- PR #374 was superseded by merged PR #381; PR #376 was superseded by active PR #382. PR #370 remains Draft/WIP; its 958-line migration was not transplanted because it replaces older workflow functions.
+- Owner-authorized fiscal policy is implemented additively in PR #382 at head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`: server-derived official Jalali date, issue-date preservation, default-closed prior-year grace, owner-only reasoned grace decisions, locked-year enforcement, reviewed out-of-period adjustments, immutable fiscal evidence.
+- Disposable PostgreSQL evidence: migrations 135/135, Supabase CLI tracker 135/135; three-actor fiscal workflow, default/expired grace, owner renewal, adjustment review, official trial balance and audit passed.
+- Disposable rollback passed: prior transition definition, capability constraints and official-date trigger restored; no fiscal candidate artifacts remained.
+- Error-code contract checker now includes SQL tests; explicit SQL scenarios exercise grace-closed, adjustment-approval, fiscal-year-lock and audit-immutability errors.
+- Security run `50355482847` succeeded (CodeQL and release/QA safety; dependency review skipped by opt-in). Quality run `50355482849` still in Real DOM smoke; do not report exact-head Quality complete until browser and remaining checks finish.
+- Production remains read-only. No migration db push/repair, Production DDL/DML, Auth/RLS/role/grant changes, financial data mutation, merge, or deployment occurred.
