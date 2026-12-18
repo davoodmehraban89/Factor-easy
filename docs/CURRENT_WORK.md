@@ -14,7 +14,7 @@
 | CI روی main | Quality run `49864651346`: هر ۶ job موفق؛ Security run `49864651244`: Release/QA safety و CodeQL موفق، Dependency review به‌صورت skipped |
 | Release و Pages | Release gate `49866247434` موفق؛ Deploy gated Pages `49866316433` موفق روی همین SHA؛ build stamp خروجی `763dd5f26471` |
 | سایت عمومی | `factoreasy.ir`، stamp خوانده‌شده `763dd5f26471`؛ با خروجی Pages همان SHA منطبق |
-| PR #382 | باز و Draft/HOLD؛ head `c374724486a985ccebf35193b4537e7b1c758603`؛ Quality `50314290354` (۵ job پایگاه‌داده موفق؛ static-quality در مرحلهٔ مرورگر)؛ Security `50314290347` موفق (CodeQL و release/QA safety؛ dependency review skipped) |
+| PR #382 | باز و Draft/HOLD؛ head `c374724486a985ccebf35193b4537e7b1c758603`؛ Quality `50314290354` هر ۶ job موفق (DOM ۳۲۴، login ۱۵، F02 ۹، About ۵)؛ Security `50314290347` موفق (CodeQL و release/QA safety؛ dependency review skipped) |
 | PR #373 | بسته‌شده بدون merge در ۲۰۲۶-۱۲-۱۷؛ هیچ تغییری وارد main نشد |
 | PR #370 | Draft/WIP و CI قبلی قرمز؛ نامزد ادغام نیست |
 | PR #352 / #291 و زنجیره‌های قدیمی | Draft/وابسته؛ بدون تطبیق dependency ادغام نشوند |
@@ -206,8 +206,18 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 - یافتهٔ واقعی هم‌زمانی: دو فروش هم‌زمان با یک source گاهی روی unique key حرکت انبار به 23505 می‌رسیدند. تابع `finora_stock_move` در candidate migration با advisory transaction lock سطح warehouse، payload-aware idempotency و conflict reconciliation اصلاح شد.
 - آزمون واقعی PostgreSQL/PostgREST با JWT روی head فعلی: sale/ledger/stock `28/28`؛ PostgREST/JWT `5/5`. دو درخواست هم‌زمان فروش فقط یک voucher و یک stock movement ساختند؛ دو خروج هم‌زمان نتوانستند موجودی را منفی کنند؛ idempotency key با payload متفاوت با `FINORA_VERSION_CONFLICT` رد شد.
 - Migration apply: `134/134`؛ rollback snapshot `rollback_checks=1`؛ Supabase CLI tracker `134/134`. Snapshot rollback اکنون تعریف و ACL تابع `finora_stock_move(jsonb)` را نیز بررسی می‌کند.
-- Quality run `50314290354`: پنج job پایگاه‌داده موفق؛ `static-quality` در مرحلهٔ Real DOM smoke است. Migration SQL parse و آزمون چندنقشی voucher موفق‌اند؛ گیت‌های فاز تا این نقطه موفق‌اند.
+- Quality run `50314290354`: هر ۶ job موفق؛ DOM/Playwright ۳۲۴، login روی Pages واقعی ۱۵، F02 ۹ و About/support ۵ آزمون موفق. Migration SQL parse و همهٔ گیت‌های فاز موفق‌اند.
 - Security run `50314290347`: CodeQL و Release/QA safety موفق؛ Dependency Review طبق شرط opt-in skipped.
 - برای سازگاری PGlite، وابستگی کامپایل‌زمانی `%rowtype` به جدول stock از تابع candidate حذف شد؛ PGlite نیازی به شبیه‌سازی جدول انبار ندارد، در حالی که SQL واقعی در PostgreSQL اجرا می‌شود.
 - PR body #382 با این شواهد به‌روزرسانی شد. PR همچنان Draft/HOLD؛ بازبینی شخص ثالث، تکمیل exact-head browser CI و پذیرش حسابداری لازم است.
 - هیچ تغییری روی main، Production Supabase، DNS، Auth/RLS/role/grant یا دادهٔ مالی انجام نشده است.
+
+
+## ۸. تکمیل exact-head CI — ۲۰۲۶-۱۲-۱۸
+
+- PR #382 head `c374724486a985ccebf35193b4537e7b1c758603`؛ Quality `50314290354`: هر ۶ job موفق.
+- static-quality: Playwright DOM `324 passed`؛ login روی Pages واقعی `15 passed`؛ کنترل دسترسی F02 `9 passed`؛ About/support `5 passed`.
+- sale-ledger-stock real PostgreSQL: `28/28`; PostgREST/JWT: `5/5` شامل concurrency sale، جلوگیری از overdraw و mismatch idempotency.
+- migration apply: `134/134`; rollback snapshot: `rollback_checks=1`; Supabase CLI tracker: `134/134`.
+- Security `50314290347`: CodeQL و Release/QA safety موفق؛ Dependency Review به‌علت opt-in skipped.
+- PR #382 همچنان Draft/HOLD؛ بازبینی مستقل شخص ثالث و پذیرش حسابداری لازم است. CI سبز مجوز merge/deploy یا Production migration محسوب نمی‌شود.

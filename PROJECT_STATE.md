@@ -710,3 +710,13 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Security run 50314290347: CodeQL and release/QA safety success; dependency review skipped by opt-in condition.
 - PGlite compatibility: replaced compile-time stock table %rowtype dependency with explicit scalar variables; real PostgreSQL owns the runtime table dependency.
 - PR #382 body refreshed. No main, Production Supabase, DNS, Auth/RLS/role/grant, or financial-data writes were performed. Promotion remains HOLD pending final exact-head browser CI, third-party review, and accounting acceptance.
+
+
+## 2026-12-18 — exact-head CI completion
+
+- PR #382 head `c374724486a985ccebf35193b4537e7b1c758603`.
+- Quality run `50314290354`: all 6 jobs succeeded. Playwright DOM 324 passed; login acceptance on generated Pages 15 passed; F02 access control 9 passed; About/support 5 passed.
+- Real PostgreSQL sale/ledger/stock 28/28 and PostgREST/JWT 5/5 passed, including same-source concurrent sale idempotency, competing outbound stock serialization, and changed-payload idempotency rejection.
+- Migration apply 134/134; rollback snapshot checks 1; Supabase CLI tracker 134/134.
+- Security run `50314290347`: CodeQL and release/QA safety succeeded; dependency review skipped by opt-in condition.
+- PR #382 remains Draft/HOLD. Third-party review and accounting acceptance are still required; green CI does not authorize merge/deploy or Production migration.
