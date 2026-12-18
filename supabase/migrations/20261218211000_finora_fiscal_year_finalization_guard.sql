@@ -2,6 +2,30 @@
 create table private.finora_fiscal_rollback_defs(id integer primary key check(id=1),ddl text not null);
 revoke all on private.finora_fiscal_rollback_defs from public,anon,authenticated;
 insert into private.finora_fiscal_rollback_defs select 1,pg_get_functiondef('public.finora_voucher_transition(text,text,text)'::regprocedure);
+create table private.finora_fiscal_rollback_constraints(
+ table_name text not null,constraint_name text not null,constraint_def text not null,
+ primary key(table_name,constraint_name));
+revoke all on private.finora_fiscal_rollback_constraints from public,anon,authenticated;
+insert into private.finora_fiscal_rollback_constraints(table_name,constraint_name,constraint_def)
+select c.conrelid::regclass::text,c.conname,pg_get_constraintdef(c.oid)
+ from pg_constraint c
+ where c.contype='c' and c.conrelid in
+   ('public.member_module_permissions'::regclass,'public.organization_role_permissions'::regclass)
+   and pg_get_constraintdef(c.oid) like '%capabilities <@%';
+
+do $capabilities$
+declare t text; c text;
+begin
+ foreach t in array array['member_module_permissions','organization_role_permissions'] loop
+  select conname into strict c from pg_constraint
+   where conrelid=format('public.%I',t)::regclass and contype='c'
+     and pg_get_constraintdef(oid) like '%capabilities <@%';
+  execute format('alter table public.%I drop constraint %I',t,c);
+  execute format('alter table public.%I add constraint %I check (capabilities <@ array[%L,%L,%L,%L,%L,%L,%L,%L,%L,%L,%L]::text[])',
+   t,c,'read','create','edit','delete','approve','register','refer','archive','configure','review','finalize');
+ end loop;
+end $capabilities$;
+
 create table private.finora_company_year_grace(
  decision_id bigint generated always as identity primary key,organization_id uuid not null,company_id text not null,
  fiscal_year_id text not null,deadline date,reason text not null check(length(btrim(reason))>0),
