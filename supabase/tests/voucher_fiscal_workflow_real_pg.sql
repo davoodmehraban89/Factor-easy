@@ -22,6 +22,7 @@ declare
   period_end text := prior_year || '/09/30';
   issue_date text := prior_year || '/07/14';
   decision jsonb;
+  candidate_data jsonb;
   events int;
   report_debit numeric;
   report_credit numeric;
@@ -159,11 +160,13 @@ begin
       end;
     else
       decision:=public.finora_voucher_transition(candidate,'finalize','Approved adjustment');
+      select data into strict candidate_data from public.records
+       where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=candidate;
       if decision->>'to' is distinct from 'posted'
-         or decision->'voucher'->>'adjustmentApprovedBy' is distinct from reviewer::text
-         or decision->'voucher'->>'issueDate' is distinct from prior_year||'/10/15'
-         or decision->'voucher'->>'officialDate' is distinct from period_end then
-        raise exception 'FAIL: adjustment lacks the approved issue date, effective date or reviewer: %',decision;
+         or candidate_data->>'adjustmentApprovedBy' is distinct from reviewer::text
+         or candidate_data->>'issueDate' is distinct from prior_year||'/10/15'
+         or candidate_data->>'officialDate' is distinct from period_end then
+        raise exception 'FAIL: adjustment lacks the approved issue date, effective date or reviewer: %',candidate_data;
       end if;
     end if;
     reset role;
