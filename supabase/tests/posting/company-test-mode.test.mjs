@@ -188,9 +188,9 @@ async function seedFinalizeVoucher(id, {
   try {
     await db.query(
       "update public.records set data=data || jsonb_build_object(" +
-      "'sourceType',$1,'sourceId',$2,'sourceCollection',$3," +
+      "'sourceType',$1::text,'sourceId',$2::text,'sourceCollection',$3::text," +
       "'postingEngine','finora_post_event/v1','postingMode','posted'," +
-      "'postingTxnId',$4,'totalDebit',100,'totalCredit',100) " +
+      "'postingTxnId',$4::text,'totalDebit',100,'totalCredit',100) " +
       "where organization_id=$5 and collection='journalVouchers' and id=$6",
       [sourceType, sourceId, sourceCollection, txn, ORG, id]);
   } finally {
