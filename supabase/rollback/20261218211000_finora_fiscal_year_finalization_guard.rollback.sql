@@ -1,4 +1,7 @@
-do $rollback$ declare v_ddl text; begin select ddl into strict v_ddl from private.finora_fiscal_rollback_defs where id=1; execute v_ddl; end $rollback$;
+do $rollback$ declare v_ddl text; begin
+ select ddl into strict v_ddl from private.finora_fiscal_rollback_defs where id=1; execute v_ddl;
+ select ddl into strict v_ddl from private.finora_fiscal_rollback_defs where id=2; execute v_ddl;
+end $rollback$;
 drop function if exists public.finora_set_voucher_grace(uuid,text,text,date,text);
 drop trigger if exists finora_company_year_grace_immutable on private.finora_company_year_grace;
 drop function if exists private.finora_company_year_grace_immutable();

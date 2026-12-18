@@ -1,7 +1,8 @@
 -- Fiscal-year finalization hardening. Candidate only; disposable test database only.
-create table private.finora_fiscal_rollback_defs(id integer primary key check(id=1),ddl text not null);
+create table private.finora_fiscal_rollback_defs(id integer primary key check(id in (1,2)),ddl text not null);
 revoke all on private.finora_fiscal_rollback_defs from public,anon,authenticated;
 insert into private.finora_fiscal_rollback_defs select 1,pg_get_functiondef('public.finora_voucher_transition(text,text,text)'::regprocedure);
+insert into private.finora_fiscal_rollback_defs select 2,pg_get_functiondef('public.finora_official_date_guard()'::regprocedure);
 create table private.finora_fiscal_rollback_constraints(
  table_name text not null,constraint_name text not null,constraint_def text not null,
  primary key(table_name,constraint_name));
@@ -50,7 +51,6 @@ end $$;
 revoke all on function public.finora_set_voucher_grace(uuid,text,text,date,text) from public,anon;
 grant execute on function public.finora_set_voucher_grace(uuid,text,text,date,text) to authenticated;
 alter table public.finora_voucher_events add column if not exists fiscal_evidence jsonb;
-drop trigger if exists zz_finora_official_date on public.records;
 create function public.finora_jalali_date(p_day date) returns text
 language plpgsql immutable strict set search_path='' as $$
 declare gy int:=extract(year from p_day); jy int; jp int; jm int; jump int; leapj int:=-14; n int; march int; k int; m int; d int;
@@ -69,6 +69,68 @@ begin
  if k<186 then m:=1+k/31; d:=1+k%31; else k:=k-186; m:=7+k/30; d:=1+k%30; end if;
  return lpad(jy::text,4,'0')||'/'||lpad(m::text,2,'0')||'/'||lpad(d::text,2,'0');
 end $$;
+
+-- Universal posted-voucher guard: also covers source-event finalizers that do not
+-- call finora_voucher_transition. Never trust finalizedOn/allowCrossFiscal from JSON.
+create or replace function public.finora_official_date_guard() returns trigger
+language plpgsql security definer set search_path='' as $guard$
+declare
+ v_uid uuid:=auth.uid(); v_zone text; v_local_day date; v_official text; v_issue text;
+ v_fy record; v_grace date; v_fiscal text; v_company text;
+begin
+ if new.collection<>'journalVouchers' or coalesce(new.data->>'status','')<>'posted'
+    or coalesce(old.data->>'status','')='posted' then return new; end if;
+ if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+ v_company:=coalesce(new.data->>'companyId','');
+ v_fiscal:=coalesce(new.data->>'fiscalYearId','');
+ v_issue:=coalesce(nullif(new.data->>'issueDate',''),nullif(old.data->>'issueDate',''),
+                    nullif(old.data->>'date',''),nullif(new.data->>'date',''),'');
+ if v_company='' or v_fiscal='' or v_issue='' or public.finora_jalali_key(v_issue) is null then
+   raise exception 'FINORA_DATE_OUT_OF_PERIOD';
+ end if;
+ select coalesce(nullif(c.data->>'timezone',''),nullif(c.data->>'timeZone',''),'Asia/Tehran')
+   into v_zone from public.records c
+  where c.organization_id=new.organization_id and c.owner_id=new.owner_id
+    and c.collection='companies' and c.id=v_company;
+ if not found then raise exception 'FINORA_COMPANY_NOT_FOUND'; end if;
+ select fy.* into strict v_fy from public.records fy
+  where fy.organization_id=new.organization_id and fy.owner_id=new.owner_id
+    and fy.collection='fiscalYears' and fy.id=v_fiscal and fy.data->>'companyId'=v_company
+  for share;
+ if coalesce(v_fy.data->>'startDate','')='' or coalesce(v_fy.data->>'endDate','')=''
+   or public.finora_jalali_key(v_fy.data->>'startDate') is null
+   or public.finora_jalali_key(v_fy.data->>'endDate') is null then
+   raise exception 'FINORA_DATE_OUT_OF_PERIOD';
+ end if;
+ if public.finora_jalali_key(v_issue)<public.finora_jalali_key(v_fy.data->>'startDate')
+   or public.finora_jalali_key(v_issue)>public.finora_jalali_key(v_fy.data->>'endDate') then
+   if coalesce(new.data->>'isAdjustment','false')<>'true'
+     or nullif(btrim(coalesce(new.data->>'adjustmentReason','')),'') is null
+     or new.data->>'adjustmentApprovedBy' is distinct from new.data->>'reviewedBy' then
+     raise exception 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED';
+   end if;
+ end if;
+ v_local_day:=(statement_timestamp() at time zone v_zone)::date;
+ v_official:=public.finora_jalali_date(v_local_day);
+ if public.finora_jalali_key(v_official)>public.finora_jalali_key(v_fy.data->>'endDate') then
+   select g.deadline into v_grace from private.finora_company_year_grace g
+    where g.organization_id=new.organization_id and g.company_id=v_company and g.fiscal_year_id=v_fiscal
+    order by g.decision_id desc limit 1;
+   if not found or v_grace is null or v_local_day>v_grace then
+     raise exception 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED';
+   end if;
+   v_official:=v_fy.data->>'endDate';
+ elsif public.finora_jalali_key(v_official)<public.finora_jalali_key(v_fy.data->>'startDate') then
+   raise exception 'FINORA_DATE_OUT_OF_PERIOD';
+ end if;
+ if v_fy.data->>'status' is distinct from 'open' then raise exception 'FINORA_FISCAL_YEAR_LOCKED'; end if;
+ new.data:=new.data||jsonb_build_object('date',v_official,'officialDate',v_official,
+   'issueDate',v_issue,'originalDate',v_issue,'originalFiscalYearId',v_fiscal,'finalFiscalYearId',v_fiscal);
+ return new;
+end $guard$;
+comment on function public.finora_official_date_guard() is
+ 'Universal server-derived fiscal-date gate for manual and source-event voucher finalization.';
+
 create or replace function public.finora_voucher_transition(
   p_voucher_id text,
   p_action     text,
