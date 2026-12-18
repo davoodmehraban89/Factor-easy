@@ -4,10 +4,10 @@ async function boot(page,owner=true){
  await page.setContent('<input id="af-grace-date-FY1" type="date" value="2026-12-31"><input id="af-grace-reason-FY1" value="تطبیق مستند پایان سال"><div id="af-grace-history-FY1"></div>');
  await page.addScriptTag({content:`
   var currentUser={id:'OWNER',organizationId:'ORG-1',isOrganizationOwner:${owner}};
-  var datastore={fiscalYears:[{id:'FY1',companyId:'COMP-1'}]};
+  var datastore={companies:[{id:'COMP-1',ownerUserId:'OWNER'}],settings:[{ownerUserId:'OWNER',default_company_id:'COMP-1'}],fiscalYears:[{id:'FY1',ownerUserId:'OWNER',companyId:'COMP-1'}]};
   window.rpcCalls=[];window.alertMessages=[];
-  function getMyFiscalYears(){return datastore.fiscalYears}
-  function afCompanyId(){return 'COMP-1'}
+  function getMySettings(){return datastore.settings[0]}
+  function getMyCompanies(){return datastore.companies}
   function requireWrite(){return true}
   function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   window.alert=(m)=>window.alertMessages.push(String(m));
