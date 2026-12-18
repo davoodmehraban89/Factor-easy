@@ -1140,7 +1140,7 @@ begin
           elsif v_rows = 0 then
             v_skipped := v_skipped + 1;
           else
-            raise exception 'FINORA_SOURCE_RESET_AMBIGUOUS';
+            raise exception 'FINORA_SOURCE_NOT_FOUND_OR_AMBIGUOUS';
           end if;
         end if;
       end if;
