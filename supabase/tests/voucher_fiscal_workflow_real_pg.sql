@@ -95,8 +95,10 @@ begin
   end;
   perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,'Owner opened the prior year for final review');
   -- A grace decision does not bypass a fiscal-year lock.
+  reset role;
   update public.records set data=jsonb_set(data,'{status}','"locked"'::jsonb)
    where owner_id=preparer and organization_id=org and collection='fiscalYears' and id=fiscal;
+  set local role authenticated;
   perform set_config('request.jwt.claim.sub',finalizer::text,true);
   begin
     perform public.finora_voucher_transition(voucher,'finalize','Locked year');
@@ -105,8 +107,10 @@ begin
     if sqlerrm <> 'FINORA_FISCAL_YEAR_LOCKED' then raise; end if;
   end;
   perform set_config('request.jwt.claim.sub',preparer::text,true);
+  reset role;
   update public.records set data=jsonb_set(data,'{status}','"open"'::jsonb)
    where owner_id=preparer and organization_id=org and collection='fiscalYears' and id=fiscal;
+  set local role authenticated;
   perform set_config('request.jwt.claim.sub',finalizer::text,true);
   decision := public.finora_voucher_transition(voucher,'finalize','Finalized fiscal test');
   if decision->>'to' is distinct from 'posted' then raise exception 'FAIL: finalization did not post the voucher: %', decision; end if;
