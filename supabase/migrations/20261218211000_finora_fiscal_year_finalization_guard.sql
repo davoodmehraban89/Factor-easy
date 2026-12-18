@@ -54,7 +54,7 @@ grant execute on function public.finora_set_voucher_grace(uuid,text,text,date,te
 -- The caller cannot enumerate another organization, company or fiscal year.
 create function public.finora_list_voucher_grace(p_org uuid,p_company text,p_year text)
 returns table(decision_id bigint,deadline date,reason text,decided_by uuid,decided_at timestamptz)
-language plpgsql security definer set search_path='' as $
+language plpgsql security definer set search_path='' as $finora_grace$
 begin
  if auth.uid() is null or not exists(select 1 from public.organization_members m
    where m.organization_id=p_org and m.user_id=auth.uid() and m.is_owner and m.status='active') then
@@ -70,7 +70,7 @@ begin
    from private.finora_company_year_grace g
    where g.organization_id=p_org and g.company_id=p_company and g.fiscal_year_id=p_year
    order by g.decided_at desc,g.decision_id desc;
-end $;
+end $finora_grace$;
 revoke all on function public.finora_list_voucher_grace(uuid,text,text) from public,anon;
 grant execute on function public.finora_list_voucher_grace(uuid,text,text) to authenticated;
 alter table public.finora_voucher_events add column if not exists fiscal_evidence jsonb;
