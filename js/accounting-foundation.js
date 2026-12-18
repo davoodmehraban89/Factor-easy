@@ -207,7 +207,7 @@ async function afSaveFiscalGrace(id){
  const fiscal=getMyFiscalYears().find(x=>x.id===id);if(!fiscal)return alert('سال مالی پیدا نشد.');
  const until=document.getElementById('af-grace-date-'+id)?.value||'';
  const reason=String(document.getElementById('af-grace-reason-'+id)?.value||'').trim();
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(until))return alert('مهلت را با انتخاب تاریخ معتبر وارد کنید.');
+ const parsedUntil=new Date(until+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(until)||!Number.isFinite(parsedUntil.getTime())||parsedUntil.toISOString().slice(0,10)!==until)return alert('مهلت را با انتخاب تاریخ معتبر وارد کنید.');
  if(!reason)return alert('دلیل تصمیم مالک الزامی است.');
  if(!currentUser.organizationId||!(fiscal.companyId||afCompanyId()))return alert('سازمان یا شرکت فعال معتبر نیست.');
  if(!confirm('این تصمیم به‌صورت غیرقابل‌ویرایش در تاریخچه مالی ثبت می‌شود. ثبت شود؟'))return;
