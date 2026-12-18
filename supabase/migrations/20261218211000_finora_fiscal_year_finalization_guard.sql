@@ -226,19 +226,20 @@ begin
     if coalesce(v_fy.data->>'startDate','')='' or coalesce(v_fy.data->>'endDate','')=''
        or public.finora_jalali_key(v_fy.data->>'startDate') is null
        or public.finora_jalali_key(v_fy.data->>'endDate') is null then raise exception 'FINORA_DATE_OUT_OF_PERIOD'; end if;
-    if v_issue < v_fy.data->>'startDate' or v_issue > v_fy.data->>'endDate' then
+    if public.finora_jalali_key(v_issue) < public.finora_jalali_key(v_fy.data->>'startDate')
+       or public.finora_jalali_key(v_issue) > public.finora_jalali_key(v_fy.data->>'endDate') then
       if v_rec.is_adjustment is distinct from true or nullif(btrim(v_rec.adjustment_reason),'') is null
          or v_rec.adjustment_approved_by is distinct from v_reviewer::text then
         raise exception 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED';
       end if;
     end if;
-    if v_official > v_fy.data->>'endDate' then
+    if public.finora_jalali_key(v_official) > public.finora_jalali_key(v_fy.data->>'endDate') then
       select g.deadline into v_grace from private.finora_company_year_grace g
        where g.organization_id=v_rec.org and g.company_id=v_rec.company and g.fiscal_year_id=v_rec.fiscal
        order by g.decision_id desc limit 1;
       if not found or v_grace is null or v_local_day>v_grace then raise exception 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED'; end if;
       v_official := v_fy.data->>'endDate';
-    elsif v_official < v_fy.data->>'startDate' then raise exception 'FINORA_DATE_OUT_OF_PERIOD';
+    elsif public.finora_jalali_key(v_official) < public.finora_jalali_key(v_fy.data->>'startDate') then raise exception 'FINORA_DATE_OUT_OF_PERIOD';
     end if;
     if v_fy.data->>'status' is distinct from 'open' then raise exception 'FINORA_FISCAL_YEAR_LOCKED'; end if;
     select count(*)::integer,coalesce(sum(coalesce(nullif(l.data->>'debit','')::numeric,0)),0),
