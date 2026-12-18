@@ -1772,9 +1772,18 @@ declare
   v_date     text := p_payload->>'date';
   v_idem     text := nullif(p_payload->>'idempotencyKey','');
   v_company  text;
-  v_existing public.finora_stock_movements%rowtype;
-  v_avail    numeric;
-  v_id       uuid;
+  v_existing_id uuid;
+  v_existing_company text;
+  v_existing_warehouse text;
+  v_existing_item text;
+  v_existing_kind text;
+  v_existing_qty numeric;
+  v_existing_cost numeric;
+  v_existing_date text;
+  v_existing_source_type text;
+  v_existing_source_id text;
+  v_avail numeric;
+  v_id uuid;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
 
@@ -1806,20 +1815,24 @@ begin
     'finora_stock|'||v_uid::text||'|'||v_company||'|'||v_wh,0));
 
   if v_idem is not null then
-    select * into v_existing
+    select s.id,s.company_id,s.warehouse_code,s.item_code,s.kind,s.qty,s.unit_cost,
+           s.v_date,s.source_type,s.source_id
+      into v_existing_id,v_existing_company,v_existing_warehouse,v_existing_item,
+           v_existing_kind,v_existing_qty,v_existing_cost,v_existing_date,
+           v_existing_source_type,v_existing_source_id
       from public.finora_stock_movements s
      where s.owner_id=v_uid and s.idempotency_key=v_idem
      limit 1;
     if found then
-      if row(v_existing.company_id,v_existing.warehouse_code,v_existing.item_code,
-             v_existing.kind,v_existing.qty,v_existing.unit_cost,v_existing.v_date,
-             v_existing.source_type,v_existing.source_id)
+      if row(v_existing_company,v_existing_warehouse,v_existing_item,
+             v_existing_kind,v_existing_qty,v_existing_cost,v_existing_date,
+             v_existing_source_type,v_existing_source_id)
          is distinct from
          row(v_company,v_wh,v_item,v_kind,v_qty,v_cost,v_date,
              p_payload->>'sourceType',p_payload->>'sourceId') then
         raise exception 'FINORA_VERSION_CONFLICT: stock idempotency key reused with a different payload';
       end if;
-      return jsonb_build_object('ok',true,'movementId',v_existing.id,'duplicate',true);
+      return jsonb_build_object('ok',true,'movementId',v_existing_id,'duplicate',true);
     end if;
   end if;
 
@@ -1842,22 +1855,26 @@ begin
     if v_idem is null then
       raise exception 'FINORA_VERSION_CONFLICT: stock movement insert conflicted without an idempotency key';
     end if;
-    select * into v_existing
+    select s.id,s.company_id,s.warehouse_code,s.item_code,s.kind,s.qty,s.unit_cost,
+           s.v_date,s.source_type,s.source_id
+      into v_existing_id,v_existing_company,v_existing_warehouse,v_existing_item,
+           v_existing_kind,v_existing_qty,v_existing_cost,v_existing_date,
+           v_existing_source_type,v_existing_source_id
       from public.finora_stock_movements s
      where s.owner_id=v_uid and s.idempotency_key=v_idem
      limit 1;
     if not found then
       raise exception 'FINORA_VERSION_CONFLICT: stock movement conflict could not be reconciled';
     end if;
-    if row(v_existing.company_id,v_existing.warehouse_code,v_existing.item_code,
-           v_existing.kind,v_existing.qty,v_existing.unit_cost,v_existing.v_date,
-           v_existing.source_type,v_existing.source_id)
+    if row(v_existing_company,v_existing_warehouse,v_existing_item,
+           v_existing_kind,v_existing_qty,v_existing_cost,v_existing_date,
+           v_existing_source_type,v_existing_source_id)
        is distinct from
        row(v_company,v_wh,v_item,v_kind,v_qty,v_cost,v_date,
            p_payload->>'sourceType',p_payload->>'sourceId') then
       raise exception 'FINORA_VERSION_CONFLICT: stock idempotency key reused with a different payload';
     end if;
-    return jsonb_build_object('ok',true,'movementId',v_existing.id,'duplicate',true);
+    return jsonb_build_object('ok',true,'movementId',v_existing_id,'duplicate',true);
   end if;
 
   return jsonb_build_object(
