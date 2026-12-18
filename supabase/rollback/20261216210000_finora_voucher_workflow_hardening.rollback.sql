@@ -141,7 +141,7 @@ $$;
 create or replace function public.finora_stock_move(p_payload jsonb)
 returns jsonb
 language plpgsql security invoker set search_path = public
-as $
+as $$
 declare
   v_uid    uuid := auth.uid();
   v_wh     text := p_payload->>'warehouseCode';
@@ -166,8 +166,7 @@ begin
     raise exception 'FINORA_STOCK_QTY_INVALID: qty must be positive (direction comes from kind)';
   end if;
 
-  if v_date is null or v_date !~ '^[0-9]{4}/[0-9]{2}/[0-9]{2}
- then
+  if v_date is null or v_date !~ '^[0-9]{4}/[0-9]{2}/[0-9]{2}$' then
     raise exception 'FINORA_DATE_FORMAT: %', coalesce(v_date,'null');
   end if;
 
@@ -212,6 +211,8 @@ begin
     'position', (select jsonb_build_object('qty', p.qty, 'avgCost', p.avg_cost, 'value', p.value_total)
                  from public.finora_stock_position(v_wh, v_item) p)
   );
-end $;
+end $$;
+
+comment on function public.finora_stock_move(jsonb) is null;
 
 select 'ROLLBACK_OK: voucher workflow candidate reverted to 20261213110000/13170000/13180000 definitions' as result;
