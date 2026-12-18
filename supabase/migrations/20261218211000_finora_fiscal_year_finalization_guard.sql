@@ -292,6 +292,9 @@ begin
        'reviewedBy',case when p_action='review' then v_uid::text
                         else coalesce(v_rec.reviewed_by::text,'') end,
        'finalizedBy',case when p_action='finalize' then v_uid::text else null end,
+       'adjustmentApprovedBy',case when p_action='review' and v_rec.is_adjustment
+         and nullif(btrim(v_rec.adjustment_reason),'') is not null then v_uid::text
+         else coalesce(nullif(v_rec.adjustment_approved_by,''),'') end,
        'statusReason',coalesce(p_reason,''),
        'statusChangedAt',v_now::text)
        || v_final_patch
