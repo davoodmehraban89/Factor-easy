@@ -1392,7 +1392,7 @@ declare
     '    raise exception ''%'' , public.finora_ledger_error(''FINORA_POST_SOURCE_EVENT_REQUIRED'') using errcode=''42501'';' || chr(10) ||
     '  end if;';
 begin
-  select pg_get_functiondef('public.finora_post_event(jsonb)'::regprocedure) into v_def;
+  select pg_get_functiondef(to_regprocedure('public.finora_post_event(jsonb)')) into v_def;
   if v_def is null then
     raise exception 'FINORA_POST_EVENT_MISSING: expected the draft-mode posting function';
   end if;
