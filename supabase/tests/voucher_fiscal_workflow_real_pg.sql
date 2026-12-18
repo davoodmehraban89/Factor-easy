@@ -156,6 +156,31 @@ begin
   exception when others then
     if sqlerrm <> 'FINORA_AUDIT_IMMUTABLE' then raise; end if;
   end;
+  -- The owner read model is scoped and the immutable decision history is visible.
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  select count(*) into events from public.finora_list_voucher_grace(org,company,fiscal);
+  if events<>2 then raise exception 'FAIL: owner read model returned % decisions, expected 2',events; end if;
+  if not exists(select from public.finora_list_voucher_grace(org,company,fiscal)
+      where reason='Owner opened the prior year for final review' and deadline=current_date+2
+        and decided_by=preparer) then
+    raise exception 'FAIL: owner read model omitted the latest decision evidence';
+  end if;
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  begin
+    perform * from public.finora_list_voucher_grace(org,company,fiscal);
+    raise exception 'FAIL: non-owner read fiscal grace history';
+  exception when others then
+    if sqlerrm <> 'FINORA_OWNER_ONLY' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  begin
+    perform * from public.finora_list_voucher_grace(org,company||'-other',fiscal);
+    raise exception 'FAIL: owner read fiscal grace history for another company';
+  exception when others then
+    if sqlerrm <> 'FINORA_DATE_OUT_OF_PERIOD' then raise; end if;
+  end;
+  reset role;
   -- A valid grace decision cannot by itself authorize an issue date outside the year.
   for variant in 1..3 loop
     candidate:=voucher||'-adjust-'||variant;
