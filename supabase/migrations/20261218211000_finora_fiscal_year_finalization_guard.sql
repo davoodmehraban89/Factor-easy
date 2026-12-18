@@ -50,6 +50,29 @@ begin
 end $$;
 revoke all on function public.finora_set_voucher_grace(uuid,text,text,date,text) from public,anon;
 grant execute on function public.finora_set_voucher_grace(uuid,text,text,date,text) to authenticated;
+-- Owner-only read model for the immutable extension decision ledger.
+-- The caller cannot enumerate another organization, company or fiscal year.
+create function public.finora_list_voucher_grace(p_org uuid,p_company text,p_year text)
+returns table(decision_id bigint,deadline date,reason text,decided_by uuid,decided_at timestamptz)
+language plpgsql security definer set search_path='' as $
+begin
+ if auth.uid() is null or not exists(select 1 from public.organization_members m
+   where m.organization_id=p_org and m.user_id=auth.uid() and m.is_owner and m.status='active') then
+   raise exception 'FINORA_OWNER_ONLY';
+ end if;
+ if not exists(select 1 from public.records c where c.organization_id=p_org
+   and c.collection='companies' and c.id=p_company)
+ or not exists(select 1 from public.records fy where fy.organization_id=p_org
+   and fy.collection='fiscalYears' and fy.id=p_year and fy.data->>'companyId'=p_company) then
+   raise exception 'FINORA_DATE_OUT_OF_PERIOD';
+ end if;
+ return query select g.decision_id,g.deadline,g.reason,g.decided_by,g.decided_at
+   from private.finora_company_year_grace g
+   where g.organization_id=p_org and g.company_id=p_company and g.fiscal_year_id=p_year
+   order by g.decided_at desc,g.decision_id desc;
+end $;
+revoke all on function public.finora_list_voucher_grace(uuid,text,text) from public,anon;
+grant execute on function public.finora_list_voucher_grace(uuid,text,text) to authenticated;
 alter table public.finora_voucher_events add column if not exists fiscal_evidence jsonb;
 create function public.finora_jalali_date(p_day date) returns text
 language plpgsql immutable strict set search_path='' as $$
