@@ -108,6 +108,15 @@ async function boot() {
     returns text language plpgsql security invoker as $$
     begin perform private.finora_post_event_finalize('', p_uid, '', 100, 100); return 'ok';
     exception when others then return SQLERRM; end $$;
+
+    create or replace function public.finora_test_try_finalize_context(
+      p_id text,p_txn text,p_debit numeric,p_credit numeric)
+    returns text language plpgsql security invoker as $$
+    begin
+      perform private.finora_post_event_finalize(p_id, auth.uid(), p_txn, p_debit, p_credit);
+      return 'ok';
+    exception when others then return SQLERRM;
+    end $$;
   `);
 
   await setSession(db, {uid: OWNER, license: 'on'});
@@ -169,6 +178,50 @@ async function seedDraft(id, {co = CO1, createdBy = OWNER} = {}) {
     await db.exec('set session_replication_role = origin;');
   }
 }
+
+async function seedFinalizeVoucher(id, {
+  sourceType = 'sale', sourceCollection = 'invoices',
+  sourceId = 'INV-' + id, txn = 'TXN-' + id
+} = {}) {
+  await seedDraft(id, {co: CO1});
+  await db.exec('set session_replication_role = replica;');
+  try {
+    await db.query(
+      "update public.records set data=data || jsonb_build_object(" +
+      "'sourceType',$1,'sourceId',$2,'sourceCollection',$3," +
+      "'postingEngine','finora_post_event/v1','postingMode','posted'," +
+      "'postingTxnId',$4,'totalDebit',100,'totalCredit',100) " +
+      "where organization_id=$5 and collection='journalVouchers' and id=$6",
+      [sourceType, sourceId, sourceCollection, txn, ORG, id]);
+  } finally {
+    await db.exec('set session_replication_role = origin;');
+  }
+  return {sourceId, txn};
+}
+
+async function seedFinalizeSource(id, {
+  documentStatus = 'draft', journalVoucherId = '', accountingStatus = 'draft'
+} = {}) {
+  await db.exec('set session_replication_role = replica;');
+  try {
+    await db.query(
+      "insert into public.records(owner_id,organization_id,collection,id,data) " +
+      "values($1,$2,'invoices',$3,$4::jsonb)",
+      [OWNER, ORG, id, JSON.stringify({
+        id, companyId: CO1, grandTotal: 100, documentStatus,
+        journalVoucherId, accountingStatus
+      })]);
+  } finally {
+    await db.exec('set session_replication_role = origin;');
+  }
+}
+
+const tryFinalizeContext = async (id, txn, debit = 100, credit = 100) => {
+  await db.query("select set_config('finora.txn',$1,false)", [txn]);
+  return (await db.query(
+    "select public.finora_test_try_finalize_context($1,$2,$3,$4) e",
+    [id, txn, debit, credit])).rows[0].e;
+};
 
 const statusOf = async (id) => (await db.query(
   `select data from public.records where collection='journalVouchers' and id=$1`, [id])).rows[0]?.data;
@@ -629,9 +682,181 @@ async function main() {
     scopedBulk.ok && org1Collision==='draft' && org2Collision==='posted',
     scopedBulk.error || `org1=${org1Collision} org2=${org2Collision}`);
 
+  // -----------------------------------------------------------------------
+  // قرارداد خطاهای finalizer خصوصی: هر شاخه باید واقعاً از PostgreSQL برگردد.
+  // -----------------------------------------------------------------------
+  await setSession(db, {uid: OWNER, license: 'on'});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(
+    "insert into public.records(owner_id,organization_id,collection,id,data) " +
+    "values($1,$2,'fiscalYears',$3,$4::jsonb) on conflict do nothing",
+    [OWNER, ORG, FY, JSON.stringify({id: FY, companyId: CO1, name: 'FY test'})]);
+  await db.exec('set session_replication_role = origin;');
+
+  const wfBalance = await tryFinalizeContext('WF-NO-VOUCHER-BALANCE', 'WF-TXN-BALANCE', 100, 90);
+  check('WF-ERR-01', 'finalizer نامتوازن را با FINORA_VOUCHER_NOT_BALANCED رد می‌کند',
+    /FINORA_VOUCHER_NOT_BALANCED/.test(wfBalance), wfBalance);
+
+  await db.query("select set_config('finora.txn','WF-TXN-WRONG',false)");
+  const wfContext = (await db.query(
+    "select public.finora_test_try_finalize_context('WF-NO-VOUCHER-CONTEXT','WF-TXN-EXPECTED',100,100) e"
+  )).rows[0].e;
+  check('WF-ERR-02', 'finalizer تراکنش ناهماهنگ را با FINORA_POSTING_CONTEXT_MISMATCH رد می‌کند',
+    /FINORA_POSTING_CONTEXT_MISMATCH/.test(wfContext), wfContext);
+
+  const wfMissingVoucher = await tryFinalizeContext('WF-VOUCHER-NOT-FOUND', 'WF-TXN-NOT-FOUND');
+  check('WF-ERR-03', 'finalizer سند مفقود/مبهم را با FINORA_VOUCHER_NOT_FOUND_OR_AMBIGUOUS رد می‌کند',
+    /FINORA_VOUCHER_NOT_FOUND_OR_AMBIGUOUS/.test(wfMissingVoucher), wfMissingVoucher);
+
+  const wfBadCollection = await seedFinalizeVoucher('WF-BAD-COLLECTION', {
+    sourceType: 'sale', sourceCollection: 'not-a-source'
+  });
+  const wfCollectionError = await tryFinalizeContext('WF-BAD-COLLECTION', wfBadCollection.txn);
+  check('WF-ERR-04', 'finalizer source collection نامعتبر را رد می‌کند',
+    /FINORA_SOURCE_COLLECTION_INVALID/.test(wfCollectionError), wfCollectionError);
+
+  const wfMismatch = await seedFinalizeVoucher('WF-SOURCE-TYPE-MISMATCH', {
+    sourceType: 'purchase', sourceCollection: 'invoices'
+  });
+  const wfMismatchError = await tryFinalizeContext('WF-SOURCE-TYPE-MISMATCH', wfMismatch.txn);
+  check('WF-ERR-05', 'finalizer ناسازگاری source type و collection را رد می‌کند',
+    /FINORA_SOURCE_TYPE_COLLECTION_MISMATCH/.test(wfMismatchError), wfMismatchError);
+
+  const wfNoSource = await seedFinalizeVoucher('WF-SOURCE-NOT-FOUND', {
+    sourceType: 'sale', sourceCollection: 'invoices', sourceId: 'INV-WF-MISSING'
+  });
+  const wfNoSourceError = await tryFinalizeContext('WF-SOURCE-NOT-FOUND', wfNoSource.txn);
+  check('WF-ERR-06', 'finalizer منبع مفقود/مبهم را رد می‌کند',
+    /FINORA_SOURCE_NOT_FOUND_OR_AMBIGUOUS/.test(wfNoSourceError), wfNoSourceError);
+
+  const wfCancelled = await seedFinalizeVoucher('WF-SOURCE-NOT-POSTABLE', {
+    sourceType: 'sale', sourceCollection: 'invoices', sourceId: 'INV-WF-CANCELLED'
+  });
+  await seedFinalizeSource(wfCancelled.sourceId, {documentStatus: 'cancelled'});
+  const wfCancelledError = await tryFinalizeContext('WF-SOURCE-NOT-POSTABLE', wfCancelled.txn);
+  check('WF-ERR-07', 'finalizer منبع لغوشده را با FINORA_SOURCE_NOT_POSTABLE رد می‌کند',
+    /FINORA_SOURCE_NOT_POSTABLE/.test(wfCancelledError), wfCancelledError);
+
+  const wfLinked = await seedFinalizeVoucher('WF-SOURCE-ALREADY-LINKED', {
+    sourceType: 'sale', sourceCollection: 'invoices', sourceId: 'INV-WF-LINKED'
+  });
+  await seedFinalizeSource(wfLinked.sourceId, {journalVoucherId: 'OTHER-VOUCHER'});
+  const wfLinkedError = await tryFinalizeContext('WF-SOURCE-ALREADY-LINKED', wfLinked.txn);
+  check('WF-ERR-08', 'finalizer منبع متصل به سند دیگر را با FINORA_SOURCE_ALREADY_LINKED رد می‌کند',
+    /FINORA_SOURCE_ALREADY_LINKED/.test(wfLinkedError), wfLinkedError);
+
+  const wfLines = await seedFinalizeVoucher('WF-LINES-UNBALANCED', {
+    sourceType: 'sale', sourceCollection: 'invoices', sourceId: 'INV-WF-LINES'
+  });
+  await seedFinalizeSource(wfLines.sourceId);
+  const wfLinesError = await tryFinalizeContext('WF-LINES-UNBALANCED', wfLines.txn);
+  check('WF-ERR-09', 'finalizer سطرهای نامتوازن/ناقص را با FINORA_VOUCHER_LINES_NOT_BALANCED رد می‌کند',
+    /FINORA_VOUCHER_LINES_NOT_BALANCED/.test(wfLinesError), wfLinesError);
+
+  // -----------------------------------------------------------------------
+  // Migration patch guards: negative fixtures exercise every fail-closed branch.
+  // -----------------------------------------------------------------------
+  const migrationSql = M('20261216210000_finora_voucher_workflow_hardening.sql');
+  const patchMatch = migrationSql.match(/do \\$migration\\$[\\s\\S]*?\\$migration\\$;/);
+  const patchBlock = patchMatch?.[0];
+  assert.ok(patchBlock, 'Migration patch DO block must be discoverable');
+
+  function syntheticPostEventSql(flags, security = 'invoker') {
+    const body = [];
+    if (flags.gate) body.push(
+      "  if v_mode not in ('posted','draft') then",
+      "    raise exception 'FINORA_MODE_INVALID';",
+      "  end if;");
+    if (flags.metadata) body.push(
+      "  perform jsonb_build_object(",
+      "    'postedAt', now(),",
+      "    'postedBy', v_uid",
+      "  );");
+    if (flags.source) body.push(
+      "  perform jsonb_build_object(",
+      "    'sourceType', v_source_type,",
+      "    'sourceId', v_source_id,",
+      "    'sourceVersion', v_source_version,",
+      "    'placeholder', true",
+      "  );");
+    if (flags.mode) body.push(
+      "  perform jsonb_build_object(",
+      "    'postingEngine', 'finora_post_event/v1',",
+      "    'placeholderMode', v_mode",
+      "  );");
+    if (flags.finalizer) body.push(
+      "  if v_mode = 'posted' then",
+      "    update public.records set data=data where owner_id=v_uid and collection='journalVouchers' and id=v_voucher_id;",
+      "  end if;");
+    return [
+      "create or replace function public.finora_post_event(p_event jsonb)",
+      "returns jsonb",
+      "language plpgsql",
+      "security " + security,
+      "as $fn$",
+      "declare",
+      "  v_mode text := 'draft';",
+      "  v_source_type text := 'sale';",
+      "  v_source_id text := 'SOURCE';",
+      "  v_source_version integer := 1;",
+      "  v_uid uuid := null;",
+      "  v_txn text := 'TXN';",
+      "  v_voucher_id text := 'VOUCHER';",
+      "  v_totals record;",
+      "begin",
+      ...body,
+      "  return '{}'::jsonb;",
+      "end",
+      "$fn$;"
+    ].join('\\n');
+  }
+
+  const probeDb = new PGlite();
+  await probeDb.exec("create schema if not exists private; " +
+    "create table public.records(owner_id uuid, collection text, id text, data jsonb);");
+  await probeDb.exec(
+    "create or replace function public.finora_ledger_error(p_code text) returns text " +
+    "language sql immutable as $f$ select p_code $f$; " +
+    "create or replace function public.current_query() returns text " +
+    "language sql stable as $f$ select ''::text $f$; " +
+    "create or replace function private.finora_post_event_finalize(text,uuid,text,numeric,numeric) " +
+    "returns void language plpgsql as $f$ begin return; end $f$; " +
+    "create or replace function public.try_migration_guard(p_sql text) returns text " +
+    "language plpgsql as $guard$ begin execute p_sql; return 'ok'; " +
+    "exception when others then return SQLERRM; end $guard$;"
+  );
+
+  async function probeMigrationGuard(variant, flags, security = 'invoker') {
+    await probeDb.exec('drop function if exists public.finora_post_event(jsonb);');
+    if (variant !== 'missing') await probeDb.exec(syntheticPostEventSql(flags, security));
+    return (await probeDb.query(
+      "select public.try_migration_guard($1) e", [patchBlock])).rows[0].e;
+  }
+
+  const guardCases = [
+    {code: 'FINORA_POST_EVENT_MISSING', variant: 'missing', flags: null},
+    {code: 'FINORA_POST_EVENT_GUARD_PATCH_FAILED', variant: 'guard', flags: {gate:false,metadata:true,source:true,mode:true,finalizer:true}},
+    {code: 'FINORA_POST_EVENT_DRAFT_METADATA_PATCH_FAILED', variant: 'metadata', flags: {gate:true,metadata:false,source:true,mode:true,finalizer:true}},
+    {code: 'FINORA_POST_EVENT_SOURCE_COLLECTION_PATCH_FAILED', variant: 'source', flags: {gate:true,metadata:true,source:false,mode:true,finalizer:true}},
+    {code: 'FINORA_POST_EVENT_MODE_PATCH_FAILED', variant: 'mode', flags: {gate:true,metadata:true,source:true,mode:false,finalizer:true}},
+    {code: 'FINORA_POST_EVENT_FINALIZER_PATCH_FAILED', variant: 'finalizer', flags: {gate:true,metadata:true,source:true,mode:true,finalizer:false}},
+    {code: 'FINORA_POST_EVENT_SECURITY_REGRESSION', variant: 'security', flags: {gate:true,metadata:true,source:true,mode:true,finalizer:true}, security:'definer'}
+  ];
+  for (const c of guardCases) {
+    const actual = await probeMigrationGuard(c.variant, c.flags, c.security || 'invoker');
+    check('WF-GUARD-' + (guardCases.indexOf(c)+1),
+      'Migration guard ' + c.code + ' is raised by its negative fixture',
+      new RegExp(c.code).test(actual), actual);
+  }
+  const patchSuccess = await probeMigrationGuard('success',
+    {gate:true,metadata:true,source:true,mode:true,finalizer:true}, 'invoker');
+  check('WF-GUARD-08', 'Migration patch accepts the valid SECURITY INVOKER source',
+    patchSuccess === 'ok', patchSuccess);
+  await probeDb.close();
+
   const pass = results.filter((r) => r.ok).length;
   const fail = results.length - pass;
-  console.log(`\nTOTAL ${results.length} | PASS ${pass} | FAIL ${fail}`);
+  console.log(`\\nTOTAL ${results.length} | PASS ${pass} | FAIL ${fail}`);
   if (fail) process.exitCode = 1;
 }
 
