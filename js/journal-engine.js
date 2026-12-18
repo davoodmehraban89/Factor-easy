@@ -75,7 +75,7 @@ function jeCreateDraft(input){
  }
  const number=String(input.number||draftNumber).trim();
  if(jeVoucherNumberTaken(fy.id,number))throw new Error('شماره سند در این سال مالی تکراری است.');if(sourceId&&getMyJournalVouchers().some(x=>['posted','reversed'].includes(x.status)&&x.sourceType===sourceType&&x.sourceId===sourceId&&Number(x.sourceVersion||1)===sourceVersion))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
- const totals=jeValidateLines(input.lines),id=afId('JV'),voucher={id,ownerUserId:currentUser.id,companyId:cid,fiscalYearId:fy.id,number,refNumber,draftNumber,finalNumber:'',isReversal:Boolean(input.isReversal),reversalOf:String(input.reversalOf||''),date,description:String(input.description||''),reference:String(input.reference||''),voucherType:String(input.voucherType||'manual'),status:'draft',sourceType,sourceId,sourceVersion,totalDebit:totals.debit,totalCredit:totals.credit,createdAt:new Date().toISOString(),createdBy:currentUser.id};
+ const voucherType=String(input.voucherType||'manual'),isAdjustment=input.isAdjustment===true||voucherType==='adjustment',adjustmentReason=String(input.adjustmentReason||'').trim();if(isAdjustment&&!adjustmentReason)throw new Error('دلیل سند تعدیلی الزامی است.');const totals=jeValidateLines(input.lines),id=afId('JV'),voucher={id,ownerUserId:currentUser.id,companyId:cid,fiscalYearId:fy.id,number,refNumber,draftNumber,finalNumber:'',isReversal:Boolean(input.isReversal),reversalOf:String(input.reversalOf||''),date,description:String(input.description||''),reference:String(input.reference||''),voucherType,isAdjustment,adjustmentReason,status:'draft',sourceType,sourceId,sourceVersion,totalDebit:totals.debit,totalCredit:totals.credit,createdAt:new Date().toISOString(),createdBy:currentUser.id};
  // فاز ۱: اگر سند با شمارهٔ صریح ساخته شود، سرور هم شمارنده را جلو می‌برد
  // (finora_voucher_counter_set با greatest). اگر کلاینت این را نکند، سند بعدی
  // شمارهٔ تکراری می‌گیرد — که در گیت رفتاری واقعاً رخ داد.
@@ -165,7 +165,7 @@ function jeUpdateDraft(voucherId,input){
  const oldIds=new Set(getMyJournalLines().filter(l=>l.voucherId===v.id).map(l=>l.id));
  datastore.journalLineDimensions=datastore.journalLineDimensions.filter(d=>!oldIds.has(d.journalLineId)).concat(replacementDims);
  datastore.journalLines=datastore.journalLines.filter(l=>l.voucherId!==v.id).concat(replacementLines);
- Object.assign(v,{number,date,description:String(input.description||''),reference:String(input.reference||''),voucherType:String(input.voucherType||v.voucherType),totalDebit:totals.debit,totalCredit:totals.credit,editedAt:new Date().toISOString(),editedBy:currentUser.id});
+ const voucherType=String(input.voucherType||v.voucherType),isAdjustment=input.isAdjustment===true||voucherType==='adjustment',adjustmentReason=String(input.adjustmentReason||'').trim();if(isAdjustment&&!adjustmentReason)throw new Error('دلیل سند تعدیلی الزامی است.');Object.assign(v,{number,date,description:String(input.description||''),reference:String(input.reference||''),voucherType,isAdjustment,adjustmentReason,totalDebit:totals.debit,totalCredit:totals.credit,editedAt:new Date().toISOString(),editedBy:currentUser.id});
  saveDatastore();return v;
 }
 function jeReturnPostedToDraft(voucherId,reason,date){
