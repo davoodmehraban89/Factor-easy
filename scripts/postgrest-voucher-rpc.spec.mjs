@@ -164,7 +164,8 @@ assert.equal(outResults.filter(x=>x.status===200&&x.body?.ok===true).length,1,
   `exactly one competing stock issue must succeed: ${JSON.stringify(outResults)}`);
 assert.equal(outResults.filter(x=>x.status>=400&&/FINORA_STOCK_INSUFFICIENT/.test(JSON.stringify(x.body))).length,1,
   `the second competing stock issue must fail for insufficient stock: ${JSON.stringify(outResults)}`);
-const itemBAfterRace = dbScalar(`select coalesce((select qty from public.finora_stock_position('WH-I','ITEM-B')),0)`);
+const itemBAfterRace = dbScalar(`select coalesce(sum(case when kind in ('in','opening','adjustment_in','transfer_in') then qty else -qty end),0)
+  from public.finora_stock_movements where owner_id='${ownerId}' and warehouse_code='WH-I' and item_code='ITEM-B'`);
 assert.equal(Number(itemBAfterRace),1,`warehouse lock allowed an invalid negative balance: ${itemBAfterRace}`);
 console.log('PASS PostgREST/JWT: competing outbound requests serialize and cannot overspend warehouse stock');
 
