@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { signJwt } from './integrity/db-bridge.mjs';
+import { randomUUID } from 'node:crypto';
 
 const baseUrl = (process.env.FINORA_POSTGREST_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
 const jwtSecret = process.env.FINORA_POSTGREST_JWT_SECRET;
@@ -11,14 +12,13 @@ if (!jwtSecret || jwtSecret.length < 32) {
   throw new Error('FINORA_POSTGREST_JWT_SECRET must be a disposable test secret of at least 32 characters');
 }
 
-const companyId = execFileSync('psql', [
+const dbScalar = sql => execFileSync('psql', [
   '-h', process.env.PGHOST || '127.0.0.1',
   '-p', process.env.PGPORT || '5432',
   '-U', process.env.PGUSER || 'postgres',
-  '-d', 'integrity',
-  '-At',
-  '-c', `select organization_id from public.licenses where user_id='${ownerId}'`
+  '-d', 'integrity', '-At', '-v', 'ON_ERROR_STOP=1', '-c', sql
 ], { env: process.env, encoding: 'utf8' }).trim();
+const companyId = dbScalar(`select organization_id from public.licenses where user_id='${ownerId}'`);
 
 if (!companyId) throw new Error('PostgreSQL integrity fixture has no organization for the JWT owner');
 
@@ -88,4 +88,68 @@ assert.match(JSON.stringify(privateHelper.body), /PGRST202|Could not find the fu
   `unexpected response when probing private finalizer exposure: ${JSON.stringify(privateHelper.body)}`);
 console.log('PASS PostgREST/JWT: private finalizer is not exposed through the public REST schema');
 
-console.log('TOTAL 2 | PASS 2 | FAIL 0');
+// Positive authorized source-post through the real PostgREST HTTP surface.
+// The preceding sale/ledger job leaves a disposable company, fiscal year,
+// account profile and warehouse in this same database. We create only a fresh
+// synthetic invoice, then race two identical user-JWT requests for it.
+const sourceId = 'POSTGREST-CONCURRENT-' + randomUUID();
+dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values('${ownerId}','${companyId}','invoices','${sourceId}',
+    jsonb_build_object('id','${sourceId}','companyId','${companyId}',
+      'kind','formal','number','${sourceId}','date','1405/02/01',
+      'grandTotal',3000,'accountingStatus','draft','documentStatus','draft'))
+  on conflict (organization_id,collection,id) do nothing returning id`);
+const salePayload = {
+  warehouseCode: 'WH-I',
+  date: '1405/02/01',
+  event: {
+    companyId,
+    fiscalYearId,
+    date: '1405/02/01',
+    description: 'PostgREST concurrent source-post acceptance',
+    reference: sourceId,
+    voucherType: 'sale',
+    sourceType: 'sale',
+    sourceId,
+    sourceVersion: 1,
+    sourceCollection: 'invoices',
+    lines: [
+      {accountId:'a0000000-0000-0000-0000-000000000001',debit:3000,credit:0,description:'sale debit'},
+      {accountId:'a0000000-0000-0000-0000-000000000003',debit:0,credit:3000,description:'sale credit'}
+    ]
+  },
+  stockLines: [{itemCode:'ITEM-B',qty:1,unitCost:100}]
+};
+const concurrent = await Promise.all([
+  rpc('finora_post_sale', {p_payload:salePayload}),
+  rpc('finora_post_sale', {p_payload:salePayload})
+]);
+for (const [index,result] of concurrent.entries()) {
+  assert.equal(result.status,200,`concurrent source-post ${index+1} failed: ${JSON.stringify(result.body)}`);
+  assert.equal(result.body?.ok,true,`concurrent source-post ${index+1} did not return ok: ${JSON.stringify(result.body)}`);
+}
+assert.ok(concurrent.some(result=>result.body?.idempotent===true),
+  `one concurrent retry must report idempotent recovery: ${JSON.stringify(concurrent.map(x=>x.body))}`);
+const voucherCount = Number(dbScalar(`select count(*) from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and data->>'sourceId'='${sourceId}'`));
+const voucherId = dbScalar(`select id from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and data->>'sourceId'='${sourceId}' limit 1`);
+const voucherState = dbScalar(`select coalesce(data->>'status','')||'|'||coalesce(data->>'postedBy','')
+  from public.records where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`);
+const lineCount = Number(dbScalar(`select count(*) from public.records
+  where organization_id='${companyId}' and collection='journalLines' and data->>'voucherId'='${voucherId}'`));
+const moveCount = Number(dbScalar(`select count(*) from public.finora_stock_movements where source_id='${sourceId}'`));
+const sourceState = dbScalar(`select coalesce(data->>'accountingStatus','') from public.records
+  where organization_id='${companyId}' and collection='invoices' and id='${sourceId}'`);
+const balanced = dbScalar(`select coalesce(sum(coalesce(nullif(data->>'debit','')::numeric,0)),0)=
+  coalesce(sum(coalesce(nullif(data->>'credit','')::numeric,0)),0)
+  from public.records where organization_id='${companyId}' and collection='journalLines'
+    and data->>'voucherId'='${voucherId}'`);
+assert.equal(voucherCount,1,`concurrent requests created ${voucherCount} vouchers`);
+assert.equal(voucherState,`posted|${ownerId}`,`voucher status/actor mismatch: ${voucherState}`);
+assert.equal(lineCount,2,`expected 2 ledger lines, found ${lineCount}`);
+assert.equal(moveCount,1,`expected 1 stock movement, found ${moveCount}`);
+assert.equal(sourceState,'posted',`source accounting state is ${sourceState}`);
+assert.equal(balanced,'t','concurrent source-post journal is not balanced');
+console.log('PASS PostgREST/JWT: two concurrent authorized sale RPCs produce one posted voucher, one stock movement and one balanced ledger');
+console.log('TOTAL 3 | PASS 3 | FAIL 0');
