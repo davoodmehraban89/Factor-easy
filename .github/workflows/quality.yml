@@ -513,6 +513,8 @@ jobs:
           actual_count="$(printf '%s\n' "$actual" | sed '/^$/d' | wc -l | tr -d ' ')"
           test "$expected_count" -eq "$actual_count"
           echo "Supabase CLI tracker accepted $actual_count/$expected_count migrations"
+      - name: Prior-year finalization with three actors and official ledger
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_fiscal_workflow_real_pg.sql
       - name: Approval inbox tenant isolation and sibling visibility on real PostgreSQL
         run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/approval_inbox_real_pg.sql
 
