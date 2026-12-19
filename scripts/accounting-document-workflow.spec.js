@@ -1338,7 +1338,10 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
  await page.evaluate(()=>switchView('view-cheques'));
  const fill=async()=>{
   await page.locator('#chq-direction-input').selectOption(direction);
-  await page.locator('#chq-contact-select').selectOption('QA_CONTACT');
+  const combo=page.locator('.finora-combobox').filter({has:page.locator('#chq-contact-select')});
+  await combo.locator('.finora-combobox-input').fill('خریدار');
+  await combo.locator('.finora-combobox-option[data-value="QA_CONTACT"]').click();
+  await expect(page.locator('#chq-contact-select')).toHaveValue('QA_CONTACT');
   await page.locator('#chq-sayad-input').fill('1234567890123456');
   await page.locator('#chq-bank-input').fill('QA Bank');
   await page.locator('#chq-amount-input').fill('100');
