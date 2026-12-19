@@ -1351,12 +1351,12 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
   const cheques=getMyCheques().filter(q=>q.sayad_id==='1234567890123456');
   const vouchers=getMyJournalVouchers().filter(v=>v.sourceType==='cheque_event'&&cheques.some(q=>v.sourceId===q.id+':registration'));
   const lines=getMyJournalLines().filter(l=>vouchers.some(v=>v.id===l.voucherId));
-  return {cheques:cheques.length,vouchers:vouchers.length,status:vouchers[0]?.status,linked:cheques[0]?.journalVoucherId===vouchers[0]?.id,
-   debit:lines.reduce((s,l)=>s+Number(l.debit||0),0),credit:lines.reduce((s,l)=>s+Number(l.credit||0),0)};
+  return {cheques:cheques.length,vouchers:vouchers.length,status:vouchers[0]?.status,linked:!!vouchers[0]?.id&&cheques[0]?.journalVoucherId===vouchers[0]?.id,
+   debit:lines.reduce((s,l)=>s+Number(l.debit||0),0),credit:lines.reduce((s,l)=>s+Number(l.credit||0),0),error:window.__finoraChequeDraftError||''};
  });
  await fill();await page.locator('#cheque-save-btn').click();
- await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100});
+ await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100,error:''});
  await fill();await page.locator('#cheque-save-btn').click();
- await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100});
+ await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100,error:''});
  expect(await page.evaluate(()=>window.__f0Alerts.some(x=>x.includes('شناسهٔ صیادی تکراری')))).toBe(true);
 });
