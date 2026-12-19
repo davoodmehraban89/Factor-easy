@@ -20,6 +20,7 @@ import {installSupabaseCompat, installRecordsSchema,
 
 const M = (f) => readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8');
 const ORG = '0f000000-0000-4000-8000-000000000001';
+const ORG3 = '0f000000-0000-4000-8000-000000000003';
 const CO = 'CO-MU';
 const FY = '55555555-5555-4555-8555-555555555555';
 const PREPARER = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -50,16 +51,32 @@ async function boot() {
   // مربوط به این گردش (born_posted) در خود مهاجرت فاز ۲ نصب می‌شوند.
   await installProfilesSchema(db);
   await installOrganizationSchema(db);
+  await db.exec(`grant usage on schema auth, private to authenticated;
+                 grant execute on function auth.uid() to authenticated;
+                 grant select,insert,update,delete on public.records to authenticated;`);
   // ترتیب کامل و صریح: موتور ثبت ← شماره‌گذاری ← backfill ← گردش ← اصلاحات.
   // موتور لازم است چون برگشت واقعی از finora_reverse_voucher می‌گذرد، و
   // شماره‌گذاری لازم است چون تابع شمارهٔ قطعی را می‌سازد. حذف هر کدام، آزمون
   // را به خطای «function does not exist» می‌برد، نه به نقص واقعی.
   for (const f of [
     '20261206000000_finora_atomic_posting_engine.sql',
+    '20261206140000_finora_birth_not_posted.sql',
+    '20261206160000_finora_posting_helper_privileges.sql',
+    '20261206170000_finora_post_source_event.sql',
+    '20261208000000_finora_posting_rls_organization.sql',
+    '20261211020000_finora_post_event_posting_contract.sql',
+    '20261211030000_finora_update_event_posting_contract.sql',
+    '20261211050000_finora_post_event_direction_guard.sql',
+    '20261211080000_finora_post_event_direction_lowest_layer.sql',
+    '20261211110000_finora_post_event_draft_mode.sql',
     '20261212120000_finora_voucher_numbering.sql',
     '20261212130000_finora_voucher_number_backfill.sql',
     '20261212140000_finora_voucher_lifecycle.sql',
-    '20261213110000_finora_voucher_review_finalize.sql']) {
+    '20261213110000_finora_voucher_review_finalize.sql',
+    '20261213130000_finora_company_test_mode.sql',
+    '20261213170000_finora_reopen_org_scope.sql',
+    '20261213180000_finora_delete_snapshot.sql',
+    '20261216210000_finora_voucher_workflow_hardening.sql']) {
     await db.exec(M(f));
   }
   for (const u of [PREPARER, REVIEWER, FINALIZER, OUTSIDER]) {
@@ -80,14 +97,41 @@ async function boot() {
   const mr = await member('bbbbbbbb-0000-4000-8000-000000000002', REVIEWER);
   const mf = await member('bbbbbbbb-0000-4000-8000-000000000003', FINALIZER);
   const mo = await member('bbbbbbbb-0000-4000-8000-000000000004', OUTSIDER);
-  await grant(mp, ['create', 'read']);
+  await grant(mp, ['create', 'read', 'edit', 'delete']);
   await grant(mr, ['review', 'read']);
-  await grant(mf, ['finalize', 'read']);
+  await grant(mf, ['finalize', 'read', 'edit', 'delete']);
   await grant(mo, ['read']);
   await as(PREPARER);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
+    ($1,$2,'companies',$3,'{}'::jsonb),
+    ($1,$2,'fiscalYears',$4,'{"status":"open"}'::jsonb),
+    ($1,$2,'accounts','A1','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
+    ($1,$2,'accounts','A2','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
+    ($1,$2,'postingProfiles','PP-SALE','{"companyId":"CO-MU","kind":"sale","debitAccountId":"A1","creditAccountId":"A2","active":true}'::jsonb),
+    ($1,$2,'postingProfiles','PP-PURCHASE','{"companyId":"CO-MU","kind":"purchase","debitAccountId":"A1","creditAccountId":"A2","active":true}'::jsonb),
+    ($1,$2,'invoices','INV-MU-1','{"companyId":"CO-MU","grandTotal":100,"accountingStatus":"draft"}'::jsonb),
+    ($1,$2,'purchases','PUR-MU-1','{"companyId":"CO-MU","grandTotal":75,"accountingStatus":"draft"}'::jsonb)
+  `,[PREPARER,ORG,CO,FY]);
   return db;
 }
-const as = (uid) => setSession(db, {uid, license: 'on'});
+let activeUid = PREPARER;
+const as = async (uid) => {
+  activeUid = uid;
+  await setSession(db, {uid, license: 'on'});
+};
+const asAuthenticated = async (uid, fn) => {
+  const previousUid = activeUid;
+  await db.exec('set role authenticated');
+  await setSession(db, {uid, license: 'on'});
+  try {
+    const role = (await db.query('select current_user role')).rows[0].role;
+    if (role !== 'authenticated') throw new Error('TEST_ROLE_NOT_AUTHENTICATED: ' + role);
+    return await fn();
+  } finally {
+    await db.exec('reset role');
+    await setSession(db, {uid: previousUid, license: 'on'});
+  }
+};
 
 // شماره‌ها از همان شمارندهٔ سرور گرفته می‌شوند، نه از یک شمارندهٔ دستی.
 // دلیل: نمایهٔ یکتای عطف روی (شرکت، refNumber) است و اگر آزمون خودش از ۱
@@ -127,11 +171,128 @@ const events = async (id) => (await db.query(
 
 await boot();
 
-// ---- MU-01: تهیه‌کننده ارجاع می‌دهد ----
+const recordsPk=(await db.query(`
+  select string_agg(a.attname,',' order by k.ordinality) key
+  from pg_constraint c
+  cross join lateral unnest(c.conkey) with ordinality k(attnum,ordinality)
+  join pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.attnum
+  where c.contype='p' and c.conrelid='public.records'::regclass
+`)).rows[0].key;
+const orgIdNotNull=(await db.query(`
+  select attnotnull from pg_attribute
+  where attrelid='public.records'::regclass and attname='organization_id'
+`)).rows[0].attnotnull;
+check('MU-00', 'کلید tenant جدول records با Production یکسان است',
+  recordsPk==='organization_id,collection,id' && orgIdNotNull,
+  `pk=${recordsPk} organization_id_not_null=${orgIdNotNull}`);
+
+// ---- MU-00b: ایجاد پیش‌نویس از نقش authenticated، مالکیت/تهیه‌کننده را جعل نمی‌کند ----
+await asAuthenticated(PREPARER, () => db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-DRAFT',$3::jsonb)`,
+  [PREPARER, ORG, JSON.stringify({id:'CLIENT-DRAFT',companyId:CO,status:'draft',description:'client draft'})]
+));
+const clientDraftCreatedBy=(await db.query(
+  `select data->>'createdBy' v from public.records
+    where organization_id=$1 and collection='journalVouchers' and id='CLIENT-DRAFT'`,[ORG]
+)).rows[0]?.v;
+check('MU-00b', 'createdBy پیش‌نویس کلاینت از auth.uid گرفته می‌شود',
+  clientDraftCreatedBy===PREPARER, `createdBy=${clientDraftCreatedBy}`);
+
+const spoofInsert=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-SPOOF',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'CLIENT-SPOOF',companyId:CO,status:'draft',createdBy:REVIEWER})]
+)));
+check('MU-00c', 'کلاینت نمی‌تواند createdBy کاربر دیگری را جعل کند',
+  !spoofInsert.ok && /FINORA_VOUCHER_CREATOR_MISMATCH/.test(spoofInsert.error), spoofInsert.error);
+const submittedInsert=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-SUBMITTED',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'CLIENT-SUBMITTED',companyId:CO,status:'submitted',createdBy:PREPARER})]
+)));
+check('MU-00d', 'کلاینت فقط می‌تواند پیش‌نویس بسازد، نه سند ارسال‌شده',
+  !submittedInsert.ok && /FINORA_VOUCHER_INSERT_DRAFT_ONLY/.test(submittedInsert.error), submittedInsert.error);
+const fakeReversal=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers','CLIENT-REVERSAL',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'CLIENT-REVERSAL',companyId:CO,status:'draft',createdBy:PREPARER,
+    sourceType:'reversal',voucherType:'reversal',isReversal:true,reversalOf:'V1'})]
+)));
+check('MU-00e', 'ساخت سند برگشت فقط از RPC سرور مجاز است',
+  !fakeReversal.ok && /FINORA_REVERSAL_RPC_REQUIRED/.test(fakeReversal.error), fakeReversal.error);
+
+// ---- MU-01: مسیر عمومی sync نمی‌تواند وضعیت/ممیزی/حذف سند را دور بزند ----
 await putVoucher('V1', PREPARER);
-let r = await attempt(() => transition('V1', 'submit', 'برای بازبینی'));
+await putLines('V1', PREPARER);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalLineDimensions','V1-D1',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'V1-D1',voucherId:'V1',journalLineId:'V1-L1',dimensionTypeId:'DEPT',dimensionValueId:'D1'})]);
+const v1Draft=(await db.query(`select data from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG])).rows[0].data;
+const forgedPosted={...v1Draft,status:'posted',finalNumber:'FAKE-POSTED',finalizedBy:PREPARER};
+const directStatus=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=$1::jsonb where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  [JSON.stringify(forgedPosted),ORG]
+)));
+check('MU-01a', 'تغییر draft به posted فقط از RPC گردش مجاز است',
+  !directStatus.ok && /FINORA_VOUCHER_TRANSITION_RPC_REQUIRED/.test(directStatus.error), directStatus.error);
+const gucBypass=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `do $$ begin
+     perform set_config('finora.voucher_workflow_write','trusted',true);
+     update public.records set data=data||jsonb_build_object('status','posted')
+      where organization_id='${ORG}'::uuid and collection='journalVouchers' and id='V1';
+   end $$;`
+)));
+check('MU-01a2', 'GUC قابل جعل مجوز تغییر وضعیت سند ایجاد نمی‌کند',
+  !gucBypass.ok && /FINORA_VOUCHER_TRANSITION_RPC_REQUIRED/.test(gucBypass.error), gucBypass.error);
+const forgedCreator={...v1Draft,createdBy:REVIEWER};
+const directMetadata=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=$1::jsonb where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  [JSON.stringify(forgedCreator),ORG]
+)));
+check('MU-01b', 'فیلدهای گردش/تهیه‌کننده با sync مستقیم قابل جعل نیستند',
+  !directMetadata.ok && /FINORA_VOUCHER_WORKFLOW_FIELDS_PROTECTED/.test(directMetadata.error), directMetadata.error);
+const directDelete=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `delete from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-01c', 'حذف سند از مسیر عمومی فقط با RPC ممیزی‌شده مجاز است',
+  !directDelete.ok && /FINORA_VOUCHER_DELETE_RPC_REQUIRED/.test(directDelete.error), directDelete.error);
+const draftEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','ویرایش مجاز پیش‌نویس')
+    where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-01d', 'ویرایش محتوای پیش‌نویس همچنان از مسیر sync مجاز است',
+  draftEdit.ok && (await db.query(`select data->>'description' d from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG])).rows[0].d==='ویرایش مجاز پیش‌نویس',
+  draftEdit.error || 'draft content updated');
+const draftLineEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','ویرایش آرتیکل draft')
+    where organization_id=$1 and collection='journalLines' and id='V1-L1'`,[ORG]
+)));
+check('MU-01g', 'آرتیکل سند draft همچنان قابل ویرایش است', draftLineEdit.ok, draftLineEdit.error || 'draft line updated');
+const orphanLine=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalLines','ORPHAN-LINE',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'ORPHAN-LINE',voucherId:'MISSING-VOUCHER',debit:1,credit:0})]
+)));
+check('MU-01h', 'آرتیکل بدون سند والد پذیرفته نمی‌شود',
+  !orphanLine.ok && /FINORA_VOUCHER_LINE_PARENT_REQUIRED/.test(orphanLine.error), orphanLine.error);
+const identityChange=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set organization_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  ['cccccccc-0000-4000-8000-000000000001',ORG]
+)));
+check('MU-01e', 'شناسهٔ tenant و مالک سند با sync قابل جابه‌جایی نیست',
+  !identityChange.ok && /FINORA_VOUCHER_IDENTITY_IMMUTABLE/.test(identityChange.error), identityChange.error);
+
+// ---- MU-01: تهیه‌کننده ارجاع می‌دهد؛ RPC مجاز حتی از نقش authenticated ----
+let r = await attempt(() => asAuthenticated(PREPARER,()=>transition('V1', 'submit', 'برای بازبینی')));
 check('MU-01', 'تهیه‌کننده با اختیار create می‌تواند سند را ارجاع دهد',
   r.ok && (await statusOf('V1')).s === 'submitted', r.error || 'submitted');
+const submittedEdit=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','تغییر غیرمجاز')
+    where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-01f', 'سند ارسال‌شده تا تصمیم گردش قابل ویرایش نیست',
+  !submittedEdit.ok && /FINORA_VOUCHER_STATE_IMMUTABLE/.test(submittedEdit.error), submittedEdit.error);
 
 // ---- MU-02: تهیه‌کننده نمی‌تواند سند خودش را بازبینی کند (SoD) ----
 r = await attempt(() => transition('V1', 'review', 'خودم تأیید می‌کنم'));
@@ -167,6 +328,28 @@ const posted = await statusOf('V1');
 check('MU-05', 'قطعی‌سازی دلیل نمی‌خواهد و شمارهٔ قطعی صادر می‌شود',
   r.ok && posted.s === 'posted' && String(posted.f || '') !== '',
   r.error || `status=${posted.s} finalNumber=${posted.f}`);
+const postedEdit=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','تغییر غیرمجاز')
+    where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-05a', 'سند قطعی از مسیر عمومی sync تغییرپذیر نیست',
+  !postedEdit.ok && /FINORA_VOUCHER_STATE_IMMUTABLE/.test(postedEdit.error), postedEdit.error);
+const postedDirectDelete=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `delete from public.records where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)));
+check('MU-05b', 'سند قطعی از مسیر عمومی sync حذف‌پذیر نیست',
+  !postedDirectDelete.ok && /FINORA_VOUCHER_DELETE_RPC_REQUIRED/.test(postedDirectDelete.error), postedDirectDelete.error);
+const postedLineEdit=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `update public.records set data=data||jsonb_build_object('description','دستکاری آرتیکل قطعی')
+    where organization_id=$1 and collection='journalLines' and id='V1-L1'`,[ORG]
+)));
+check('MU-05c', 'آرتیکل سند قطعی از مسیر عمومی sync تغییرپذیر نیست',
+  !postedLineEdit.ok && /FINORA_VOUCHER_LINES_IMMUTABLE/.test(postedLineEdit.error), postedLineEdit.error);
+const postedDimensionDelete=await asAuthenticated(FINALIZER,()=>attempt(()=>db.query(
+  `delete from public.records where organization_id=$1 and collection='journalLineDimensions' and id='V1-D1'`,[ORG]
+)));
+check('MU-05d', 'تفصیلی آرتیکل سند قطعی از مسیر عمومی sync حذف‌پذیر نیست',
+  !postedDimensionDelete.ok && /FINORA_VOUCHER_LINES_IMMUTABLE/.test(postedDimensionDelete.error), postedDimensionDelete.error);
 
 // ---- MU-06: کسی با اختیار read نمی‌تواند بازبینی کند ----
 await putVoucher('V2', PREPARER);
@@ -194,36 +377,42 @@ check('MU-07', 'دارندهٔ اختیار قدیمی approve هنوز می‌�
 // ---- MU-08: صف بازبینی فقط submitted را نشان می‌دهد ----
 await putVoucher('V3', PREPARER);
 await as(PREPARER); await attempt(() => transition('V3', 'submit', null));
-const reviewQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,'review')`, [PREPARER, CO]);
-const finalizeQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,'finalize')`, [PREPARER, CO]);
+const reviewQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`, [ORG, PREPARER, CO]);
+const finalizeQueue = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'finalize')`, [ORG, PREPARER, CO]);
 check('MU-08', 'صف بازبینی فقط سندهای ارسال‌شده و صف قطعی‌سازی فقط بازبینی‌شده‌ها را دارد',
   reviewQueue.rows.length === 1 && reviewQueue.rows[0].voucher_id === 'V3'
   && finalizeQueue.rows.length === 1 && finalizeQueue.rows[0].voucher_id === 'V2',
   `review=${reviewQueue.rows.map(x => x.voucher_id)} finalize=${finalizeQueue.rows.map(x => x.voucher_id)}`);
 
-// ---- MU-09: حذف سند ارسال‌شده با اختیار سازمانی، نه مالکیت ردیف ----
-// ردیف به نام تهیه‌کننده است؛ بازبین هم عضو سازمان است و اختیار create ندارد،
-// پس باید رد شود — و بعد با کنترل مثبت: تهیه‌کننده موفق می‌شود.
+// ---- MU-09: حذف پیش‌نویس دیگران بدون اختیار رد می‌شود ----
+await putVoucher('V6', PREPARER);
+await putLines('V6', PREPARER);
 await as(REVIEWER);
-r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V3', 'تلاش بازبین']));
-check('MU-09', 'عضوی که اختیار حذف/تهیه ندارد نمی‌تواند سند دیگری را حذف کند',
+r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V6', 'تلاش بازبین']));
+check('MU-09', 'عضو بدون اختیار create/configure نمی‌تواند پیش‌نویس دیگری را حذف کند',
   !r.ok && /CAPABILITY_REQUIRED/.test(r.error), r.error);
 
-// ---- MU-10: حذف موفق، ممیزی می‌شود و آرتیکل‌ها را هم می‌برد ----
+// ---- MU-10: حذف موفق فقط برای draft، ممیزی می‌شود و آرتیکل‌ها را هم می‌برد ----
 await as(PREPARER);
-r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V3', 'سند تکراری بود']));
+r = await attempt(() => asAuthenticated(PREPARER,()=>db.query(`select public.finora_voucher_delete($1,$2)`, ['V6', 'سند تکراری بود'])));
 const gone = (await db.query(`select count(*)::int n from public.records
-                               where collection='journalVouchers' and id='V3'`)).rows[0].n;
-const ev = (await events('V3')).filter(e => e.action === 'delete');
-check('MU-10', 'حذف سند پیش از قطعی‌سازی ممیزی می‌شود و سند را می‌برد',
-  r.ok && gone === 0 && ev.length === 1 && ev[0].to_status === 'deleted'
-  && ev[0].actor === PREPARER,
-  r.error || `remaining=${gone} events=${ev.length} actor=${ev[0]?.actor === PREPARER ? 'preparer' : ev[0]?.actor}`);
+                               where organization_id=$1 and collection='journalVouchers' and id='V6'`,[ORG])).rows[0].n;
+const ev = await events('V6');
+const delEvent = ev.find(e => e.action === 'delete');
+const snapshotEvent = ev.find(e => e.action === 'snapshot');
+let deleteSnapshot = null; try { deleteSnapshot = JSON.parse(snapshotEvent?.reason || 'null'); } catch (e) {}
+const linesRemain = (await db.query(`select count(*)::int n from public.records
+  where organization_id=$1 and collection='journalLines' and data->>'voucherId'='V6'`,[ORG])).rows[0].n;
+check('MU-10', 'حذف سند دستی با قفل، snapshot کامل، ممیزی و حذف آرتیکل‌ها انجام می‌شود',
+  r.ok && gone === 0 && delEvent?.to_status === 'deleted' && delEvent?.actor === PREPARER
+  && !!deleteSnapshot?.voucher && deleteSnapshot.voucher.id === 'V6'
+  && Array.isArray(deleteSnapshot.lines) && deleteSnapshot.lines.length > 0 && linesRemain === 0,
+  r.error || `remaining=${gone} lines=${linesRemain} snapshotLines=${deleteSnapshot?.lines?.length||0}`);
 
 // ---- MU-11: سند قطعی‌شده حذف نمی‌شود ----
 r = await attempt(() => db.query(`select public.finora_voucher_delete($1,$2)`, ['V1', 'حذف سند قطعی']));
 check('MU-11', 'سند قطعی‌شده حذف نمی‌شود (فقط برگشت می‌خورد)',
-  !r.ok && /FINORA_VOUCHER_NOT_DELETABLE/.test(r.error), r.error);
+  !r.ok && /FINORA_VOUCHER_DELETE_DRAFT_ONLY/.test(r.error), r.error);
 
 // ---- MU-12: برگشت دلیل می‌خواهد، با دلیل پذیرفته می‌شود ----
 // سند تازه می‌سازیم و تا posted می‌بریم، وگرنه V1 وضعیت مبهم دارد.
@@ -238,6 +427,17 @@ check('MU-12', 'برگشت دلیل می‌خواهد (برخلاف قطعی‌�
   !noReason.ok && /REVERSAL_REASON_REQUIRED/.test(noReason.error) && withReason.ok,
   `${noReason.error} | با دلیل: ${withReason.ok ? 'پذیرفته' : withReason.error}`);
 
+const reversalId=(await db.query(`
+  select data->>'reversalVoucherId' id from public.records
+  where collection='journalVouchers' and id='V5'
+`)).rows[0].id;
+const reversalData=(await db.query(`
+  select data from public.records where collection='journalVouchers' and id=$1
+`,[reversalId])).rows[0]?.data;
+check('MU-12A', 'شمارهٔ موقت و number در سند برگشت یک مقدار دارند و فقط یک شمارنده مصرف می‌شود',
+  !!reversalData && reversalData.draftNumber===reversalData.number,
+  `draftNumber=${reversalData?.draftNumber} number=${reversalData?.number}`);
+
 // ---- MU-13: زنجیرهٔ ممیزی کامل و به‌ترتیب است ----
 const trail = (await events('V5')).filter(e => e.action !== 'reverse')
   .concat((await events('V5')).filter(e => e.action === 'reverse'));
@@ -251,11 +451,18 @@ await db.query(`insert into public.records(owner_id,organization_id,collection,i
                 values($1,$2,'settings','settings',$3::jsonb)`,
   [PREPARER, ORG, JSON.stringify({id: 'settings', ownerUserId: PREPARER,
     voucherWorkflow: {requireReview: false, requireSeparateFinalizer: false}})]);
+await putVoucher('V4-DRAFT-JUMP', PREPARER);
+await as(FINALIZER);
+const directDraftFinalize = await attempt(() => transition('V4-DRAFT-JUMP', 'finalize', null));
+check('MU-14A', 'حتی با requireReview=false پرش مستقیم draft→posted رد می‌شود',
+  !directDraftFinalize.ok && /TRANSITION_INVALID/.test(directDraftFinalize.error)
+  && (await statusOf('V4-DRAFT-JUMP')).s === 'draft',
+  directDraftFinalize.error || 'پرش مستقیم پذیرفته شد');
 await putVoucher('V4', PREPARER);
 await as(PREPARER); await attempt(() => transition('V4', 'submit', null));
 await as(FINALIZER);
 r = await attempt(() => transition('V4', 'finalize', null));
-check('MU-14', 'nقص باز: گراف انتقال submitted→posted را نمی‌پذیرد، پس requireReview=false بی‌اثر است',
+check('MU-14', 'با requireReview=false مسیر submitted→posted بدون بازبینی مجاز است',
   r.ok && (await statusOf('V4')).s === 'posted', r.error || 'posted');
 
 // ---- MU-15: تنظیم در سطح شرکت خوانده می‌شود، نه ثابت ----
@@ -264,14 +471,211 @@ const settingRow = (await db.query(
 check('MU-15', 'تنظیم گردش سند از شرکت خوانده می‌شود (نه مقدار ثابت)',
   settingRow === false, `requireReview=${settingRow}`);
 
-// ---- MU-16: ردیف سند بی‌سازمان صریح رد می‌شود ----
-await db.query(`insert into public.records(owner_id,collection,id,data)
-                values($1,'journalVouchers','V-NOORG',$2::jsonb)`,
-  [PREPARER, JSON.stringify({id: 'V-NOORG', ownerUserId: PREPARER, companyId: CO,
-    fiscalYearId: FY, status: 'draft', createdBy: PREPARER})]);
-r = await attempt(() => transition('V-NOORG', 'submit', null));
-check('MU-16', 'سند بدون سازمان قابل انتقال نیست (مرز امنیتی صریح)',
+// ---- MU-16: سند یک سازمان دیگر، بدون عضویت فعال، قابل انتقال نیست ----
+await db.query(`insert into public.organizations(id,name,status,owner_user_id)
+  values($1,'سازمان خارج از عضویت','active',$2) on conflict do nothing`,[ORG3,OUTSIDER]);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+  values('bbbbbbbb-0000-4000-8000-000000000030',$1,$2,'active',true) on conflict do nothing`,
+  [ORG3,OUTSIDER]);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-FOREIGN-ORG',$3::jsonb)`,
+  [OUTSIDER,ORG3,JSON.stringify({id:'V-FOREIGN-ORG',ownerUserId:OUTSIDER,companyId:CO,
+    fiscalYearId:FY,status:'draft',createdBy:OUTSIDER})]);
+await as(PREPARER);
+r = await attempt(() => transition('V-FOREIGN-ORG', 'submit', null));
+check('MU-16', 'سند سازمانی که کاربر عضو آن نیست قابل انتقال نیست (مرز امنیتی صریح)',
   !r.ok && /ORGANIZATION_MEMBERSHIP_REQUIRED/.test(r.error), r.error);
+
+
+// ---- MU-17: helperهای ساخت برگشت و بررسی اختیار مسیر مستقیم ندارند
+const reversalHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_post_reversal_event(text,text)','execute') allowed`)).rows[0].allowed;
+const reversalScopedHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_post_reversal_event(text,uuid,uuid,text)','execute') allowed`)).rows[0].allowed;
+const finalNumberHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_voucher_assign_final_number_for(text,uuid,uuid)','execute') allowed`)).rows[0].allowed;
+const legacyFinalNumberHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_voucher_assign_final_number_for(text)','execute') allowed`)).rows[0].allowed;
+const capabilityHelperExposed = (await db.query(
+  `select has_function_privilege('authenticated',
+    'public.finora_voucher_has_any(uuid,uuid,text,text[])','execute') allowed`)).rows[0].allowed;
+check('MU-17', 'helperهای privileged فقط از داخل دروازهٔ SECURITY DEFINER قابل استفاده‌اند',
+  reversalHelperExposed === false && reversalScopedHelperExposed === false
+  && finalNumberHelperExposed === false && legacyFinalNumberHelperExposed === false && capabilityHelperExposed === false,
+  `reversal=${reversalHelperExposed} scopedReversal=${reversalScopedHelperExposed} finalNumber=${finalNumberHelperExposed} legacyFinalNumber=${legacyFinalNumberHelperExposed} capability=${capabilityHelperExposed}`);
+
+// ---- MU-18: اسناد منبع از گردش عمومی دفتر عبور نمی‌کنند
+await as(PREPARER);
+await putVoucher('V-SOURCE', PREPARER, {sourceType:'sale',sourceId:'INV-SOURCE'});
+const sourceTransition = await attempt(() => transition('V-SOURCE','submit',null));
+const sourceDelete = await attempt(() => db.query(
+  `select public.finora_voucher_delete($1,$2)`, ['V-SOURCE','حذف آزمایشی']));
+check('MU-18', 'سند منبع فقط از دروازهٔ ماژول خودش گردش/حذف می‌شود',
+  !sourceTransition.ok && /FINORA_SOURCE_WORKFLOW_USE_ORIGIN/.test(sourceTransition.error)
+  && !sourceDelete.ok && /FINORA_SOURCE_DELETE_USE_ORIGIN/.test(sourceDelete.error),
+  `${sourceTransition.error} | ${sourceDelete.error}`);
+
+// ---- MU-19: metadataی برگشت باید در هر سه فیلد سازگار باشد
+await as(PREPARER);
+await putVoucher('V-REVERSAL-TYPE-MISMATCH', PREPARER,
+  {sourceType:'reversal',sourceId:'V1',voucherType:'manual',isReversal:true});
+const badType = await attempt(() => transition('V-REVERSAL-TYPE-MISMATCH','submit',null));
+await putVoucher('V-REVERSAL-FLAG-MISMATCH', PREPARER,
+  {sourceType:'reversal',sourceId:'V1',voucherType:'reversal',isReversal:false});
+const badFlag = await attempt(() => transition('V-REVERSAL-FLAG-MISMATCH','submit',null));
+check('MU-19', 'sourceType/voucherType/isReversal ناسازگار از دروازهٔ گردش عبور نمی‌کنند',
+  !badType.ok && /FINORA_REVERSAL_VOUCHER_INVALID/.test(badType.error)
+  && !badFlag.ok && /FINORA_REVERSAL_VOUCHER_INVALID/.test(badFlag.error),
+  `${badType.error} | ${badFlag.error}`);
+
+// ---- MU-20: صف هر مرحله فقط برای نقش مجاز همان مرحله قابل مشاهده است ----
+const ORG2='0f000000-0000-4000-8000-000000000002';
+await db.query(`insert into public.organizations(id,name,status,owner_user_id)
+  values($1,'سازمان دوم','active',$2) on conflict do nothing`,[ORG2,OUTSIDER]);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+  values('bbbbbbbb-0000-4000-8000-000000000020',$1,$2,'active',true) on conflict do nothing`,[ORG2,OUTSIDER]);
+await db.query(`insert into public.organization_members(id,organization_id,user_id,status,is_owner)
+  values('bbbbbbbb-0000-4000-8000-000000000021',$1,$2,'active',false) on conflict do nothing`,[ORG2,PREPARER]);
+await db.query(`insert into public.member_module_permissions(id,organization_id,member_id,module_key,capabilities)
+  values('bbbbbbbb-0000-4000-8000-000000000022',$1,'bbbbbbbb-0000-4000-8000-000000000020','accounting',array['review'])
+  on conflict do nothing`,[ORG2]);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-QUEUE-ORG2',$3::jsonb)`,
+  [PREPARER,ORG2,JSON.stringify({id:'V-QUEUE-ORG2',ownerUserId:PREPARER,companyId:CO,
+    fiscalYearId:FY,status:'submitted',createdBy:PREPARER,totalDebit:1000,totalCredit:1000})]);
+await as(PREPARER);
+await putVoucher('V-QUEUE-REVIEW',PREPARER);
+await transition('V-QUEUE-REVIEW','submit',null);
+await db.query(`update public.member_module_permissions set capabilities=array['review']
+  where member_id='bbbbbbbb-0000-4000-8000-000000000004'`);
+await as(OUTSIDER);
+const reviewOnly = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG,PREPARER,CO]);
+const finalizeHidden = await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'finalize')`,[ORG,PREPARER,CO]);
+check('MU-20', 'دارندهٔ فقط review صف بازبینی را می‌بیند، نه صف قطعی‌سازی را',
+  reviewOnly.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW') && finalizeHidden.rows.length===0,
+  `review=${reviewOnly.rows.map(x=>x.voucher_id)} finalize=${finalizeHidden.rows.map(x=>x.voucher_id)}`);
+const queueOrg1=await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG,PREPARER,CO]);
+const queueOrg2=await db.query(`select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG2,PREPARER,CO]);
+check('MU-20A', 'صف هر سازمان، فقط ردیف همان سازمان را برمی‌گرداند',
+  queueOrg1.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW')
+    && !queueOrg1.rows.some(x=>x.voucher_id==='V-QUEUE-ORG2')
+    && queueOrg2.rows.some(x=>x.voucher_id==='V-QUEUE-ORG2')
+    && !queueOrg2.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW'),
+  `org1=${queueOrg1.rows.map(x=>x.voucher_id)} org2=${queueOrg2.rows.map(x=>x.voucher_id)}`);
+
+// ---- MU-21: شناسهٔ تکراری میان دو سازمان عضو مشترک مبهم است ----
+await putVoucher('V-AMBIGUOUS',PREPARER);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-AMBIGUOUS',$3::jsonb)`,
+  [OUTSIDER,ORG2,JSON.stringify({id:'V-AMBIGUOUS',companyId:CO,fiscalYearId:FY,status:'draft',
+    createdBy:PREPARER,totalDebit:1000,totalCredit:1000})]);
+await as(PREPARER);
+const ambiguous = await attempt(()=>transition('V-AMBIGUOUS','submit',null));
+check('MU-21', 'شناسهٔ سند تکراری در دو سازمان عضو مشترک، مبهم و غیرقابل انتقال است',
+  !ambiguous.ok && /FINORA_VOUCHER_ID_AMBIGUOUS/.test(ambiguous.error),ambiguous.error);
+
+// ---- MU-22: برگشتِ سند برگشت‌شده مجاز نیست ----
+await putVoucher('V-REVERSAL-POSTED',PREPARER,
+  {status:'posted',sourceType:'reversal',sourceId:'V5',voucherType:'reversal',isReversal:true,
+    reversalVoucherId:'JVR-EXISTING'});
+await as(FINALIZER);
+const reverseAgain = await attempt(()=>transition('V-REVERSAL-POSTED','reverse','برگشت دوباره'));
+check('MU-22', 'سند برگشت‌شده دوباره قابل برگشت نیست',
+  !reverseAgain.ok && /FINORA_REVERSAL_NOT_REVERSIBLE/.test(reverseAgain.error),reverseAgain.error);
+
+// ---- MU-23: conflict در update باید کل انتقال و ممیزی را متوقف کند ----
+await as(PREPARER);
+await putVoucher('V-CONFLICT',PREPARER);
+await db.exec(`
+  create or replace function public.finora_test_suppress_voucher_update()
+  returns trigger language plpgsql as $$
+  begin
+    if old.collection='journalVouchers' and old.id='V-CONFLICT' then return null; end if;
+    return new;
+  end $$;
+  drop trigger if exists finora_test_suppress_voucher_update on public.records;
+  create trigger finora_test_suppress_voucher_update before update on public.records
+    for each row execute function public.finora_test_suppress_voucher_update();
+`);
+const versionConflict = await attempt(()=>transition('V-CONFLICT','submit',null));
+await db.exec('drop trigger if exists finora_test_suppress_voucher_update on public.records;');
+check('MU-23', 'به‌روزرسانی صفرردیفی با خطای version conflict رد می‌شود',
+  !versionConflict.ok && /FINORA_VOUCHER_VERSION_CONFLICT/.test(versionConflict.error),versionConflict.error);
+
+// ---- MU-24: گاردهای داخلی سازندهٔ برگشت هم قابل آزمون‌اند ----
+await db.exec(`
+  create or replace function public.finora_test_reversal_helper(p_id text)
+  returns text language plpgsql security definer as $$
+  begin
+    perform public.finora_post_reversal_event(p_id,
+      '0f000000-0000-4000-8000-000000000001'::uuid,
+      'aaaaaaaa-0000-4000-8000-000000000001'::uuid,'آزمون داخلی');
+    return 'ok';
+  exception when others then return SQLERRM; end $$;
+`);
+await putVoucher('V-NOT-POSTED',PREPARER);
+const notPostedGuard=(await db.query(`select public.finora_test_reversal_helper($1) e`,['V-NOT-POSTED'])).rows[0].e;
+const alreadyReversedGuard=(await db.query(`select public.finora_test_reversal_helper($1) e`,['V-REVERSAL-POSTED'])).rows[0].e;
+check('MU-24', 'گارد داخلی برگشت فقط سند قطعی و برگشت‌نخورده را می‌پذیرد',
+  /FINORA_ONLY_POSTED_REVERSIBLE/.test(notPostedGuard)
+  && /FINORA_ALREADY_REVERSED/.test(alreadyReversedGuard),
+  `notPosted=${notPostedGuard} alreadyReversed=${alreadyReversedGuard}`);
+
+
+// ---- MU-25: finora_post_event مستقیم اجازهٔ قطعی‌سازی منبع را ندارد ----
+const sourcePayload = {
+  companyId: CO, fiscalYearId: FY, date: '1405/01/01', description: 'synthetic sale',
+  sourceType: 'sale', sourceId: 'INV-MU-1', sourceVersion: 1, sourceCollection: 'invoices',
+  postingKind: 'sale', voucherType: 'sale',
+  lines: [{accountId:'A1',debit:100,credit:0},{accountId:'A2',debit:0,credit:100}]
+};
+const directPosted = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_post_event($1::jsonb) as r',
+  [JSON.stringify({...sourcePayload,mode:'posted'})]
+)));
+check('MU-25', 'RPC عمومی finora_post_event نمی‌تواند مسیر قطعی‌سازی منبع را دور بزند',
+  !directPosted.ok && /FINORA_POST_SOURCE_EVENT_REQUIRED/.test(directPosted.error), directPosted.error);
+
+// ---- MU-26: ایجاد draft از RPC مجاز است، اما postedAt/postedBy ندارد ----
+const draftPayload = {
+  companyId: CO, fiscalYearId: FY, date: '1405/01/01', description: 'synthetic purchase draft',
+  sourceType: 'purchase', sourceId: 'PUR-MU-1', sourceVersion: 1, sourceCollection: 'purchases',
+  postingKind: 'purchase', voucherType: 'purchase', mode: 'draft',
+  lines: [{accountId:'A1',debit:75,credit:0},{accountId:'A2',debit:0,credit:75}]
+};
+const draftCall = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_post_event($1::jsonb) as r',[JSON.stringify(draftPayload)]
+)));
+const draftResult = draftCall.ok ? draftCall.value.rows[0].r : null;
+const draftRow = draftResult?.voucherId
+  ? (await db.query(`select data from public.records where collection='journalVouchers' and id=$1`,[draftResult.voucherId])).rows[0]?.data
+  : null;
+check('MU-26', 'ثبت draft از مسیر سرور وضعیت draft را حفظ می‌کند و زمان/عامل قطعی ندارد',
+  draftCall.ok && draftResult?.ok===true && draftRow?.status==='draft'
+    && !draftRow.postedAt && !draftRow.postedBy,
+  draftCall.error || JSON.stringify({result:draftResult,status:draftRow?.status,postedAt:draftRow?.postedAt}));
+
+// ---- MU-27: مسیر source-validated RPC می‌تواند همان رویداد را اتمیک قطعی کند ----
+const sourceCall = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_post_source_event($1::jsonb) as r',[JSON.stringify(sourcePayload)]
+)));
+const sourceResult = sourceCall.ok ? sourceCall.value.rows[0].r : null;
+const invoiceRow = (await db.query(
+  `select data from public.records where organization_id=$1 and collection='invoices' and id='INV-MU-1'`,[ORG]
+)).rows[0]?.data;
+const postedSourceVoucher = sourceResult?.voucherId
+  ? (await db.query(`select data from public.records where organization_id=$1 and collection='journalVouchers' and id=$2`,[ORG,sourceResult.voucherId])).rows[0]?.data
+  : null;
+check('MU-27', 'source RPC معتبر می‌تواند سند و منبع را در یک تراکنش posted و linked کند',
+  sourceCall.ok && sourceResult?.ok===true && sourceResult?.sourceLinked===true
+    && invoiceRow?.accountingStatus==='posted'
+    && invoiceRow?.journalVoucherId===sourceResult?.voucherId
+    && postedSourceVoucher?.status==='posted',
+  sourceCall.error || JSON.stringify({result:sourceResult,invoice:invoiceRow?.accountingStatus,voucher:postedSourceVoucher?.status}));
 
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(x => !x.ok);

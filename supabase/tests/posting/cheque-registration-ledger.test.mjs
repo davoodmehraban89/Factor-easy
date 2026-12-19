@@ -33,6 +33,7 @@ const MIGRATIONS = [
   '20261206000000_finora_atomic_posting_engine.sql',
   '20261206030000_finora_cheque_lifecycle.sql',
   '20261206040000_finora_cheque_ledger.sql',
+  '20261208000000_finora_posting_rls_organization.sql',
   '20261211110000_finora_post_event_draft_mode.sql',
   '20261212120000_finora_voucher_numbering.sql',
   '20261212130000_finora_voucher_number_backfill.sql',
@@ -53,6 +54,10 @@ async function boot() {
   await installExistingRepoGuards(db);
   await installProfilesSchema(db);
   await installOrganizationSchema(db);
+  // Production has no zero-UUID default: its BEFORE INSERT trigger assigns the
+  // active organization. Drop the legacy-fixture default so this test exercises
+  // the real organization-assignment migration instead of a fake tenant.
+  await db.exec('alter table public.records alter column organization_id drop default;');
   for (const m of MIGRATIONS) await db.exec(M(m));
   for (const u of [U, REVIEWER, FINALIZER]) {
     await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [u]);
@@ -133,17 +138,18 @@ const balance = async (includeDrafts) => {
   return r.rows[0];
 };
 const vouchersFor = async (chequeId) => (await db.query(
-  `select id, data->>'status' s, data->>'totalDebit' d, data->>'totalCredit' c
+  `select id, organization_id, data->>'status' s, data->>'totalDebit' d, data->>'totalCredit' c
      from public.records where collection='journalVouchers' and data->>'sourceId' = $1`,
   [chequeId + ':registration'])).rows;
 
 const finalizeAll = async () => {
   const pending = (await db.query(
-    `select id from public.records where collection='journalVouchers'
+    `select id, organization_id from public.records where collection='journalVouchers'
        and data->>'status'='draft'`)).rows;
   for (const v of pending) {
-    await db.query(`update public.records set organization_id=$1
-                     where collection='journalVouchers' and id=$2 and organization_id is null`, [ORG, v.id]);
+    if (v.organization_id !== ORG) {
+      throw new Error('TEST_ORGANIZATION_FIXTURE_MISMATCH: ' + v.id + ' / ' + v.organization_id);
+    }
     await db.query('select public.finora_voucher_transition($1,$2,$3)', [v.id, 'submit', 'ثبت چک']);
   }
   await setSession(db, {uid: REVIEWER, license: 'on'});
@@ -168,6 +174,9 @@ const v1 = await vouchersFor('C-IN');
 check('REG-01', 'ثبت چک دریافتنی یک سند پیوندی می‌سازد و سند موقت است',
   !!r1.rows[0].j.ok && v1.length === 1 && v1[0].s === 'draft',
   `vouchers=${v1.length} status=${v1[0]?.s}`);
+check('REG-01b', 'سند ثبت چک در سازمان فعال کاربر ساخته می‌شود',
+  v1.length === 1 && v1[0].organization_id === ORG,
+  `organization=${v1[0]?.organization_id} expected=${ORG}`);
 
 // ---- REG-02: جهت سطرها درست است: بدهکار اسناد دریافتنی / بستانکار طرف‌حساب
 const rec = await lineOf(v1[0].id, '1114');

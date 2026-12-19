@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { signJwt } from './integrity/db-bridge.mjs';
+import { randomUUID } from 'node:crypto';
+
+const baseUrl = (process.env.FINORA_POSTGREST_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const jwtSecret = process.env.FINORA_POSTGREST_JWT_SECRET;
+const ownerId = '11111111-1111-1111-1111-111111111111';
+const fiscalYearId = 'aaaaaaaa-0000-0000-0000-000000000001';
+
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error('FINORA_POSTGREST_JWT_SECRET must be a disposable test secret of at least 32 characters');
+}
+
+const dbScalar = sql => execFileSync('psql', [
+  '-h', process.env.PGHOST || '127.0.0.1',
+  '-p', process.env.PGPORT || '5432',
+  '-U', process.env.PGUSER || 'postgres',
+  '-d', 'integrity', '-At', '-v', 'ON_ERROR_STOP=1', '-c', sql
+], { env: process.env, encoding: 'utf8' }).trim();
+const companyId = dbScalar(`select organization_id from public.licenses where user_id='${ownerId}'`);
+
+if (!companyId) throw new Error('PostgreSQL integrity fixture has no organization for the JWT owner');
+
+const now = Math.floor(Date.now() / 1000);
+const token = signJwt({
+  sub: ownerId,
+  role: 'authenticated',
+  aud: 'authenticated',
+  iat: now,
+  exp: now + 3600
+}, jwtSecret);
+
+async function rpc(name, args) {
+  const response = await fetch(`${baseUrl}/rpc/${name}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(args)
+  });
+  const raw = await response.text();
+  let body;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  return { status: response.status, body };
+}
+
+// A real PostgREST request must not be able to post a voucher by calling the
+// lower-level event RPC directly. Only the source-validating sale/source wrappers
+// may enter posted mode.
+const direct = await rpc('finora_post_event', {
+  p_event: {
+    companyId,
+    fiscalYearId,
+    date: '1405/02/01',
+    description: 'PostgREST direct-post bypass probe',
+    reference: 'POSTGREST-DIRECT-BYPASS',
+    voucherType: 'sale',
+    sourceType: 'sale',
+    sourceId: 'POSTGREST-DIRECT-BYPASS',
+    sourceCollection: 'invoices',
+    sourceVersion: 1,
+    mode: 'posted',
+    lines: [
+      { accountId: 'a0000000-0000-0000-0000-000000000001', debit: 100, credit: 0, description: 'debit' },
+      { accountId: 'a0000000-0000-0000-0000-000000000003', debit: 0, credit: 100, description: 'credit' }
+    ]
+  }
+});
+assert.ok(direct.status >= 400 && direct.status < 500,
+  `direct finora_post_event unexpectedly succeeded: HTTP ${direct.status} ${JSON.stringify(direct.body)}`);
+assert.match(JSON.stringify(direct.body), /FINORA_POST_SOURCE_EVENT_REQUIRED/,
+  `direct posted RPC did not fail closed at the source-wrapper gate: ${JSON.stringify(direct.body)}`);
+console.log('PASS PostgREST/JWT: direct posted finora_post_event is rejected by source-wrapper gate');
+
+// The internal finalizer must remain outside PostgREST's exposed public schema.
+const privateHelper = await rpc('finora_post_event_finalize', {
+  p_voucher_id: 'not-a-real-voucher',
+  p_owner: ownerId,
+  p_txn: 'not-a-real-transaction',
+  p_total_debit: 100,
+  p_total_credit: 100
+});
+assert.equal(privateHelper.status, 404,
+  `private finalizer was unexpectedly exposed through PostgREST: HTTP ${privateHelper.status} ${JSON.stringify(privateHelper.body)}`);
+assert.match(JSON.stringify(privateHelper.body), /PGRST202|Could not find the function/i,
+  `unexpected response when probing private finalizer exposure: ${JSON.stringify(privateHelper.body)}`);
+console.log('PASS PostgREST/JWT: private finalizer is not exposed through the public REST schema');
+
+// Positive authorized source-post through the real PostgREST HTTP surface.
+// The preceding sale/ledger job leaves a disposable company, fiscal year,
+// account profile and warehouse in this same database. We create only a fresh
+// synthetic invoice, then race two identical user-JWT requests for it.
+const sourceId = 'POSTGREST-CONCURRENT-' + randomUUID();
+dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values('${ownerId}','${companyId}','invoices','${sourceId}',
+    jsonb_build_object('id','${sourceId}','companyId','${companyId}',
+      'kind','formal','number','${sourceId}','date','1405/02/01',
+      'grandTotal',3000,'accountingStatus','draft','documentStatus','draft'))
+  on conflict (organization_id,collection,id) do nothing returning id`);
+const salePayload = {
+  warehouseCode: 'WH-I',
+  date: '1405/02/01',
+  event: {
+    companyId,
+    fiscalYearId,
+    date: '1405/02/01',
+    description: 'PostgREST concurrent source-post acceptance',
+    reference: sourceId,
+    voucherType: 'sale',
+    sourceType: 'sale',
+    sourceId,
+    sourceVersion: 1,
+    sourceCollection: 'invoices',
+    lines: [
+      {accountId:'a0000000-0000-0000-0000-000000000001',debit:3000,credit:0,description:'sale debit'},
+      {accountId:'a0000000-0000-0000-0000-000000000003',debit:0,credit:3000,description:'sale credit'}
+    ]
+  },
+  stockLines: [{itemCode:'ITEM-B',qty:1,unitCost:100}]
+};
+const concurrent = await Promise.all([
+  rpc('finora_post_sale', {p_payload:salePayload}),
+  rpc('finora_post_sale', {p_payload:salePayload})
+]);
+for (const [index,result] of concurrent.entries()) {
+  assert.equal(result.status,200,`concurrent source-post ${index+1} failed: ${JSON.stringify(result.body)}`);
+  assert.equal(result.body?.ok,true,`concurrent source-post ${index+1} did not return ok: ${JSON.stringify(result.body)}`);
+}
+assert.ok(concurrent.some(result=>result.body?.idempotent===true),
+  `one concurrent retry must report idempotent recovery: ${JSON.stringify(concurrent.map(x=>x.body))}`);
+const voucherCount = Number(dbScalar(`select count(*) from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and data->>'sourceId'='${sourceId}'`));
+const voucherId = dbScalar(`select id from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and data->>'sourceId'='${sourceId}' limit 1`);
+const voucherState = dbScalar(`select coalesce(data->>'status','')||'|'||coalesce(data->>'postedBy','')
+  from public.records where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`);
+const lineCount = Number(dbScalar(`select count(*) from public.records
+  where organization_id='${companyId}' and collection='journalLines' and data->>'voucherId'='${voucherId}'`));
+const moveCount = Number(dbScalar(`select count(*) from public.finora_stock_movements where source_id='${sourceId}'`));
+const sourceState = dbScalar(`select coalesce(data->>'accountingStatus','') from public.records
+  where organization_id='${companyId}' and collection='invoices' and id='${sourceId}'`);
+const balanced = dbScalar(`select coalesce(sum(coalesce(nullif(data->>'debit','')::numeric,0)),0)=
+  coalesce(sum(coalesce(nullif(data->>'credit','')::numeric,0)),0)
+  from public.records where organization_id='${companyId}' and collection='journalLines'
+    and data->>'voucherId'='${voucherId}'`);
+assert.equal(voucherCount,1,`concurrent requests created ${voucherCount} vouchers`);
+assert.equal(voucherState,`posted|${ownerId}`,`voucher status/actor mismatch: ${voucherState}`);
+assert.equal(lineCount,2,`expected 2 ledger lines, found ${lineCount}`);
+assert.equal(moveCount,1,`expected 1 stock movement, found ${moveCount}`);
+assert.equal(sourceState,'posted',`source accounting state is ${sourceState}`);
+assert.equal(balanced,'t','concurrent source-post journal is not balanced');
+console.log('PASS PostgREST/JWT: two concurrent authorized sale RPCs produce one posted voucher, one stock movement and one balanced ledger');
+// Concurrent outbound requests with different idempotency keys must not both
+// consume the same remaining stock. The prior successful sale leaves ITEM-B=5.
+const outIds = ['POSTGREST-OUT-A-' + randomUUID(),'POSTGREST-OUT-B-' + randomUUID()];
+const outPayload = id => ({p_payload:{
+  warehouseCode:'WH-I',itemCode:'ITEM-B',kind:'out',qty:4,date:'1405/02/01',
+  sourceType:'sale',sourceId:id,idempotencyKey:id
+}});
+const outResults = await Promise.all(outIds.map(id=>rpc('finora_stock_move',outPayload(id))));
+assert.equal(outResults.filter(x=>x.status===200&&x.body?.ok===true).length,1,
+  `exactly one competing stock issue must succeed: ${JSON.stringify(outResults)}`);
+assert.equal(outResults.filter(x=>x.status>=400&&/FINORA_STOCK_INSUFFICIENT/.test(JSON.stringify(x.body))).length,1,
+  `the second competing stock issue must fail for insufficient stock: ${JSON.stringify(outResults)}`);
+const itemBAfterRace = dbScalar(`select coalesce(sum(case when kind in ('in','opening','adjustment_in','transfer_in') then qty else -qty end),0)
+  from public.finora_stock_movements where owner_id='${ownerId}' and warehouse_code='WH-I' and item_code='ITEM-B'`);
+assert.equal(Number(itemBAfterRace),1,`warehouse lock allowed an invalid negative balance: ${itemBAfterRace}`);
+console.log('PASS PostgREST/JWT: competing outbound requests serialize and cannot overspend warehouse stock');
+
+// Reusing an idempotency key with a different payload is a conflict, not a
+// silent replay of a movement with different quantity.
+const mismatchKey = 'POSTGREST-IDEM-MISMATCH-' + randomUUID();
+const firstMovement = await rpc('finora_stock_move',{p_payload:{
+  warehouseCode:'WH-I',itemCode:'ITEM-B',kind:'in',qty:1,unitCost:100,
+  date:'1405/02/01',sourceType:'adjustment',sourceId:'IDEM-MISMATCH',idempotencyKey:mismatchKey
+}});
+assert.equal(firstMovement.status,200,`initial idempotent movement failed: ${JSON.stringify(firstMovement.body)}`);
+const mismatchedReplay = await rpc('finora_stock_move',{p_payload:{
+  warehouseCode:'WH-I',itemCode:'ITEM-B',kind:'in',qty:2,unitCost:100,
+  date:'1405/02/01',sourceType:'adjustment',sourceId:'IDEM-MISMATCH',idempotencyKey:mismatchKey
+}});
+assert.ok(mismatchedReplay.status>=400&&/FINORA_VERSION_CONFLICT/.test(JSON.stringify(mismatchedReplay.body)),
+  `different payload reused an idempotency key: ${JSON.stringify(mismatchedReplay)}`);
+const mismatchRows = Number(dbScalar(`select count(*) from public.finora_stock_movements
+  where owner_id='${ownerId}' and idempotency_key='${mismatchKey}'`));
+assert.equal(mismatchRows,1,`idempotency mismatch created ${mismatchRows} rows`);
+console.log('PASS PostgREST/JWT: idempotency keys reject changed movement payloads');
+console.log('TOTAL 5 | PASS 5 | FAIL 0');

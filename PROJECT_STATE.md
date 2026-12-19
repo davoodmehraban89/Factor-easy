@@ -613,3 +613,57 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - main پس از ادغام: `421653e68c6086f54c564d132712c83b10af85b0`. در اولین بازخوانی push checks، static-quality و CodeQL هنوز در حال اجرا بودند؛ نتیجهٔ نهایی باید جداگانه بازخوانی شود.
 - PR #377 به‌دلیل جلو رفتن main دیگر mergeable نیست؛ checkpoint مستندات روی branch تازهٔ مبتنی بر main فعلی بازسازی و به‌صورت PR جایگزین ارائه می‌شود. هیچ history rewrite یا force-push انجام نمی‌شود.
 - اجرای اصلاحات کد از این checkpoint آغاز می‌شود: ابتدا #374 روی مبنای فعلی با آزمون دقیق، سپس #376 همراه بررسی قراردادهای SQL/RPC و رفع blockerهای امنیتی Phase 1. PRهایی که صریحاً Draft/DO NOT MERGE یا وابسته‌اند بدون بستن وابستگی‌ها ادغام نمی‌شوند.
+
+
+## 2026-12-17 — Owner authorization: continue PR #382 remediation and PR completion
+
+- Owner request: «استارت رفع خطاها و اصلاحات و نهایتا تکمیل pr ها رو بزن». This authorizes continued implementation, testing, correction, and evidence-based PR completion; it does not authorize Production rollout or bulk merging of unrelated PRs.
+- Active candidate: PR #382, branch `fix/voucher-workflow-server-authoritative-main-20261216`, base `main` at `552816015e3fb76dc7420f92247cacebb2fd0460`, verified head before this checkpoint `801a9be77447f0c729eb728cab053864309fe9f9`.
+- Exact-head CI run `50037126884`: Security checks SUCCESS; Quality checks FAILURE. Confirmed blockers: sale/ledger test rejected the nested posting update with `FINORA_VOUCHER_TRANSITION_RPC_REQUIRED`; disposable migration apply/rollback comparison found `public.finora_voucher_delete(text,text)` mismatch; static SQL gate MIG-01 found literal newline escapes in candidate migration lines 1189 and 1208.
+- Root-cause evidence: trigger-level `current_query()` sees the inner `finora_post_event` statement, while the source-wrapper check looks only for `finora_post_source_event`/`finora_post_sale`; rollback omitted migration `20261213140000_finora_company_boundary.sql`, which is the latest pre-candidate definition of `finora_voucher_delete`; the MIG-01 check is correctly flagging E-string newline escapes in the candidate migration.
+- Work authorized: fix the nested RPC gate without weakening direct-write protection; restore rollback order; replace literal newline escapes with `chr(10)`; add/adjust regression assertions; rerun exact-head Quality and Security and inspect logs. Reconcile documentation PR #383 after the candidate head and test evidence are current.
+- Safety boundary: all schema/migration/rollback experiments remain on disposable databases. Supabase Production remains read-only. No `db push`, migration repair, Production DDL/DML, Auth/RLS/role/grant change, financial record mutation, DNS/hosting change, or merge/deploy is authorized by this request.
+- PR triage scope: prioritize the active #382/#383 handoff and classify other open PRs by dependency/readiness. Do not bulk-merge or bulk-close unrelated draft, expected-RED, migration-dependent, or superseded PRs.
+
+### 2026-12-17 — Owner requests section progress report and continued remediation
+
+- Owner request: «کجای کاری درصد پیشرفت هر بخش رو بگو و بعد ادامه کار رو پیش ببر». This requires an evidence-based progress breakdown and continued implementation; it is not a request to stop at a status report.
+- Live GitHub baseline at this checkpoint: main@552816015e3fb76dc7420f92247cacebb2fd0460; active candidate PR #382 on fix/voucher-workflow-server-authoritative-main-20261216, head 2121aa1deeb968740ee76e1fe0d06eac5ffba201, 27 changed files, 154 commits, still Draft/open.
+- Exact-head CI 50093842984: Security checks SUCCESS; all database jobs SUCCESS (sale-ledger-stock-integrity, migration-apply-database, identity-wave5a-database, d1-request-database, c8-policy-database); Quality FAILURE only in static-quality at the SoD approval test harness (supabase/tests/posting/sod-approval.test.mjs), with HARNESS_ERROR: syntax error at or near "$".
+- Root-cause candidate verified in current branch source: supabase/tests/posting/pgcompat.mjs:173 has an invalid SQL delimiter as $$$. This is a harness syntax defect, not evidence that the underlying SoD policy passed or failed. Fix it, rerun the exact-head CI, and inspect the complete G09 assertions.
+- The 260-chapter roadmap summary (61.1% V1 scope / 39.8% of 97 in-scope chapters / 18.9% of all 260 chapters) is a dated 2026-12-06 baseline on older code, not a current completion claim. Any new percentage report must distinguish this historical baseline from current verified gates and must not infer phase completion from CI alone.
+- Production remains read-only. No db push, migration repair, Production DDL/DML, schema/RLS/Auth/role/grant changes, financial-record mutation, merge, or deployment is authorized by this status/continuation request. Continue on the disposable/test path and keep PRs open until exact-head Quality/Security, independent review, and all required acceptance gates are satisfied.
+
+
+### 2026-12-18 — Owner authorizes fiscal-year finalization hardening (candidate only)
+
+- Owner requests uninterrupted continuation and completion of the previously reviewed fiscal-year policy in legacy PR #370. The legacy 958-line migration is not transplanted wholesale: it replaces older workflow functions and would overwrite the newer #382 server-authoritative lifecycle.
+- Current main verified at `552816015e3fb76dc7420f92247cacebb2fd0460`; active #382 candidate head before this work `c374724486a985ccebf35193b4537e7b1c758603`. PR #374's cheque/counterparty scope is already delivered by merged replacement PR #381; PR #376 was superseded by #382.
+- Authorized scope: implement fiscal-year finalization controls as an additive migration candidate on the #382 branch, with a matching rollback and disposable PostgreSQL/JWT tests. Preserve current workflow transition, tenant boundaries, SoD, numbering, and stock hardening. Remove client-supplied official-date authority; server derives official date from finalization time and company timezone. Prior-year grace defaults closed; only an active organization owner may append a reasoned company/year-specific grace decision.
+- No Production schema/data/Auth/RLS/role/grant changes, migration repair/db push, merge, or deployment is authorized. All migration apply/rollback and acceptance evidence must be disposable/test-only. If exact-head tests or rollback do not pass, keep the PR Draft/HOLD and record the blocker.
+
+
+### 2026-12-18 — Owner authorizes uninterrupted Factor Easy remediation
+
+- Owner instruction: «بدون توقف تمامی کارهای مورد نیاز رو انجام بده». Continue the active fiscal-year/Phase 1 remediation sequentially through implementation, regression tests, exact-head CI, rollback verification, UI completion assessment, and evidence updates. Do not pause for routine approval.
+- Fresh live baseline: PR #382 remains Draft/open, head `e7678129be819d3ded4640c15c384d40ee9ae6e6`; Quality and Security runs `50357609814` and `50357609790` succeeded on that exact head. PR body still incorrectly cites `ba7c5c3` as head.
+- Confirmed code-level risk: out-of-period adjustment validation compares approval and reviewer values but does not independently require a non-null reviewer distinct from the preparer. With company `requireReview=false`, self-review or missing review must still be rejected for adjustments. Apply the same invariant in the universal source-post trigger and the transition RPC.
+- Work branch created from the verified #382 head: `fix/fiscal-adjustment-independent-review-20261218`. No Production writes, migration push/repair, merge, or deployment authorized; all database validation must use disposable PostgreSQL/Supabase environments.
+- Execution model: sequential by the coordinating lead; no parallel subagents available in this session. Independent review remains a mandatory gate for financial/permission/migration changes.
+
+
+### 2026-12-18 — Fiscal adjustment approval hardening and UI contract
+
+- Implemented in PR #382 branch: universal `zz_finora_official_date` trigger now rejects out-of-period adjustments unless reason, preparer, independent reviewer and matching non-empty approval identity are present. `finora_voucher_transition` independently requires reviewed state and reviewer distinct from preparer, regardless of `requireReview`.
+- Added real PostgreSQL regression scenarios for `requireReview=false`: no review, self-review, and direct posted transition through the universal trigger are all rejected. Existing valid three-actor adjustment path remains covered.
+- Exact-head Quality run `50371647512` on SHA `35e363605c3af51bab70d1b4d4c370d64f690cd5`: all database jobs succeeded; migration apply/rollback succeeded; CLI tracker accepted 135/135; fiscal acceptance notice passed; rollback returned `ROLLBACK_OK`. Static-quality still running at last poll. Security run `50371647435` succeeded (CodeQL and release safety; dependency review skipped by opt-in condition).
+- Additional UI contract added after that CI head: manual journal form now collects a documented adjustment reason, requires it for adjustment vouchers, and persists `isAdjustment` / `adjustmentReason` on create and draft update. This later UI commit has not yet been CI-verified.
+- UI limitation remains: owner grace-extension form/history is not yet implemented; no safe client-side history read RPC currently exists. Do not claim UI completion until secure read contract, role gating, browser tests and build stamp pass.
+- Production remains read-only. PR #382 Draft/HOLD; no merge/deploy/db push.
+
+
+### 2026-12-19 — Owner mandate: Wave zero only
+
+- Complete five-stage Wave 0 acceptance: live baseline and single queue; built Pages login/retry and real cheque form balances; independent voucher lifecycle, fiscal, tenant, numbering and deletion verification; read-only operational migration preflight and disposable conversion; exact-head gates, integration and served Pages verification.
+- Protected PR integration authorized after all acceptance gates. Waves 1–10 and frozen modules out of scope. No Production database writes or migration repair/push. Preserve #383 owner login evidence; reconcile #370 and #386 by evidence, not wholesale transplant; do not revive #373/#385 merely by number.
+- Queue exclusively in docs/CURRENT_WORK.md. Existing CI success does not replace new acceptance scenarios. Operational state unknown until fresh read-only preflight.

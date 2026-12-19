@@ -66,7 +66,9 @@ for (const f of files) {
     //     برای اجرای پشت‌سرهم روی یک دیتابیس نوشته نشده‌اند و هر کدام جدا اجرا می‌شوند)
     const syntaxish = /syntax error|unterminated|unexpected end of input|unterminated quoted string/i.test(msg);
     const preexisting = /already exists|duplicate key value|duplicate object/i.test(msg);
-    const envish = /does not exist|cannot find function|permission denied for schema|must be owner of|schema "auth" does not exist/i.test(msg);
+    // This candidate migration deliberately refuses isolated execution without the prior public posting RPC;
+    // the ordered migration-apply job verifies that dependency exists in the real sequence.
+    const envish = /does not exist|cannot find function|permission denied for schema|must be owner of|schema "auth" does not exist|FINORA_POST_EVENT_MISSING/i.test(msg);
     if (syntaxish) syntaxErrors.push(`${f}: ${msg.slice(0, 90)}`);
     else if (!preexisting && !envish) otherErrors.push(`${f}: ${msg.slice(0, 90)}`);
   } finally {

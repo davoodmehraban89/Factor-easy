@@ -16,6 +16,7 @@ import {readFileSync} from 'node:fs';
 
 const M = (f) => readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8');
 const U = '11111111-1111-1111-1111-111111111111';
+const ORG = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const CO = 'CO-DIR';
 const FY = '22222222-2222-4222-8222-222222222222';
 const results = [];
@@ -42,6 +43,8 @@ async function fresh() {
       await db.exec(M(m));
     }
     await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [U]);
+    await db.query(`insert into public.organizations(id,owner_user_id,name) values($1,$2,'cheque-direction-test') on conflict do nothing`, [ORG,U]);
+    await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status) values($1,$2,true,'active') on conflict do nothing`, [ORG,U]);
   } else {
     await db.exec('drop schema if exists public cascade; create schema public;');
     await installSupabaseCompat(db, {ownerId: U});

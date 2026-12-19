@@ -200,3 +200,33 @@ function afSaveBranch(){if(!requireWrite())return;const cid=afNeedCompany(),code
 function afDeleteBranch(id){if(!requireWrite())return;if(getMyGlobalProjects().some(x=>x.branchId===id))return alert('شعبه در پروژه استفاده شده است.');if(afDimensionValueReferenced(id))return alert('شعبه در رکورد دیگری استفاده شده و قابل حذف نیست.');datastore.branches=datastore.branches.filter(x=>x.id!==id);saveDatastore();renderAccountingFoundation()}
 function afSaveProject(){if(!requireWrite())return;const cid=afNeedCompany(),code=afCode(document.getElementById('af-project-code').value),name=document.getElementById('af-project-name').value.trim(),parentId=document.getElementById('af-project-parent').value,branchId=document.getElementById('af-project-branch').value;if(!cid||!code||!name)return alert('کد و نام پروژه الزامی است.');if(getMyGlobalProjects().some(x=>x.code===code))return alert('کد پروژه تکراری است.');if(parentId&&!getMyGlobalProjects().some(x=>x.id===parentId))return alert('پروژه والد معتبر نیست.');const linkedContactIds=[...document.getElementById('af-project-contacts').selectedOptions].map(x=>x.value);datastore.projects.push({id:afId('PRJ'),ownerUserId:currentUser.id,companyId:cid,code,name,floatingCode:afNextFloatingCode(3,1),parentId:parentId||'',branchId:branchId||'',linkedContactIds,direction:'both',active:true});saveDatastore();renderAccountingFoundation()}
 function afDeleteProject(id){if(!requireWrite())return;if(getMyGlobalProjects().some(x=>x.parentId===id))return alert('پروژه زیرمجموعه دارد.');if(afProjectUsed(id)||afDimensionValueReferenced(id))return alert('پروژه در رکورد مالی/عملیاتی استفاده شده و قابل حذف نیست.');datastore.projects=datastore.projects.filter(x=>x.id!==id);saveDatastore();renderAccountingFoundation()}
+
+async function afSaveFiscalGrace(id){
+ if(!currentUser?.isOrganizationOwner)return alert('ثبت تمدید مهلت فقط برای مالک سازمان مجاز است.');
+ if(!requireWrite())return;
+ const fiscal=getMyFiscalYears().find(x=>x.id===id);if(!fiscal)return alert('سال مالی پیدا نشد.');
+ const until=document.getElementById('af-grace-date-'+id)?.value||'';
+ const reason=String(document.getElementById('af-grace-reason-'+id)?.value||'').trim();
+ const parsedUntil=new Date(until+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(until)||!Number.isFinite(parsedUntil.getTime())||parsedUntil.toISOString().slice(0,10)!==until)return alert('مهلت را با انتخاب تاریخ معتبر وارد کنید.');
+ if(!reason)return alert('دلیل تصمیم مالک الزامی است.');
+ if(!currentUser.organizationId||!(fiscal.companyId||afCompanyId()))return alert('سازمان یا شرکت فعال معتبر نیست.');
+ if(!confirm('این تصمیم به‌صورت غیرقابل‌ویرایش در تاریخچه مالی ثبت می‌شود. ثبت شود؟'))return;
+ const {error}=await sb.rpc('finora_set_voucher_grace',{
+  p_org:currentUser.organizationId,p_company:fiscal.companyId||afCompanyId(),p_year:fiscal.id,p_until:until,p_reason:reason
+ });
+ if(error)return alert('ثبت تصمیم مالک انجام نشد: '+error.message);
+ alert('تصمیم تمدید مهلت در تاریخچه ثبت شد.');
+ await afLoadFiscalGraceHistory(id);
+}
+async function afLoadFiscalGraceHistory(id){
+ const box=document.getElementById('af-grace-history-'+id);if(!box)return;
+ if(!currentUser?.isOrganizationOwner){box.textContent='مشاهده تاریخچه فقط برای مالک سازمان مجاز است.';return;}
+ const fiscal=getMyFiscalYears().find(x=>x.id===id);if(!fiscal||!currentUser.organizationId){box.textContent='سال مالی یا سازمان فعال معتبر نیست.';return;}
+ box.textContent='در حال دریافت تاریخچه...';
+ const {data,error}=await sb.rpc('finora_list_voucher_grace',{
+  p_org:currentUser.organizationId,p_company:fiscal.companyId||afCompanyId(),p_year:fiscal.id
+ });
+ if(error){box.textContent='دریافت تاریخچه انجام نشد: '+error.message;return;}
+ const rows=Array.isArray(data)?data:[];
+ box.innerHTML=rows.length?'<div class="table-responsive"><table><thead><tr><th>مهلت ثبت‌شده</th><th>دلیل</th><th>شناسه مالک تصمیم‌گیر</th><th>زمان ثبت</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.deadline||'بدون مهلت')+'</td><td>'+esc(x.reason)+'</td><td><code>'+esc(x.decided_by)+'</code></td><td>'+esc(x.decided_at)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="af-hint">تصمیمی برای این سال مالی ثبت نشده است.</p>';
+}

@@ -1,0 +1,276 @@
+-- Run after the full migration chain in a disposable PostgreSQL database.
+-- The signed-in actors use the authenticated role and the installed RPCs,
+-- guards, reports and audit tables. All fixtures and transitions roll back.
+begin;
+-- Supabase grants API roles SELECT on public tables by default. The vanilla
+-- PostgreSQL migration harness creates the role, but omits this platform grant.
+grant select on public.records, public.finora_voucher_events to authenticated;
+do $test$
+declare
+  preparer uuid := gen_random_uuid();
+  reviewer uuid := gen_random_uuid();
+  finalizer uuid := gen_random_uuid();
+  org uuid;
+  reviewer_member uuid;
+  finalizer_member uuid;
+  company text := 'test-company-' || gen_random_uuid();
+  fiscal text := gen_random_uuid()::text;
+  voucher text := 'test-voucher-' || gen_random_uuid();
+  debit_account text := 'test-debit-' || gen_random_uuid();
+  credit_account text := 'test-credit-' || gen_random_uuid();
+  prior_year text := (left(public.finora_jalali_date(current_date),4)::int - 1)::text;
+  period_end text := prior_year || '/09/30';
+  issue_date text := prior_year || '/07/14';
+  decision jsonb;
+  candidate_data jsonb;
+  events int;
+  report_debit numeric;
+  report_credit numeric;
+  candidate text;
+  variant int;
+begin
+  insert into auth.users(id,email)
+  select actor, actor || '@example.test' from unnest(array[preparer,reviewer,finalizer]) actor;
+  select id into strict org from public.organizations where owner_user_id=preparer;
+  update public.licenses set max_users=10,max_companies=5,status='active',modules=array['full_suite'],
+    ends_at=current_date+365 where organization_id=org;
+  insert into public.organization_members(organization_id,user_id) values(org,reviewer) returning id into reviewer_member;
+  insert into public.organization_members(organization_id,user_id) values(org,finalizer) returning id into finalizer_member;
+  insert into public.member_module_permissions(organization_id,member_id,module_key,capabilities,scope_type)
+    values(org,reviewer_member,'accounting',array['read','review'],'organization'),
+          (org,finalizer_member,'accounting',array['read','finalize'],'organization');
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (preparer,org,'companies',company,jsonb_build_object('name','Fiscal integration fixture','timezone','Asia/Tehran')),
+    (preparer,org,'fiscalYears',fiscal,jsonb_build_object('companyId',company,'status','open',
+      'startDate',prior_year||'/01/01','endDate',period_end)),
+    (preparer,org,'accounts',debit_account,jsonb_build_object('companyId',company,'code','1101','title','Debit','nature','debit')),
+    (preparer,org,'accounts',credit_account,jsonb_build_object('companyId',company,'code','2101','title','Credit','nature','credit')),
+    (preparer,org,'journalVouchers',voucher,jsonb_build_object('id',voucher,'companyId',company,
+      'date',issue_date,'fiscalYearId',fiscal,'status','draft','voucherType','manual','createdBy',preparer,
+      'totalDebit',137,'totalCredit',137,'description','Prior fiscal year')),
+    (preparer,org,'journalLines',voucher||'-debit',jsonb_build_object('companyId',company,'voucherId',voucher,
+      'lineNo',1,'accountId',debit_account,'debit',137,'credit',0)),
+    (preparer,org,'journalLines',voucher||'-credit',jsonb_build_object('companyId',company,'voucherId',voucher,
+      'lineNo',2,'accountId',credit_account,'debit',0,'credit',137));
+
+  set local role authenticated;
+  perform public.finora_voucher_transition(voucher,'submit','Submitted fiscal test');
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  perform public.finora_voucher_transition(voucher,'review','Reviewed fiscal test');
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  begin
+    perform public.finora_voucher_transition(voucher,'finalize','No grace configured');
+    raise exception 'FAIL: prior year posted before the owner enabled a grace period';
+  exception when others then
+    if sqlerrm <> 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED' then raise; end if;
+  end;
+
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  if exists(select from public.finora_trial_balance(company,period_end)) then
+    raise exception 'FAIL: official trial balance included a reviewed voucher';
+  end if;
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  begin
+    perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,'Non-owner decision');
+    raise exception 'FAIL: finalizer authorized their own grace period';
+  exception when others then
+    if sqlerrm <> 'FINORA_OWNER_ONLY' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  perform public.finora_set_voucher_grace(org,company,fiscal,current_date-2,'Expired grace period');
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  begin
+    perform public.finora_voucher_transition(voucher,'finalize','Expired grace');
+    raise exception 'FAIL: expired grace period accepted';
+  exception when others then
+    if sqlerrm <> 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  begin
+    perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,' ');
+    raise exception 'FAIL: owner extended grace without an audit reason';
+  exception when others then
+    if sqlerrm <> 'FINORA_REASON_REQUIRED' then raise; end if;
+  end;
+  perform public.finora_set_voucher_grace(org,company,fiscal,current_date+2,'Owner opened the prior year for final review');
+  -- A grace decision does not bypass a fiscal-year lock.
+  reset role;
+  update public.records set data=jsonb_set(data,'{status}','"locked"'::jsonb)
+   where owner_id=preparer and organization_id=org and collection='fiscalYears' and id=fiscal;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  begin
+    perform public.finora_voucher_transition(voucher,'finalize','Locked year');
+    raise exception 'FAIL: a locked fiscal year accepted finalization';
+  exception when others then
+    if sqlerrm <> 'FINORA_FISCAL_YEAR_LOCKED' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  reset role;
+  update public.records set data=jsonb_set(data,'{status}','"open"'::jsonb)
+   where owner_id=preparer and organization_id=org and collection='fiscalYears' and id=fiscal;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  decision := public.finora_voucher_transition(voucher,'finalize','Finalized fiscal test');
+  if decision->>'to' is distinct from 'posted' then raise exception 'FAIL: finalization did not post the voucher: %', decision; end if;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  select data into strict decision from public.records
+    where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=voucher;
+  if decision->>'date' is distinct from period_end or decision->>'officialDate' is distinct from period_end
+     or decision->>'issueDate' is distinct from issue_date or decision->>'fiscalYearId' is distinct from fiscal
+     or nullif(decision->>'finalNumber','') is null or decision->>'postedAt' is null
+     or (decision->>'postedAt')::timestamptz not between transaction_timestamp() and clock_timestamp() then
+    raise exception 'FAIL: official date, issue date, fiscal year, final number or actual posting time: %',decision;
+  end if;
+  if exists(select from public.finora_trial_balance(company,prior_year||'/09/29')) then
+    raise exception 'FAIL: official ledger recognized the voucher before fiscal close date';
+  end if;
+  select sum(debit),sum(credit) into report_debit,report_credit from public.finora_trial_balance(company,period_end);
+  if report_debit is distinct from 137::numeric or report_credit is distinct from 137::numeric then
+    raise exception 'FAIL: fiscal-end official ledger debit %, credit %',report_debit,report_credit;
+  end if;
+  select count(*) into events from public.finora_voucher_events e
+    where e.owner_id=preparer and e.company_id=company and e.voucher_id=voucher
+      and (e.action,e.actor_id,e.from_status,e.to_status) in
+        (('submit',preparer,'draft','submitted'),('review',reviewer,'submitted','reviewed'),('finalize',finalizer,'reviewed','posted'));
+  if events<>3 or exists(select from public.finora_voucher_events e where e.owner_id=preparer and e.voucher_id=voucher
+    group by e.action having count(*)>1) then raise exception 'FAIL: inconsistent three-actor audit: % events',events; end if;
+  if not exists(select from public.finora_voucher_events e where e.owner_id=preparer and e.company_id=company
+      and e.voucher_id=voucher and e.action='finalize' and e.actor_id=finalizer
+      and e.fiscal_evidence @> jsonb_build_object('issueDate',issue_date,'officialDate',period_end,
+        'preparer',preparer,'reviewer',reviewer,'finalizer',finalizer,'finalNumber',decision->>'finalNumber')
+      and (e.fiscal_evidence->>'finalizedAt')::timestamptz=(decision->>'postedAt')::timestamptz) then
+    raise exception 'FAIL: immutable fiscal audit evidence is missing or disagrees with the voucher';
+  end if;
+  reset role;
+  if not exists(select from private.finora_company_year_grace g where g.organization_id=org
+      and g.company_id=company and g.fiscal_year_id=fiscal and g.deadline=current_date+2
+      and g.reason='Owner opened the prior year for final review' and g.decided_by=preparer) then
+    raise exception 'FAIL: the owner decision and reason for renewal were lost';
+  end if;
+  begin
+    update private.finora_company_year_grace set reason='tampered'
+     where organization_id=org and company_id=company and fiscal_year_id=fiscal;
+    raise exception 'FAIL: fiscal grace audit row was mutable';
+  exception when others then
+    if sqlerrm <> 'FINORA_AUDIT_IMMUTABLE' then raise; end if;
+  end;
+  -- The owner read model is scoped and the immutable decision history is visible.
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  select count(*) into events from public.finora_list_voucher_grace(org,company,fiscal);
+  if events<>2 then raise exception 'FAIL: owner read model returned % decisions, expected 2',events; end if;
+  if not exists(select from public.finora_list_voucher_grace(org,company,fiscal)
+      where reason='Owner opened the prior year for final review' and deadline=current_date+2
+        and decided_by=preparer) then
+    raise exception 'FAIL: owner read model omitted the latest decision evidence';
+  end if;
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  begin
+    perform * from public.finora_list_voucher_grace(org,company,fiscal);
+    raise exception 'FAIL: non-owner read fiscal grace history';
+  exception when others then
+    if sqlerrm <> 'FINORA_OWNER_ONLY' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  begin
+    perform * from public.finora_list_voucher_grace(org,company||'-other',fiscal);
+    raise exception 'FAIL: owner read fiscal grace history for another company';
+  exception when others then
+    if sqlerrm <> 'FINORA_DATE_OUT_OF_PERIOD' then raise; end if;
+  end;
+  reset role;
+  -- A valid grace decision cannot by itself authorize an issue date outside the year.
+  for variant in 1..3 loop
+    candidate:=voucher||'-adjust-'||variant;
+    perform set_config('request.jwt.claim.sub',preparer::text,true);
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate,
+        jsonb_build_object('id',candidate,'companyId',company,'status','draft','date',prior_year||'/10/15',
+          'fiscalYearId',fiscal,'isAdjustment',variant>1,'adjustmentReason',case when variant=3 then 'Year-end accrual' else '' end,
+          'createdBy',preparer,'totalDebit',137,'totalCredit',137)
+      from public.records where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=voucher;
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate||'-'||(data->>'lineNo'),
+        jsonb_set(data,'{voucherId}',to_jsonb(candidate))
+      from public.records where owner_id=preparer and organization_id=org and collection='journalLines' and data->>'voucherId'=voucher;
+    set local role authenticated;
+    perform public.finora_voucher_transition(candidate,'submit',null);
+    perform set_config('request.jwt.claim.sub',reviewer::text,true);
+    perform public.finora_voucher_transition(candidate,'review','Checked prior-year adjustment');
+    perform set_config('request.jwt.claim.sub',finalizer::text,true);
+    if variant<3 then
+      begin
+        perform public.finora_voucher_transition(candidate,'finalize','Out-of-period issue');
+        raise exception 'FAIL: incomplete adjustment posted for variant %',variant;
+      exception when others then
+        if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
+      end;
+    else
+      decision:=public.finora_voucher_transition(candidate,'finalize','Approved adjustment');
+      select data into strict candidate_data from public.records
+       where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=candidate;
+      if decision->>'to' is distinct from 'posted'
+         or candidate_data->>'adjustmentApprovedBy' is distinct from reviewer::text
+         or candidate_data->>'issueDate' is distinct from prior_year||'/10/15'
+         or candidate_data->>'officialDate' is distinct from period_end then
+        raise exception 'FAIL: adjustment lacks the approved issue date, effective date or reviewer: %',candidate_data;
+      end if;
+    end if;
+    reset role;
+  end loop;
+  -- Adjustment review is mandatory even when the company's ordinary review
+  -- policy is disabled. Neither skipping review nor self-review may authorize
+  -- an out-of-period adjustment.
+  reset role;
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  values(preparer,org,'settings','settings',
+    jsonb_build_object('voucherWorkflow',jsonb_build_object('requireReview',false)))
+  on conflict (organization_id,collection,id) do update
+    set data=public.records.data||excluded.data;
+  for variant in 1..2 loop
+    candidate:=voucher||'-no-review-'||variant;
+    perform set_config('request.jwt.claim.sub',preparer::text,true);
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate,
+        jsonb_build_object('id',candidate,'companyId',company,'status','draft','date',prior_year||'/10/15',
+          'fiscalYearId',fiscal,'isAdjustment',true,'adjustmentReason','Required year-end correction',
+          'createdBy',preparer,'totalDebit',137,'totalCredit',137)
+      from public.records where owner_id=preparer and organization_id=org
+        and collection='journalVouchers' and id=voucher;
+    insert into public.records(owner_id,organization_id,collection,id,data)
+      select owner_id,organization_id,collection,candidate||'-'||(data->>'lineNo'),
+        jsonb_set(data,'{voucherId}',to_jsonb(candidate))
+      from public.records where owner_id=preparer and organization_id=org
+        and collection='journalLines' and data->>'voucherId'=voucher;
+    set local role authenticated;
+    perform public.finora_voucher_transition(candidate,'submit','Submit adjustment with review policy off');
+    if variant=2 then
+      -- This action must not create a valid adjustment approval when the
+      -- preparer attempts to review their own document.
+      perform public.finora_voucher_transition(candidate,'review','Attempted self-review');
+    end if;
+    perform set_config('request.jwt.claim.sub',finalizer::text,true);
+    begin
+      perform public.finora_voucher_transition(candidate,'finalize','Try finalize without independent review');
+      raise exception 'FAIL: adjustment finalized without an independent reviewer (variant %)',variant;
+    exception when others then
+      if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
+    end;
+    reset role;
+    -- The universal trigger must reject the same bypass on source-event paths
+    -- that do not call finora_voucher_transition.
+    perform set_config('request.jwt.claim.sub',preparer::text,true);
+    begin
+      update public.records set data=data||jsonb_build_object('status','posted')
+       where owner_id=preparer and organization_id=org
+         and collection='journalVouchers' and id=candidate;
+      raise exception 'FAIL: universal official-date trigger accepted an unreviewed adjustment';
+    exception when others then
+      if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
+    end;
+  end loop;
+  raise notice 'PASS: three actors, grace, approved adjustments, and mandatory independent adjustment review when requireReview=false';
+end $test$;
+rollback;
