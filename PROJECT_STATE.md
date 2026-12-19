@@ -660,3 +660,10 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Additional UI contract added after that CI head: manual journal form now collects a documented adjustment reason, requires it for adjustment vouchers, and persists `isAdjustment` / `adjustmentReason` on create and draft update. This later UI commit has not yet been CI-verified.
 - UI limitation remains: owner grace-extension form/history is not yet implemented; no safe client-side history read RPC currently exists. Do not claim UI completion until secure read contract, role gating, browser tests and build stamp pass.
 - Production remains read-only. PR #382 Draft/HOLD; no merge/deploy/db push.
+
+
+### 2026-12-19 — Owner mandate: Wave zero only
+
+- Complete five-stage Wave 0 acceptance: live baseline and single queue; built Pages login/retry and real cheque form balances; independent voucher lifecycle, fiscal, tenant, numbering and deletion verification; read-only operational migration preflight and disposable conversion; exact-head gates, integration and served Pages verification.
+- Protected PR integration authorized after all acceptance gates. Waves 1–10 and frozen modules out of scope. No Production database writes or migration repair/push. Preserve #383 owner login evidence; reconcile #370 and #386 by evidence, not wholesale transplant; do not revive #373/#385 merely by number.
+- Queue exclusively in docs/CURRENT_WORK.md. Existing CI success does not replace new acceptance scenarios. Operational state unknown until fresh read-only preflight.
