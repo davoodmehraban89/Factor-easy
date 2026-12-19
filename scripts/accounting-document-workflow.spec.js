@@ -1327,3 +1327,33 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
  expect(after.withDrafts).toBe(-400);expect(after.final).toBe(-400);
  expect(after.draftCheques).toBe(0);
 });
+
+
+// Exercise the actual registration form, not a preconstructed cheque/voucher.
+for(const direction of ['outbound','inbound'])test('cheque form creates one balanced temporary voucher and rejects repeated Sayad '+direction,async({page})=>{
+ const server=fakeServer();
+ for(const [id,code,title] of [['QA_NR','1114','اسناد دریافتنی'],['QA_NP','2111','اسناد پرداختنی']])
+  server.records.set('accounts|'+id,{collection:'accounts',id,data:{companyId:'QA_CO',code,title,active:true,postingAllowed:true}});
+ await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>switchView('view-cheques'));
+ const fill=async()=>{
+  await page.locator('#chq-direction-input').selectOption(direction);
+  await page.locator('#chq-contact-select').selectOption('QA_CONTACT');
+  await page.locator('#chq-sayad-input').fill('1234567890123456');
+  await page.locator('#chq-bank-input').fill('QA Bank');
+  await page.locator('#chq-amount-input').fill('100');
+  await page.locator('#chq-due-input').fill('1405/12/20');
+ };
+ const read=()=>page.evaluate(()=>{
+  const cheques=getMyCheques().filter(q=>q.sayad_id==='1234567890123456');
+  const vouchers=getMyJournalVouchers().filter(v=>v.sourceType==='cheque_event'&&cheques.some(q=>v.sourceId===q.id+':registration'));
+  const lines=getMyJournalLines().filter(l=>vouchers.some(v=>v.id===l.voucherId));
+  return {cheques:cheques.length,vouchers:vouchers.length,status:vouchers[0]?.status,linked:cheques[0]?.journalVoucherId===vouchers[0]?.id,
+   debit:lines.reduce((s,l)=>s+Number(l.debit||0),0),credit:lines.reduce((s,l)=>s+Number(l.credit||0),0)};
+ });
+ await fill();await page.locator('#cheque-save-btn').click();
+ await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100});
+ await fill();await page.locator('#cheque-save-btn').click();
+ await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100});
+ expect(await page.evaluate(()=>window.__f0Alerts.some(x=>x.includes('شناسهٔ صیادی تکراری')))).toBe(true);
+});
