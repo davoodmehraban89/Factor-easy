@@ -36,7 +36,7 @@ const rp=window.renderProducts;window.renderProducts=function(){rp();document.qu
 function resetCheque(){eq='';clr(['chq-sayad-input','chq-bank-input','chq-amount-input','chq-due-input']);if($('chq-direction-input'))$('chq-direction-input').value='inbound';if($('chq-status-input'))$('chq-status-input').value='registered';btn('cheque-save-btn','cheque-edit-cancel-btn',false,'➕ ثبت چک','💾 ذخیره اصلاحات');}
 window.cancelChequeEdit=resetCheque;
 window.editCheque=function(id){const q=getMyCheques().find(x=>x.id===id);if(!q)return;if(q.status&&q.status!=='registered')return alert('چک تعیین‌تکلیف‌شده قابل بازنویسی نیست؛ اصلاح باید با رویداد/رکورد اصلاحی انجام شود.');eq=id;const v={'chq-direction-input':q.direction||'inbound','chq-contact-select':q.contactId||'','chq-sayad-input':q.sayad_id||'','chq-bank-input':q.bank||'','chq-amount-input':fmt(q.amount),'chq-due-input':q.due_date||'','chq-status-input':q.status||'registered'};Object.keys(v).forEach(k=>{if($(k))$(k).value=v[k];});btn('cheque-save-btn','cheque-edit-cancel-btn',true,'','💾 ذخیره اصلاحات');switchView('view-cheques');};
-window.commitSaveCheque=function(){
+window.commitSaveCheque=async function(){
   if(!requireWrite()||!currentUser)return;
   // ADR-018: وضعیت از فرم خوانده نمی‌شود. چک همیشه registered متولد می‌شود و
   // تغییر وضعیت فقط از تابع سرور (`finora_cheque_transition`) انجام می‌شود.
@@ -57,25 +57,26 @@ window.commitSaveCheque=function(){
   const companyId=getMySettings().default_company_id||getMyCompanies()[0]?.id||'';
   const p={...base,companyId};
   if(getMyCheques().some(x=>x.id!==eq&&String(x.sayad_id||'')===sayad)){alert('شناسهٔ صیادی تکراری است.');return;}
+  let needsServerRegistration=null;
   if(eq){
     const q=datastore.cheques.find(x=>x.id===eq&&x.ownerUserId===currentUser.id);
     if(!q)return;
     if(!adp.isChequeEditable(q.status))return alert('چک تعیین‌تکلیف‌شده قابل بازنویسی نیست؛ تغییر وضعیت فقط از مسیر رویداد مجاز است.');
     Object.assign(q,adp.applyEditableFields(q,p));
+    if(!q.journalVoucherId)needsServerRegistration=q; // retry امن و idempotent پس از شکست قبلی
     alert('چک اصلاح شد.');
   }else{
     const created={id:'CHQ_'+Date.now(),ownerUserId:currentUser.id,...p};
     datastore.cheques.push(created);
-    // فاز ۳: ثبت چک سند موقت پیوندی می‌سازد تا چک از همان لحظه در دفتر
-    // طرف‌حساب دیده شود. اگر کدینگ/بُعد آماده نباشد، چک ثبت می‌شود ولی صریح
-    // هشدار می‌دهیم — نه سقوط خاموش و نه سند نیمه‌کاره.
+    needsServerRegistration=created;
+  }
+  if(needsServerRegistration){
     try{
-      const v=jeRegisterChequeDraft(created);
-      created.journalVoucherId=v.id;
-      created.accountingStatus=v.status;
+      await jeRegisterChequeDraft(needsServerRegistration);
+      window.__finoraChequeDraftError='';
     }catch(e){
       window.__finoraChequeDraftError=String(e.message||e);
-      alert('چک ثبت شد ولی سند حسابداریِ موقت ساخته نشد: '+String(e.message||e));
+      alert('چک در فهرست ثبت شد، اما سند حسابداری موقت از سرور تأیید نشد: '+String(e.message||e));
     }
   }
   saveDatastore();resetCheque();refreshAllSurfaces();
