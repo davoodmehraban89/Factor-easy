@@ -196,6 +196,9 @@ const dimensionType = 'POSTGREST-DT-' + randomUUID();
 const recordTriggers=dbScalar(`select coalesce(string_agg(t.tgname||' '||pg_get_triggerdef(t.oid),E'\\n'),'none')
   from pg_trigger t where t.tgrelid='public.records'::regclass and not t.tgisinternal`);
 console.log('POSTGREST_RECORD_TRIGGERS '+recordTriggers);
+const chequeFunctionDef=dbScalar(`select pg_get_functiondef('public.finora_cheque_register_draft(text,text)'::regprocedure)`);
+const chequeUpdatePos=chequeFunctionDef.indexOf('update public.records');
+console.log('POSTGREST_CHEQUE_FUNCTION_UPDATE '+chequeFunctionDef.slice(Math.max(0,chequeUpdatePos),chequeUpdatePos+1700));
 const seedRecord = (collection,id,data) => dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
   values('${ownerId}','${companyId}','${collection}','${id}', '${JSON.stringify(data).replace(/'/g,"''")}'::jsonb)
   on conflict (organization_id,collection,id) do nothing returning id`);
