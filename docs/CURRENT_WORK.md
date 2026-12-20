@@ -2,7 +2,7 @@
 
 > تنها صف اجرا؛ تاریخچه در ادامه حفظ شده است.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۱۹
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۰
 
 ## ۱. وضعیت مبنا
 
@@ -21,15 +21,14 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ ادامهٔ ثبت چک و گردش سه‌نقشی — ۲۰۲۶-۱۲-۲۰
+### ۲.۲ ادامهٔ ثبت چک و گردش سه‌نقشی — ۲۰۲۶-۱۲-۲۰ (بازخوانی دقیق)
 
-- آخرین head کد: `4f4ca36b42be2d1180e2303a1062b4d3e49adc5b`؛ #382 همچنان Draft؛ base/main برابر `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- فرم ثبت چک از مسیر RPC سرور استفاده می‌کند: ابتدا رکورد منبع sync می‌شود، سپس `finora_cheque_register_draft` سند موقت و پیوند `journalVoucherId`، `accountingStatus` و `documentStatus` را در یک تراکنش می‌سازد. retry وضعیت سند موجود را downgrade نمی‌کند.
-- بُعد COUNTERPARTY فقط روی سطر حساب کنترل قرار می‌گیرد؛ ثبت چک ماندهٔ طرف‌حساب را خنثی نمی‌کند. سند ثبت چک با قرارداد محدود `cheque_event/*:registration` وارد صف سه‌نقشی می‌شود؛ قطعی‌سازی منبع را اتمیک posted می‌کند و برگشت عمومی چک رد می‌شود.
-- آزمون MU-28 تا MU-31 اکنون مسیر ثبت سرور، صف draft، submit/review/finalize با سه هویت، SoD و مانده را پوشش می‌دهد؛ همهٔ این چهار آزمون در run `50673592603` موفق شدند. آزمون حذف پیوند منبع و آزمون UI fake-server نیز افزوده‌اند؛ اتصال یکپارچهٔ واقعی PostgREST/JWT هنوز اثبات نشده است.
-- CI روی head `6780bb16777d83773fc431da6b81930d0e52fd5f`: Security run `50673592598` موفق؛ همهٔ jobهای Quality به‌جز static-quality موفق. static-quality به‌دلیل MU-19 شکست خورد: جابه‌جایی gate منبع باعث می‌شد metadata برگشت ناسازگار قبل از validation اختصاصی با خطای عمومی رد شود. این ترتیب اصلاح شد تا `FINORA_REVERSAL_VOUCHER_INVALID` حفظ شود؛ commit اصلاح `4f4ca36`. اجرای exact-head جدید هنوز باید ثبت و کامل شود.
-- Production: همان preflight فقط‌خواندنی؛ ۱۴ migration پس از `20261212120733_finora_working_books` نصب‌نشده‌اند. برای ۱۲ migration میانی rollback مستقل وجود ندارد؛ تا تکمیل rollback/forward-recovery، clone test، backup/restore point و post-check هیچ Production write مجاز نیست.
-- تصمیم: #382 Draft/HOLD باقی بماند. Merge، انتشار و Production migration تا Quality/Security دقیق SHA، PostgREST/JWT، بازبینی مستقل و تکمیل گیت‌های مراحل ۳ تا ۵ ممنوع است.
+- مبنا از GitHub: main/base `552816015e3fb76dc7420f92247cacebb2fd0460`؛ #382 باز و Draft؛ head جاری `6305abf1dd4d8194aeff1c7ac8b22103883b73c3`.
+- Quality run `50675985772` در حال اجرا؛ Security run `50675985770` در حال اجرا. در Security، Release and QA safety invariants موفق؛ CodeQL در جریان؛ Dependency Review طبق workflow skipped. در Quality همهٔ شش job هنگام آخرین poll در حال اجرا بودند.
+- CI قبلی روی `6e3ab6d`: Security موفق؛ Quality ناموفق فقط به‌علت static-quality. آزمون ثبت چک ۱۷/۲۱ بود؛ سه شکست ماندهٔ دفتر طرف‌حساب ناشی از فراخوانی summary بدون companyId صریح در fixture بود؛ CL-REG-06 نیز fixture چک را در sandbox دوم seed نکرده بود. اصلاح در `6305abf`: پاس‌دادن CO به summary و seed کردن cheque در fixture حساب مفقود. این اصلاح قرارداد محصول را تغییر نمی‌دهد؛ CI exact-head باید آن را تأیید کند.
+- در `6e3ab6d` آزمون async fake-server اکنون ثبت RPC و readback را مدل می‌کند؛ این **اثبات PostgREST/JWT واقعی نیست**. اتصال واقعی فرم→RPC، retry/late response واقعی و UI browser هنوز گیت مستقل‌اند.
+- Production فقط‌خواندنی/نامعلوم؛ هیچ نوشتن یا مهاجرتی در Production انجام نشده. main هنوز تغییر نکرده است.
+- اقدام جاری: نتیجهٔ هر job را با polling بررسی کن؛ شکست را از log همان job تشخیص بده و اصلاح کوچک + regression منفی بده. هم‌زمان بررسی اتصال واقعی UI/RPC و فهرست rollback migrationها را ادامه بده. #382 Draft/HOLD بماند؛ ادغام، Pages انتشار و Production write تا پذیرش همهٔ مراحل ۲ تا ۵ ممنوع است.
 
 ### ۲.۲ آخرین ادامه — ۲۰۲۶-۱۲-۲۰
 
