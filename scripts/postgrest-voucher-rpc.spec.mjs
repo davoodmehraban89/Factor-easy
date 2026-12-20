@@ -193,20 +193,27 @@ console.log('PASS PostgREST/JWT: idempotency keys reject changed movement payloa
 // disposable test records in the isolated integrity database.
 const chequeContact = 'POSTGREST-CP-' + randomUUID();
 const dimensionType = 'POSTGREST-DT-' + randomUUID();
-const chequeIds = {
-  arNote:'POSTGREST-ACC-1114-' + randomUUID(),
-  arControl:'POSTGREST-ACC-1102-' + randomUUID(),
-  apControl:'POSTGREST-ACC-2101-' + randomUUID(),
-  apNote:'POSTGREST-ACC-2111-' + randomUUID()
-};
 const seedRecord = (collection,id,data) => dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
   values('${ownerId}','${companyId}','${collection}','${id}', '${JSON.stringify(data).replace(/'/g,"''")}'::jsonb)
   on conflict (organization_id,collection,id) do nothing returning id`);
-for (const [code,id] of [['1114',chequeIds.arNote],['1102',chequeIds.arControl],
-                          ['2101',chequeIds.apControl],['2111',chequeIds.apNote]]) {
+// Reuse the company's existing account codes when present; the disposable
+// database has a unique owner/company/account-code index. Only seed missing
+// note/control roles, never create duplicate chart-of-account codes.
+const ensureAccount = (code) => {
+  const existing=dbScalar(`select id from public.records where owner_id='${ownerId}'
+    and organization_id='${companyId}' and collection='accounts' and data->>'code'='${code}' limit 1`);
+  if(existing)return existing;
+  const id='POSTGREST-ACC-'+code+'-'+randomUUID();
   seedRecord('accounts',id,{id,companyId,code,title:'PostgREST cheque test '+code,
     active:true,postingAllowed:true,accountType:'asset',systemRole:''});
-}
+  return id;
+};
+const chequeIds = {
+  arNote:ensureAccount('1114'),
+  arControl:ensureAccount('1102'),
+  apControl:ensureAccount('2101'),
+  apNote:ensureAccount('2111')
+};
 seedRecord('dimensionTypes',dimensionType,{id:dimensionType,companyId,code:'COUNTERPARTY',
   title:'PostgREST cheque counterparty',active:true,sourceEntity:'contact',maxDepth:1});
 seedRecord('dimensionValues',chequeContact,{id:chequeContact,companyId,dimensionTypeId:dimensionType,
