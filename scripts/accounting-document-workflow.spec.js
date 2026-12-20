@@ -8,6 +8,8 @@ function fakeServer(){
  for(const [collection,id,data] of [
   ['companies','QA_CO',{name:'شرکت آزمون ایزوله',entityType:'legal'}],
   ['contacts','QA_CONTACT',{name:'خریدار آزمایشی',role:'both'}],
+  ['dimensionTypes','DT_CP_QA',{ownerUserId:USER,companyId:'QA_CO',code:'COUNTERPARTY',name:'طرف حساب',title:'طرف حساب',sourceEntity:'contact',active:true}],
+  ['dimensionValues','QA_CONTACT',{ownerUserId:USER,companyId:'QA_CO',dimensionTypeId:'DT_CP_QA',title:'خریدار آزمایشی',active:true,postable:true}],
   ['products','QA_PROD',{name:'بلوک سیمانی',code:'BLK-001',unit:'عدد',sale_price:1500}],
   ['settings','main',{invoice_kind:'formal',vat_mode:'none',vat_rate:10,default_company_id:'QA_CO',currency_mode:'rial'}],
   ['fiscalYears','FY_QA',{name:'۱۴۰۵',startDate:'1405/01/01',endDate:'1405/12/29',status:'open'}],
