@@ -667,3 +667,14 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Complete five-stage Wave 0 acceptance: live baseline and single queue; built Pages login/retry and real cheque form balances; independent voucher lifecycle, fiscal, tenant, numbering and deletion verification; read-only operational migration preflight and disposable conversion; exact-head gates, integration and served Pages verification.
 - Protected PR integration authorized after all acceptance gates. Waves 1–10 and frozen modules out of scope. No Production database writes or migration repair/push. Preserve #383 owner login evidence; reconcile #370 and #386 by evidence, not wholesale transplant; do not revive #373/#385 merely by number.
 - Queue exclusively in docs/CURRENT_WORK.md. Existing CI success does not replace new acceptance scenarios. Operational state unknown until fresh read-only preflight.
+
+
+### 2026-12-20 — ادامهٔ موج صفر، آزمون ثبت چک و اجرای پیوسته
+- درخواست مالک: «ادامه بده و در مرحله‌ای که کاری در حال اجراست متوقف نشو؛ کار مستقل دیگری را هم‌زمان پیش ببر و هر کنترل را پس از اتمام بررسی و در صورت نیاز اصلاح و تکرار کن؛ برای ادامه نیاز به پیام مالک نباشد.» دامنه فقط موج صفر؛ Production فقط‌خواندنی؛ هیچ‌یک از موج‌های ۱ تا ۱۰ شروع نشود.
+- بازخوانی واقعی GitHub: main `552816015e3fb76dc7420f92247cacebb2fd0460`؛ PR #382 Draft، base همان main. آخرین کد قبل از این بسته `6e3ab6dfcb70b4dc0681cbd8ad0d749dd4b29129`.
+- Quality run `50674973926` روی `6e3ab6d` شکست خورد: 17/21 آزمون کلاینت چک موفق؛ CL-LED-01/03/04 به‌دلیل fixture که companyId را به summary پیش‌فرض dashboard سپرده بود و CL-REG-06 به‌دلیل عدم seed کردن cheque در sandbox منفی شکست خورد. Security `50674973876` موفق؛ تمام DB jobs دیگر Quality موفق.
+- اصلاح fixture ثبت شد: `6305abf1dd4d8194aeff1c7ac8b22103883b73c3`؛ summary با CO صریح فراخوانی می‌شود و sandbox حساب مفقود cheque دارد. این اصلاح فقط fixture است، نه تغییر رفتار محصول. Quality `50675985772` و Security `50675985770` برای exact head در آخرین poll در حال اجرا بودند؛ Release Safety موفق و CodeQL در جریان، Dependency Review skipped.
+- درخواست ثبت شد؛ به‌روزرسانی صف زنده در `docs/CURRENT_WORK.md` commit `35689a4fde0e26703bbc3975b5b92b58b48166cd`. CI جدید مستندات باید جدا از CI کد بررسی شود.
+- محدودیت: fake-server UI test، اثبات PostgREST/JWT یا browser E2E واقعی نیست. اتصال واقعی فرم→RPC، retry/late response واقعی، بررسی مستقل مالی/امنیتی، آزمون‌های کامل مراحل ۳ تا ۵ و Pages served-readback بازند. Production status نامعلوم/فقط‌خواندنی؛ هیچ نوشتن Production انجام نشده.
+- ادامه: polling مستقل jobها؛ هم‌زمان ممیزی اتصال فرم/RPC و rollback migrationها؛ هر شکست با لاگ همان اجرا اصلاح و روی exact SHA تکرار شود. #382 Draft/HOLD تا تکمیل همهٔ گیت‌ها.
+
