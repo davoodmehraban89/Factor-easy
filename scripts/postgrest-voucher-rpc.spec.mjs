@@ -191,7 +191,6 @@ console.log('PASS PostgREST/JWT: idempotency keys reject changed movement payloa
 
 // Real cheque registration through authenticated PostgREST RPC. Seed only
 // disposable test records in the isolated integrity database.
-const chequeContact = 'POSTGREST-CP-' + randomUUID();
 const dimensionType = 'POSTGREST-DT-' + randomUUID();
 const recordTriggers=dbScalar(`select coalesce(string_agg(t.tgname||' '||pg_get_triggerdef(t.oid),E'\\n'),'none')
   from pg_trigger t where t.tgrelid='public.records'::regclass and not t.tgisinternal`);
@@ -222,13 +221,14 @@ const chequeIds = {
 };
 seedRecord('dimensionTypes',dimensionType,{id:dimensionType,companyId,code:'COUNTERPARTY',
   title:'PostgREST cheque counterparty',active:true,sourceEntity:'contact',maxDepth:1});
-seedRecord('dimensionValues',chequeContact,{id:chequeContact,companyId,dimensionTypeId:dimensionType,
-  title:'PostgREST cheque contact',active:true,depth:1,postable:true});
 
 async function registerCheque(direction,amount) {
   const chequeId='POSTGREST-CHEQUE-'+direction+'-'+randomUUID();
+  const contactId='POSTGREST-CP-'+direction+'-'+randomUUID();
+  seedRecord('dimensionValues',contactId,{id:contactId,companyId,dimensionTypeId:dimensionType,
+    title:'PostgREST cheque contact '+direction,active:true,depth:1,postable:true});
   seedRecord('cheques',chequeId,{id:chequeId,companyId,fiscalYearId,direction,
-    contactId:chequeContact,amount,date:'1405/02/01',status:'registered'});
+    contactId,amount,date:'1405/02/01',status:'registered'});
   const first=await rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'});
   assert.equal(first.status,200,`cheque registration failed: ${JSON.stringify(first.body)}`);
   assert.equal(first.body?.ok,true,`cheque registration unconfirmed: ${JSON.stringify(first.body)}`);
@@ -271,9 +271,9 @@ async function registerCheque(direction,amount) {
        and collection='journalLines' and data->>'voucherId'='${first.body.voucherId}')`));
   assert.equal(dims.length,1,`expected one counterparty dimension on control line: ${JSON.stringify(dims)}`);
   assert.equal(dims[0].journalLineId,control.id,'counterparty dimension is not on control account');
-  assert.equal(dims[0].dimensionValueId,chequeContact,'counterparty dimension value mismatch');
+  assert.equal(dims[0].dimensionValueId,contactId,'counterparty dimension value mismatch');
   const balance=JSON.parse(dbScalar(`select row_to_json(x)::text from public.finora_counterparty_balance(
-    '${ownerId}'::uuid,'${companyId}','${chequeContact}',true) x`));
+    '${ownerId}'::uuid,'${companyId}','${contactId}',true) x`));
   const balanceDiagnostics=dbScalar(`select jsonb_build_object(
     'vouchers',(select count(*) from public.records v where v.owner_id='${ownerId}'
       and v.collection='journalVouchers' and v.data->>'companyId'='${companyId}'
@@ -281,14 +281,14 @@ async function registerCheque(direction,amount) {
     'lines',(select count(*) from public.records l where l.owner_id='${ownerId}'
       and l.collection='journalLines' and l.data->>'voucherId'='${first.body.voucherId}'),
     'dimensions',(select count(*) from public.records d where d.owner_id='${ownerId}'
-      and d.collection='journalLineDimensions' and d.data->>'dimensionValueId'='${chequeContact}'),
+      and d.collection='journalLineDimensions' and d.data->>'dimensionValueId'='${contactId}'),
     'joined',(select count(*) from public.records v join public.records l
       on l.owner_id=v.owner_id and l.collection='journalLines' and l.data->>'voucherId'=v.id
       where v.owner_id='${ownerId}' and v.collection='journalVouchers'
       and v.id='${first.body.voucherId}' and v.data->>'status'='draft'
       and v.data->>'companyId'='${companyId}' and exists(select 1 from public.records d
         where d.owner_id=v.owner_id and d.collection='journalLineDimensions'
-        and d.data->>'journalLineId'=l.id and d.data->>'dimensionValueId'='${chequeContact}'))
+        and d.data->>'journalLineId'=l.id and d.data->>'dimensionValueId'='${contactId}'))
   )::text`);
   console.log('POSTGREST_CHEQUE_BALANCE '+JSON.stringify({balance,balanceDiagnostics}));
   assert.equal(Number(balance.line_count),1,
