@@ -294,10 +294,9 @@ function jeChequeRegistrationVoucher(chequeId){
 async function jeRegisterChequeDraft(cheque){
  if(!cheque)throw new Error('چک پیدا نشد.');
  const existing=jeChequeRegistrationVoucher(cheque.id);
- if(existing){
-  cheque.journalVoucherId=existing.id;cheque.accountingStatus=existing.status||'draft';
-  return existing;
- }
+ const alreadyLinked=existing&&cheque.journalVoucherId===existing.id
+  &&cheque.accountingStatus===(['posted','reversed'].includes(existing.status)?'posted':'draft');
+ if(alreadyLinked)return existing;
  const engine=window.FinoraPostingEngine;
  if(!engine||typeof engine.registerChequeDraft!=='function')
   throw new Error('دروازهٔ سرور برای ثبت سند چک در دسترس نیست؛ سند محلی ساخته نمی‌شود.');
@@ -308,9 +307,10 @@ async function jeRegisterChequeDraft(cheque){
  if(typeof pullAll==='function')await pullAll();
  const linkedCheque=getMyCheques().find(q=>q.id===cheque.id);
  const voucher=jeChequeRegistrationVoucher(cheque.id);
+ const expectedAccountingStatus=voucher&&['posted','reversed'].includes(voucher.status)?'posted':'draft';
  if(!linkedCheque||linkedCheque.journalVoucherId!==result.voucherId
-    ||linkedCheque.accountingStatus!=='draft'||!voucher
-    ||voucher.id!==result.voucherId||voucher.status!=='draft')
+    ||linkedCheque.accountingStatus!==expectedAccountingStatus||!voucher
+    ||voucher.id!==result.voucherId||!['draft','submitted','reviewed','posted','reversed'].includes(voucher.status))
   throw new Error('سرور پاسخ ثبت چک داد، اما پیوند اتمیک منبع و سند در بازخوانی تأیید نشد؛ پیش از تکرار صفحه را تازه‌سازی کنید.');
  return voucher;
 }
