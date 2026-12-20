@@ -177,6 +177,13 @@ check('REG-01', 'ثبت چک دریافتنی یک سند پیوندی می‌س
 check('REG-01b', 'سند ثبت چک در سازمان فعال کاربر ساخته می‌شود',
   v1.length === 1 && v1[0].organization_id === ORG,
   `organization=${v1[0]?.organization_id} expected=${ORG}`);
+const sourceAfterRegister=(await db.query(
+  `select data from public.records where collection='cheques' and id='C-IN'`)).rows[0]?.data;
+check('REG-01c','پیوند سند و وضعیت موقت منبع چک در همان RPC ثبت می‌شود',
+  sourceAfterRegister?.journalVoucherId===v1[0]?.id
+    &&sourceAfterRegister?.accountingStatus==='draft'
+    &&sourceAfterRegister?.documentStatus==='draft',
+  JSON.stringify({voucherId:sourceAfterRegister?.journalVoucherId,status:sourceAfterRegister?.accountingStatus}));
 
 // ---- REG-02: جهت سطرها درست است: بدهکار اسناد دریافتنی / بستانکار طرف‌حساب
 const rec = await lineOf(v1[0].id, '1114');
