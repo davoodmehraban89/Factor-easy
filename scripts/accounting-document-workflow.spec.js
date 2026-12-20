@@ -135,6 +135,7 @@ async function installHarness(page,server){
      voucherType:'cheque',sourceType:'cheque_event',sourceId:id+':registration',sourceVersion:1,
      totalDebit:amount,totalCredit:amount})});
    writeLines(server,{companyId,lines},voucherId);
+   source.data.journalVoucherId=voucherId;source.data.accountingStatus='draft';source.data.documentStatus='draft';
    return {ok:true,voucherId,status:'draft',idempotent:false,direction:q.direction,amount};
  });
  await page.exposeFunction('qaF0ChequeRegistrationCalls',async()=>server.chequeRegistrationCalls);
@@ -195,6 +196,13 @@ async function installHarness(page,server){
      return {ok:true,from,to:'reversed',reversalVoucherId:reversalId};
    }
    row.data.status=next;row.data.statusChangedAt=new Date().toISOString();
+   if(row.data.sourceType==='cheque_event'&&String(row.data.sourceId||'').endsWith(':registration')){
+     const source=server.records.get('cheques|'+String(row.data.sourceId).split(':')[0]);
+     if(source){source.data.accountingStatus=action==='finalize'?'posted':'draft';
+       source.data.documentStatus=action==='finalize'?'posted':'draft';
+       if(action==='finalize')source.data.accountingPostedAt=new Date().toISOString();
+       else delete source.data.accountingPostedAt;}
+   }
    if(action==='submit'){row.data.submittedBy='FINORA_F0_FIXTURE_ONLY';row.data.submittedAt=new Date().toISOString();}
    if(action==='review'){row.data.reviewedBy='FINORA_F0_FIXTURE_ONLY';row.data.reviewedAt=new Date().toISOString();}
    if(action==='reject'){row.data.statusReason=reason;row.data.rejectedBy='FINORA_F0_FIXTURE_ONLY';}
