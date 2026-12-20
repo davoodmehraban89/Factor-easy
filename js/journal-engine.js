@@ -291,37 +291,30 @@ function jeChequeNotesPayableAccount(){return jeAccountByCode('2111')||jeAccount
 function jeChequeRegistrationVoucher(chequeId){
  return getMyJournalVouchers().find(v=>v.sourceType==='cheque_event'&&String(v.sourceId||'')===chequeId+':registration')||null;
 }
-function jeRegisterChequeDraft(cheque){
+async function jeRegisterChequeDraft(cheque){
  if(!cheque)throw new Error('چک پیدا نشد.');
  const existing=jeChequeRegistrationVoucher(cheque.id);
- if(existing)return existing;                                  // idempotent
- const amount=jeNum(cheque.amount);
- if(!(amount>0))throw new Error('مبلغ چک معتبر نیست.');
- const inbound=cheque.direction!=='outbound';
- const notes=inbound?jeChequeNotesReceivableAccount():jeChequeNotesPayableAccount();
- const control=inbound?jeReceivableAccount():jePayableAccount();
- if(!notes||!control)throw new Error('حساب اسناد دریافتنی/پرداختنی یا حساب کنترل طرف‌حساب در کدینگ تعریف نشده است.');
- jeEnsureChequeCounterpartyRule([control.id]);
- // بُعد طرف‌حساب فقط روی سطر کنترل می‌نشیند، نه روی سطر اسناد.
- // دلیل: دفتر طرف‌حساب از سطرهای دارای بُعد جمع می‌زند؛ اگر بُعد روی هر دو سطر
- // باشد، بدهکار و بستانکارِ همان سند با هم صفر می‌شوند و ماندهٔ طرف‌حساب صفر
- // می‌شود — یعنی ثبت چک در دفتر طرف‌حساب هیچ اثری نمی‌گذارد در حالی که در
- // دفتر کل عملکرد دارد. اسناد دریافتنی/پرداختنی حساب کنترل خودش است و
- // طرف‌حساب در آن سطر معنا ندارد.
- const dims=()=>[...jeCounterpartyDimension(cheque.contactId||'')];
- const cpDims=dims();
- const notesDims=[];
- // جهت سطرها: در چک دریافتنی، اسناد دریافتنی بدهکار می‌شود و طرف‌حساب بستانکار.
- const lines=inbound
-  ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک دریافتی',dimensions:notesDims},
-    {accountId:control.id,debit:0,credit:amount,description:'ثبت چک دریافتی — طرف‌حساب',dimensions:cpDims}]
-  :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک پرداختی — طرف‌حساب',dimensions:cpDims},
-    {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک پرداختی',dimensions:notesDims}];
- return jeCreateDraft({date:cheque.date||cheque.due_date||getJalaliNumeric(),
-  description:'ثبت چک '+(cheque.sayad_id||cheque.id),
-  reference:String(cheque.sayad_id||''),
-  voucherType:'cheque',sourceType:'cheque_event',sourceId:cheque.id+':registration',
-  sourceVersion:1,lines});
+ if(existing){
+  cheque.journalVoucherId=existing.id;cheque.accountingStatus=existing.status||'draft';
+  return existing;
+ }
+ const engine=window.FinoraPostingEngine;
+ if(!engine||typeof engine.registerChequeDraft!=='function')
+  throw new Error('دروازهٔ سرور برای ثبت سند چک در دسترس نیست؛ سند محلی ساخته نمی‌شود.');
+ if(typeof runSync!=='function'||await runSync()!==true)
+  throw new Error('ذخیرهٔ اولیهٔ چک روی سرور تأیید نشد؛ ثبت سند حسابداری متوقف شد.');
+ const result=await engine.registerChequeDraft(
+  cheque.id,cheque.date||cheque.due_date||getJalaliNumeric());
+ cheque.journalVoucherId=result.voucherId;
+ cheque.accountingStatus='draft';
+ if(typeof saveDatastore==='function')saveDatastore();
+ if(typeof runSync!=='function'||await runSync()!==true)
+  throw new Error('سرور سند موقت را ساخت، اما پیوند چک تأیید نشد؛ پیش از تکرار صفحه را تازه‌سازی کنید.');
+ if(typeof pullAll==='function')await pullAll();
+ const voucher=jeChequeRegistrationVoucher(cheque.id);
+ if(!voucher||voucher.id!==result.voucherId||voucher.status!=='draft')
+  throw new Error('سرور ثبت چک را تأیید کرد، اما بازخوانی سند موقت کامل نشد؛ پیش از تکرار صفحه را تازه‌سازی کنید.');
+ return voucher;
 }
 // بُعد COUNTERPARTY فقط روی سطر حساب کنترل طرف‌حساب نوشته می‌شود.
 // بنابراین قاعدهٔ optional نیز فقط برای همان حساب کنترل لازم است؛ حساب اسناد
