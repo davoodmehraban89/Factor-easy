@@ -1459,6 +1459,7 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
  expect(after.final).toBe(direction==='inbound'?400:-400);
  expect(after.draftCheques).toBe(0);
  expect(after.accountingStatus).toBe('posted');expect(after.documentStatus).toBe('posted');
+ await page.evaluate(()=>switchView('view-cheques'));
  await fill();await page.locator('#cheque-save-btn').click();
  await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'posted',linked:true,debit:100,credit:100,error:''});
  expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
