@@ -108,7 +108,7 @@ async function boot() {
   await as(PREPARER);
   await db.query(`insert into public.records(owner_id,organization_id,collection,id,data) values
     ($1,$2,'companies',$3,'{}'::jsonb),
-    ($1,$2,'fiscalYears',$4,'{"status":"open"}'::jsonb),
+    ($1,$2,'fiscalYears',$4,'{"companyId":"CO-MU","status":"open"}'::jsonb),
     ($1,$2,'accounts','A1','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
     ($1,$2,'accounts','A2','{"companyId":"CO-MU","postingAllowed":true}'::jsonb),
     ($1,$2,'accounts','A-1114','{"companyId":"CO-MU","code":"1114","title":"اسناد دریافتنی","postingAllowed":true,"active":true}'::jsonb),
