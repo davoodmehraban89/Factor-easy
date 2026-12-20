@@ -193,6 +193,9 @@ console.log('PASS PostgREST/JWT: idempotency keys reject changed movement payloa
 // disposable test records in the isolated integrity database.
 const chequeContact = 'POSTGREST-CP-' + randomUUID();
 const dimensionType = 'POSTGREST-DT-' + randomUUID();
+const recordTriggers=dbScalar(`select coalesce(string_agg(t.tgname||' '||pg_get_triggerdef(t.oid),E'\\n'),'none')
+  from pg_trigger t where t.tgrelid='public.records'::regclass and not t.tgisinternal`);
+console.log('POSTGREST_RECORD_TRIGGERS '+recordTriggers);
 const seedRecord = (collection,id,data) => dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
   values('${ownerId}','${companyId}','${collection}','${id}', '${JSON.stringify(data).replace(/'/g,"''")}'::jsonb)
   on conflict (organization_id,collection,id) do nothing returning id`);
