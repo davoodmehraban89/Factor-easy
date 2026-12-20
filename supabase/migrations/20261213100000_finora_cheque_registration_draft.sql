@@ -114,6 +114,7 @@ declare
   v_cr_id   text;
   v_dims    jsonb := '[]'::jsonb;
   v_result  jsonb;
+  v_voucher_status text;
   v_rows    integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
@@ -204,12 +205,28 @@ begin
     )
   ));
 
-  -- پیوند منبع و سند موقت در همان تراکنش؛ کلاینت نباید بعداً وضعیت/پیوند را حدس بزند.
+  -- پیوند منبع و سند در همان تراکنش؛ در retry وضعیت موجود سند حفظ می‌شود.
+  select coalesce(r.data->>'status','')
+    into v_voucher_status
+    from public.records r
+   where r.owner_id=v_owner and r.organization_id=v_org
+     and r.collection='journalVouchers' and r.id=v_result->>'voucherId'
+   for update;
+  if v_voucher_status not in ('draft','submitted','reviewed','posted','reversed') then
+    raise exception 'FINORA_CHEQUE_VOUCHER_LINK_INVALID';
+  end if;
   update public.records
-     set data=data||jsonb_build_object(
+     set data=(data-'accountingPostedAt')||jsonb_build_object(
        'journalVoucherId',v_result->>'voucherId',
-       'accountingStatus','draft',
-       'documentStatus','draft')
+       'accountingStatus',case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end,
+       'documentStatus',case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end)
+       ||case when v_voucher_status in ('posted','reversed')
+          then jsonb_build_object('accountingPostedAt',coalesce(
+            (select r.data->>'postedAt' from public.records r
+              where r.owner_id=v_owner and r.organization_id=v_org
+                and r.collection='journalVouchers' and r.id=v_result->>'voucherId'),
+            now()::text))
+          else '{}'::jsonb end
    where owner_id=v_owner and organization_id=v_org
      and collection='cheques' and id=p_cheque_id
      and coalesce(data->>'companyId','')=v_company;
@@ -219,7 +236,7 @@ begin
   return jsonb_build_object(
     'ok', true,
     'voucherId', v_result->>'voucherId',
-    'status', 'draft',
+    'status', v_voucher_status,
     'idempotent', coalesce((v_result->>'idempotent')::boolean, false),
     'direction', v_dir,
     'debitRole', v_roles.debit_role,
