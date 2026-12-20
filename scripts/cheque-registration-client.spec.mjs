@@ -204,6 +204,13 @@ check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار �
   `2101 debit=${dr2?.debit} 2111 credit=${cr2?.credit}`);
 
 // ---------- ۴) دفتر طرف‌حساب: شامل موقت / فقط قطعی / اختلاف ----------
+const ledgerRowsForContact = s1.FinoraCounterpartyLedger.lines('CT1', CO);
+console.log('CHEQUE_LEDGER_FIXTURE '+JSON.stringify({
+  vouchers:s1.datastore.journalVouchers.map(v=>({id:v.id,companyId:v.companyId,status:v.status})),
+  lines:s1.datastore.journalLines.map(v=>({id:v.id,voucherId:v.voucherId,companyId:v.companyId})),
+  dimensions:s1.datastore.journalLineDimensions,
+  ledgerRows:ledgerRowsForContact.length
+}));
 const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true, CO);
 const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false, CO);
 check('CL-LED-01', 'ماندهٔ «شامل موقت» غیرصفر است: ثبت چک در دفتر طرف‌حساب اثر دارد',
@@ -220,8 +227,8 @@ check('CL-LED-03', 'اختلاف دو مانده اثر اسناد موقت اس
 
 // ---------- ۵) پس از قطعی‌سازی، «فقط قطعی» حرکت می‌کند ----------
 s1.datastore.journalVouchers.forEach(v => { v.status = 'posted'; });
-const finalAfter = s1.FinoraCounterpartyLedger.summary('CT1', false);
-const withAfter = s1.FinoraCounterpartyLedger.summary('CT1', true);
+const finalAfter = s1.FinoraCounterpartyLedger.summary('CT1', false, CO);
+const withAfter = s1.FinoraCounterpartyLedger.summary('CT1', true, CO);
 check('CL-LED-04', 'پس از قطعی‌سازی، ماندهٔ فقط‌قطعی همان ماندهٔ قبلیِ شامل‌موقت است',
   finalAfter.lineCount === 2 && finalAfter.balance === withDrafts.balance
   && finalAfter.balance !== 0,
