@@ -743,6 +743,30 @@ async function main() {
       && !originalAfterReversalDelete?.reversalVoucherId,
     deleteReversal.error || `reversalRows=${reversalAfterDelete} original=${originalAfterReversalDelete?.status}`);
 
+  // حذف مستقیمِ سند ثبت چک باید پیوند منبع را هم پاک کند؛ منبع نباید به سند حذف‌شده اشاره کند.
+  await setSession(db, {uid: OWNER, license: 'on'});
+  await seedDraft('CHQ-DIRECT-DELETE',{co:CO_BULK});
+  await db.exec('set session_replication_role = replica;');
+  await db.query(`update public.records set data=data || jsonb_build_object(
+    'sourceType','cheque_event','sourceId','CHQ-DIRECT-DELETE:registration','voucherType','cheque')
+    where collection='journalVouchers' and id='CHQ-DIRECT-DELETE'`);
+  await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+    values($1,$2,'cheques','CHQ-DIRECT-DELETE',
+      '{"id":"CHQ-DIRECT-DELETE","companyId":"CO-TM-BULK","status":"registered",
+        "journalVoucherId":"CHQ-DIRECT-DELETE","accountingStatus":"draft","documentStatus":"draft"}'::jsonb)`,
+    [OWNER,ORG]);
+  await db.exec('set session_replication_role = origin;');
+  const chequeDraftDelete=await attempt(()=>db.query(
+    `select public.finora_voucher_direct_delete('CHQ-DIRECT-DELETE','حذف آزمایشی چک') r`));
+  const chequeSourceAfterDelete=(await db.query(
+    `select data from public.records where organization_id=$1 and collection='cheques' and id='CHQ-DIRECT-DELETE'`,[ORG])).rows[0]?.data;
+  check('TM-35','حذف پیش‌نویس ثبت چک، پیوند منبع را اتمیک پاک می‌کند',
+    chequeDraftDelete.ok&&(await statusOf('CHQ-DIRECT-DELETE'))===undefined
+      &&!chequeSourceAfterDelete?.journalVoucherId
+      &&chequeSourceAfterDelete?.accountingStatus==='draft'
+      &&chequeSourceAfterDelete?.documentStatus==='draft',
+    chequeDraftDelete.error||JSON.stringify(chequeSourceAfterDelete));
+
   // شناسهٔ یکسان در دو سازمان مجاز است؛ بازگشایی سازمان اول نباید ردیف سازمان دوم را تغییر دهد.
   await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status)
     values($1,$2,false,'active') on conflict do nothing`,[ORG2,OUTSIDER]);
