@@ -204,8 +204,8 @@ check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار �
   `2101 debit=${dr2?.debit} 2111 credit=${cr2?.credit}`);
 
 // ---------- ۴) دفتر طرف‌حساب: شامل موقت / فقط قطعی / اختلاف ----------
-const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true);
-const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false);
+const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true, CO);
+const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false, CO);
 check('CL-LED-01', 'ماندهٔ «شامل موقت» غیرصفر است: ثبت چک در دفتر طرف‌حساب اثر دارد',
   withDrafts.lineCount === 2 && withDrafts.totalDebit !== withDrafts.totalCredit
   && withDrafts.balance !== 0,
@@ -261,7 +261,7 @@ check('CL-LED-06', 'بلوک، اختلاف اثر اسناد موقت را تو
 // ---------- ۹) بُعد تعریف‌نشده: صریح گزارش، نه صفر گمراه‌کننده ----------
 const s3 = makeSandbox();
 s3.datastore.dimensionTypes = [];
-const noDim = s3.FinoraCounterpartyLedger.summary('CT1', true);
+const noDim = s3.FinoraCounterpartyLedger.summary('CT1', true, CO);
 const noDimBlock = s3.FinoraCounterpartyLedger.block({
   ledgerWithDrafts: noDim, ledgerFinal: noDim, ledgerDifference: 0});
 check('CL-LED-07', 'نبود بُعد طرف‌حساب صریح گزارش می‌شود، نه ماندهٔ صفر',
@@ -321,6 +321,7 @@ check('CL-DATE-02', 'وقتی تاریخ‌ها یکی‌اند، فقط یک ت
 
 // ---------- ۱۲) ثبت چک بدون کدینگ: خطای صریح ----------
 const s4 = makeSandbox();
+s4.datastore.cheques.push({...chqIn});
 s4.datastore.accounts = s4.datastore.accounts.filter(a => a.id !== 'A-NR' && a.id !== 'A-RC');
 let noAcct = '';
 try { await s4.jeRegisterChequeDraft({...chqIn}); } catch (e) { noAcct = String(e.message || e); }
