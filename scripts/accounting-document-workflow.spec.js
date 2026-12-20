@@ -1440,7 +1440,8 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
  expect(before.draftCheques).toBe(1);
  expect(before.draftChequeEffect).toBe(direction==='inbound'?-100:100);
  await page.evaluate(()=>{switchView('view-journal');renderJournal()});
- await expect(page.locator('#je-drafts-queue')).toContainText('ثبت چک');
+ expect(await page.evaluate(id=>jeWorkflowManagedVoucher(getMyJournalVouchers().find(v=>v.id===id)),voucherId)).toBe(true);
+ await expect(page.locator('#je-vouchers')).toContainText('ثبت چک');
  await page.evaluate(async id=>{if(!await jeSubmitUi(id))throw new Error('cheque submit UI failed')},voucherId);
  await expect(page.locator('#je-review-queue')).toContainText('ثبت چک');
  await page.evaluate(async id=>{if(!await jeReviewUi(id))throw new Error('cheque review UI failed')},voucherId);
