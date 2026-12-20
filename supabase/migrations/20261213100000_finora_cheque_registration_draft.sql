@@ -115,6 +115,7 @@ declare
   v_dims    jsonb := '[]'::jsonb;
   v_result  jsonb;
   v_voucher_status text;
+  v_source_data jsonb;
   v_rows    integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
@@ -229,9 +230,15 @@ begin
           else '{}'::jsonb end
    where owner_id=v_owner and organization_id=v_org
      and collection='cheques' and id=p_cheque_id
-     and coalesce(data->>'companyId','')=v_company;
-  get diagnostics v_rows=row_count;
-  if v_rows<>1 then raise exception 'FINORA_CHEQUE_SOURCE_LINK_CONFLICT'; end if;
+     and coalesce(data->>'companyId','')=v_company
+   returning data into v_source_data;
+  if not found or v_source_data->>'journalVoucherId' is distinct from v_result->>'voucherId'
+     or v_source_data->>'accountingStatus' is distinct from
+        case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end
+     or v_source_data->>'documentStatus' is distinct from
+        case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end then
+    raise exception 'FINORA_CHEQUE_SOURCE_LINK_CONFLICT';
+  end if;
 
   return jsonb_build_object(
     'ok', true,
