@@ -95,6 +95,19 @@
     if(!result||result.ok!==true)throw engineError('FINORA_RPC_FAILED','unexpected payload');
     return {...result,engine:ENGINE};
   }
+  // ثبت چک از مسیر RPC اختصاصی؛ کلاینت حق ساخت محلی سند ثبت چک را ندارد.
+  // رکورد چک باید ابتدا از sync تأییدشده روی سرور موجود باشد.
+  async function registerChequeDraft(chequeId,date,opts){
+    const id=String(chequeId||'').trim();
+    if(!id)throw engineError('FINORA_CHEQUE_ID_REQUIRED');
+    requireFinoraCapability('create');
+    const result=await rpc('finora_cheque_register_draft',{
+      p_cheque_id:id,p_date:date?normalizeDigits(date):null
+    },opts&&opts.timeoutMs);
+    if(!result||result.ok!==true||!result.voucherId||result.status!=='draft')
+      throw engineError('FINORA_CHEQUE_REGISTRATION_UNCONFIRMED','server did not confirm the linked draft');
+    return {...result,engine:ENGINE,atomic:true};
+  }
   // برگشت با سند جبرانی. دلیل اجباری است (ADR-004).
   // ------------------------------------------------------------------------
   // ثبت منبع از مسیر اتمیک سرور (فاز ۰ هستهٔ مالی).
@@ -428,5 +441,5 @@
       throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
     return {...result,engine:ENGINE,atomic:true};
   }
-  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,postSale,updateSourceEvent,stockMove,inventoryApprove,inventoryApproveError,reverseVoucher,transitionVoucher,returnVoucherToDraft,deleteVoucher,deleteVoucherDirect,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,registerChequeDraft,postSourceEvent,postSale,updateSourceEvent,stockMove,inventoryApprove,inventoryApproveError,reverseVoucher,transitionVoucher,returnVoucherToDraft,deleteVoucher,deleteVoucherDirect,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();
