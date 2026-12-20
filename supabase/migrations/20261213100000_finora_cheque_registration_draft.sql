@@ -212,7 +212,7 @@ begin
    where r.owner_id=v_owner and r.organization_id=v_org
      and r.collection='journalVouchers' and r.id=v_result->>'voucherId'
    for update;
-  if v_voucher_status not in ('draft','submitted','reviewed','posted','reversed') then
+  if coalesce(v_voucher_status,'') not in ('draft','submitted','reviewed','posted','reversed') then
     raise exception 'FINORA_CHEQUE_VOUCHER_LINK_INVALID';
   end if;
   update public.records
