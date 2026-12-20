@@ -12,7 +12,7 @@ function fakeServer(){
   ['dimensionValues','QA_CONTACT',{ownerUserId:USER,companyId:'QA_CO',dimensionTypeId:'DT_CP_QA',title:'خریدار آزمایشی',active:true,postable:true}],
   ['products','QA_PROD',{name:'بلوک سیمانی',code:'BLK-001',unit:'عدد',sale_price:1500}],
   ['settings','main',{invoice_kind:'formal',vat_mode:'none',vat_rate:10,default_company_id:'QA_CO',currency_mode:'rial'}],
-  ['fiscalYears','FY_QA',{name:'۱۴۰۵',startDate:'1405/01/01',endDate:'1405/12/29',status:'open'}],
+  ['fiscalYears','FY_QA',{companyId:'QA_CO',name:'۱۴۰۵',startDate:'1405/01/01',endDate:'1405/12/29',status:'open'}],
   ['accounts','A_CASH',{code:'1101',title:'صندوق',systemRole:'cash_default',postingAllowed:true,active:true}],
   ['accounts','A_AR',{code:'1102',title:'دریافتنی',systemRole:'receivable_control',postingAllowed:true,active:true}],
   ['accounts','A_REV',{code:'4101',title:'درآمد فروش',systemRole:'revenue_default',postingAllowed:true,active:true}],
@@ -20,7 +20,7 @@ function fakeServer(){
   ['accounts','A_BUY',{code:'5101',title:'خرید',systemRole:'purchase_default',postingAllowed:true,active:true}],
   ['accounts','A_AP',{code:'2101',title:'پرداختنی',systemRole:'payable_control',postingAllowed:true,active:true}],
  ])records.set(collection+'|'+id,{collection,id,data:copy(data)});
- return {records,failNext:false,failCount:0,rpcCount:0,voucherEvents:[],testMode:false};
+ return {records,failNext:false,failCount:0,rpcCount:0,chequeRegistrationCalls:0,voucherEvents:[],testMode:false};
 }
 // سرور واقعی آرتیکل و تفصیلی آرتیکل را با هم ذخیره می‌کند؛ بدون تفصیلی،
 // برگشت/اصلاح سند پس از بازخوانی با «تفصیلی الزامی» شکست می‌خورد.
@@ -97,6 +97,47 @@ async function installHarness(page,server){
    if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='draft';src.data.accountingStatus='draft';}
    return {ok:true,idempotent:false,voucherId,status:ev.mode==='draft'?'draft':'posted',number:String(seq)};
  });
+ // قرارداد واقعی ثبت چک: رکورد منبع ابتدا با sync ذخیره شده، سپس RPC سند موقت و آرتیکل‌ها را می‌سازد.
+ await page.exposeFunction('qaF0RegisterChequeDraft',async args=>{
+   server.rpcCount++;server.chequeRegistrationCalls++;
+   const id=String(args.p_cheque_id||'');
+   const source=server.records.get('cheques|'+id);
+   if(!source)return {error:{message:'FINORA_CHEQUE_NOT_FOUND',code:'P0002'}};
+   const existing=[...server.records.values()].find(r=>r.collection==='journalVouchers'&&
+     r.data.sourceType==='cheque_event'&&r.data.sourceId===id+':registration');
+   if(existing)return {ok:true,voucherId:existing.id,status:existing.data.status,idempotent:true};
+   const q=source.data,companyId=String(q.companyId||''),contactId=String(q.contactId||'');
+   const inbound=['received','inbound'].includes(String(q.direction||'').toLowerCase());
+   const outbound=['paid','outbound'].includes(String(q.direction||'').toLowerCase());
+   if(!inbound&&!outbound)return {error:{message:'FINORA_CHEQUE_DIRECTION_INVALID',code:'P0001'}};
+   const amount=Number(q.amount||0);
+   if(!(amount>0))return {error:{message:'FINORA_CHEQUE_AMOUNT_INVALID',code:'P0001'}};
+   const code=inbound?{notes:'1114',control:'1102'}:{notes:'2111',control:'2101'};
+   const account=accountCode=>[...server.records.values()].find(r=>r.collection==='accounts'&&
+     r.data.code===accountCode&&r.data.companyId===companyId);
+   const notes=account(code.notes),control=account(code.control);
+   if(!notes||!control)return {error:{message:'FINORA_CHEQUE_ACCOUNT_MISSING',code:'P0001'}};
+   const type=[...server.records.values()].find(r=>r.collection==='dimensionTypes'&&
+     r.data.code==='COUNTERPARTY'&&r.data.companyId===companyId);
+   const value=server.records.get('dimensionValues|'+contactId);
+   if(!contactId||!type||!value||value.data.dimensionTypeId!==type.id)
+     return {error:{message:'FINORA_CHEQUE_CONTACT_DIMENSION_MISSING',code:'P0001'}};
+   const dims=[{dimensionTypeId:type.id,dimensionValueId:contactId}];
+   const lines=inbound
+     ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک — بدهکار',dimensions:[]},
+       {accountId:control.id,debit:0,credit:amount,description:'ثبت چک — بستانکار',dimensions:dims}]
+     :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک — بدهکار',dimensions:dims},
+       {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک — بستانکار',dimensions:[]}];
+   const voucherId='JV-CHQ-'+id,number=String([...server.records.values()].filter(r=>r.collection==='journalVouchers').length+1);
+   server.records.set('journalVouchers|'+voucherId,{collection:'journalVouchers',id:voucherId,data:copy({
+     id:voucherId,companyId,fiscalYearId:q.fiscalYearId||'FY_QA',date:String(args.p_date||q.due_date||'1405/01/01'),
+     description:'ثبت چک '+id,reference:id,number,draftNumber:number,status:'draft',
+     voucherType:'cheque',sourceType:'cheque_event',sourceId:id+':registration',sourceVersion:1,
+     totalDebit:amount,totalCredit:amount})});
+   writeLines(server,{companyId,lines},voucherId);
+   return {ok:true,voucherId,status:'draft',idempotent:false,direction:q.direction,amount};
+ });
+ await page.exposeFunction('qaF0ChequeRegistrationCalls',async()=>server.chequeRegistrationCalls);
  // قطعی‌سازی پیش‌نویس متصل: همان سند موقت posted می‌شود، سند دومی ساخته نمی‌شود.
  await page.exposeFunction('qaF0UpdateSource',async args=>{
    const ev=args.p_event||{};
@@ -267,6 +308,7 @@ async function authenticatedMockBrowser(page){
      // رعایت کند، وگرنه موتور ثبت پاسخ خالی می‌بیند.
      if(name==='finora_post_source_event'){const r=await window.qaF0PostSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name==='finora_post_event'){const r=await window.qaF0PostEvent(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_cheque_register_draft'){const r=await window.qaF0RegisterChequeDraft(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name==='finora_update_source_event'){const r=await window.qaF0UpdateSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      // قرارداد فروش اتمیک: گردش انبار و سند در یک درخواست. در این آزمون موجودی
      // همیشه کافی است؛ هدف، شمارش سند و یکتایی آن است.
@@ -1364,7 +1406,9 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
  });
  await fill();await page.locator('#cheque-save-btn').click();
  await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100,error:''});
+ expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
  await fill();await page.locator('#cheque-save-btn').click();
  await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100,error:''});
+ expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
  expect(await page.evaluate(()=>window.__f0Alerts.some(x=>x.includes('شناسهٔ صیادی تکراری')))).toBe(true);
 });
