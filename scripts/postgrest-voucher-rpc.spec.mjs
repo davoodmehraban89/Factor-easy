@@ -264,10 +264,12 @@ async function registerCheque(direction,amount) {
   assert.equal(Number(balance.line_count),1,'counterparty ledger did not include the draft control line');
   assert.equal(Number(balance.balance),direction==='inbound'?-amount:amount,
     'counterparty ledger draft balance has wrong direction');
-  const source=JSON.parse(dbScalar(`select data::text from public.records where owner_id='${ownerId}'
-    and organization_id='${companyId}' and collection='cheques' and id='${chequeId}'`));
-  assert.equal(source.journalVoucherId,first.body.voucherId,'cheque source was not linked atomically');
-  assert.equal(source.accountingStatus,'draft','cheque source status is not draft');
+  const sourceState=dbScalar(`select coalesce(data->>'journalVoucherId','')||'|'||
+    coalesce(data->>'accountingStatus','')||'|'||coalesce(data->>'documentStatus','')
+    from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
+      and collection='cheques' and id='${chequeId}'`);
+  assert.equal(sourceState,`${first.body.voucherId}|draft|draft`,
+    `cheque source was not linked atomically: ${sourceState}`);
   return chequeId;
 }
 await registerCheque('inbound',1500);
