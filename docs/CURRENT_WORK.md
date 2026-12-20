@@ -21,14 +21,17 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ ادامهٔ ثبت چک و گردش سه‌نقشی — ۲۰۲۶-۱۲-۲۰ (بازخوانی دقیق)
+### ۲.۲ ادامهٔ ثبت چک و گردش سه‌نقشی — ۲۰۲۶-۱۲-۲۰ (وضعیت واقعی)
 
-- مبنا از GitHub: main/base `552816015e3fb76dc7420f92247cacebb2fd0460`؛ #382 باز و Draft؛ head جاری `6305abf1dd4d8194aeff1c7ac8b22103883b73c3`.
-- Quality run `50675985772` در حال اجرا؛ Security run `50675985770` در حال اجرا. در Security، Release and QA safety invariants موفق؛ CodeQL در جریان؛ Dependency Review طبق workflow skipped. در Quality همهٔ شش job هنگام آخرین poll در حال اجرا بودند.
-- CI قبلی روی `6e3ab6d`: Security موفق؛ Quality ناموفق فقط به‌علت static-quality. آزمون ثبت چک ۱۷/۲۱ بود؛ سه شکست ماندهٔ دفتر طرف‌حساب ناشی از فراخوانی summary بدون companyId صریح در fixture بود؛ CL-REG-06 نیز fixture چک را در sandbox دوم seed نکرده بود. اصلاح در `6305abf`: پاس‌دادن CO به summary و seed کردن cheque در fixture حساب مفقود. این اصلاح قرارداد محصول را تغییر نمی‌دهد؛ CI exact-head باید آن را تأیید کند.
-- در `6e3ab6d` آزمون async fake-server اکنون ثبت RPC و readback را مدل می‌کند؛ این **اثبات PostgREST/JWT واقعی نیست**. اتصال واقعی فرم→RPC، retry/late response واقعی و UI browser هنوز گیت مستقل‌اند.
-- Production فقط‌خواندنی/نامعلوم؛ هیچ نوشتن یا مهاجرتی در Production انجام نشده. main هنوز تغییر نکرده است.
-- اقدام جاری: نتیجهٔ هر job را با polling بررسی کن؛ شکست را از log همان job تشخیص بده و اصلاح کوچک + regression منفی بده. هم‌زمان بررسی اتصال واقعی UI/RPC و فهرست rollback migrationها را ادامه بده. #382 Draft/HOLD بماند؛ ادغام، Pages انتشار و Production write تا پذیرش همهٔ مراحل ۲ تا ۵ ممنوع است.
+- main/base: `552816015e3fb76dc7420f92247cacebb2fd0460`. #382 باز و Draft/HOLD؛ آخرین head کد `2e9c3935361cf823bac562af2e2ed8533974eeff`.
+- Quality run `50676891554`: در آخرین بررسی jobهای D1، C8، Identity و Migration Apply موفق؛ Static Quality هنوز در حال اجرا؛ Sale/Ledger/Stock به علت آزمون جدید PostgREST چک شکست. Security run `50676891406`: CodeQL و Release Safety موفق؛ Dependency Review skipped.
+- شکست دقیق PostgREST/JWT: RPC ثبت چک پاسخ draft و voucherId می‌دهد، اما بازخوانی واقعی همان ردیف `cheques` پس از RPC هنوز `journalVoucherId/accountingStatus/documentStatus` را خالی نشان می‌دهد؛ سند ساخته می‌شود ولی پیوند منبع در DB اثبات نشده است. این یک گیت مالی P0 است؛ تا یافتن علت و آزمون موفق، ثبت چک قابل پذیرش/ادغام نیست. آخرین آزمون، payload کامل ردیف منبع را در خطا چاپ می‌کند.
+- آزمون کلاینت fake-server روی آخرین CI قبلی موفق شد: ۲۱/۲۱؛ این فقط قرارداد async/readback شبیه‌سازی‌شده است و جایگزین آزمون PostgREST واقعی نیست.
+- Supabase Production با MCP فقط‌خواندنی بررسی شد: پروژه `hcsixhqbyuhpshfwqpjx`، وضعیت `ACTIVE_HEALTHY`، PostgreSQL 17.11؛ تاریخچهٔ مهاجرت ۸۳ مورد و آخرین نسخه `20261212120733`. مقایسه با ۱۳۵ فایل migration شاخه، ۷۸ نسخهٔ محلیِ ثبت‌نشده در Production نشان داد (شامل نسخه‌های قدیمی‌تر از آخرین نسخهٔ نصب‌شده). این فهرست نیازمند triage ترتیبی است؛ اجرای مستقیم همهٔ آن‌ها ممنوع.
+- در `supabase/rollback/` فقط دو فایل اجرایی مستقل موجود است: hardening `20261216210000` و fiscal guard `20261218211000`. سایر مهاجرت‌ها عمدتاً توضیح rollback inline یا دستور بازاعمال نسخهٔ قبلی دارند؛ این‌ها rollback اجرایی و آزموده‌شده محسوب نمی‌شوند. هیچ Production write انجام نشده است.
+- تطبیق PRها: #381 ادغام‌شده؛ #383 شاهد مالک برای ورود `PASS / OWNER-CONFIRMED` و stamp `763dd5f26471` را حفظ می‌کند؛ #386 بسته/ادغام‌نشده و منطق fiscal در migration `20261218211000` شاخه #382 پیاده‌سازی شده؛ #370 همچنان Draft و «Do not merge» است و wholesale منتقل نشود.
+- بازبینی مستقل کامنت‌های #382: گارد مالک فعال برای reopen/delete، draft-only delete، سازمان صریح در voucher queue، تخصیص یک‌باره شماره برگشت و rollback hardening در کد فعلی دیده شدند؛ مسیر sync فعلی `runSync()` موفقیت را `true` برمی‌گرداند. بازبینی مستقل دوم و رفع تمام گیت‌ها هنوز لازم است.
+- اقدام جاری: علت عدم پیوند منبع را با trigger/RLS/تابع واقعی روی disposable PostgreSQL پیدا و اصلاح کن؛ سپس PostgREST/JWT را روی exact SHA تکرار کن. هم‌زمان inventory ترتیبی ۷۸ migration ثبت‌نشده، precondition و rollback واقعی را تکمیل کن. #382 Draft/HOLD؛ Production فقط‌خواندنی؛ موج‌های ۱ تا ۱۰ خارج از دامنه.
 
 ### ۲.۲ آخرین ادامه — ۲۰۲۶-۱۲-۲۰
 
