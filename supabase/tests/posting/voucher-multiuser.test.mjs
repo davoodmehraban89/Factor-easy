@@ -690,5 +690,63 @@ check('MU-27', 'source RPC معتبر می‌تواند سند و منبع را 
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(x => !x.ok);
 console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
-if (failed.length) failed.forEach(f => console.log(' - ' + f.id));
+if (failed.length) failed.forEach(f => // ---- MU-28..31: چک ثبت‌شده نیز باید از صف سه‌نقشی عبور کند و منبع اتمیک به‌روز بماند ----
+await as(PREPARER);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'cheques','CHQ-MU-REG',$3::jsonb)`,
+  [PREPARER,ORG,JSON.stringify({id:'CHQ-MU-REG',companyId:CO,fiscalYearId:FY,
+    direction:'received',amount:100,status:'registered',contactId:'CONTACT-MU',
+    sayad_id:'SAYAD-MU-REG',due_date:'1405/02/01'})]);
+const chequeRegister=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_cheque_register_draft($1,$2) j',['CHQ-MU-REG','1405/01/01'])));
+const chequeResult=chequeRegister.ok?chequeRegister.value.rows[0].j:null;
+const chequeVoucherId=chequeResult?.voucherId;
+const chequeSourceAfterRegister=(await db.query(
+  `select data from public.records where organization_id=$1 and collection='cheques' and id='CHQ-MU-REG'`,[ORG])).rows[0]?.data;
+check('MU-28','ثبت چک، سند draft و پیوند منبع را در یک تراکنش می‌سازد',
+  chequeRegister.ok&&chequeResult?.ok===true&&chequeResult?.status==='draft'
+    &&chequeSourceAfterRegister?.journalVoucherId===chequeVoucherId
+    &&chequeSourceAfterRegister?.accountingStatus==='draft'
+    &&chequeSourceAfterRegister?.documentStatus==='draft',
+  chequeRegister.error||JSON.stringify({result:chequeResult,source:chequeSourceAfterRegister}));
+const chequeDraftQueue=await db.query(
+  `select * from public.finora_voucher_queue($1,$2,$3,'drafts')`,[ORG,PREPARER,CO]);
+check('MU-28A','سند ثبت چک در صف پیش‌نویس تهیه‌کننده دیده می‌شود',
+  !!chequeVoucherId&&chequeDraftQueue.rows.some(x=>x.voucher_id===chequeVoucherId),
+  chequeDraftQueue.rows.map(x=>x.voucher_id).join(','));
+await as(PREPARER);
+const chequeSubmit=await attempt(()=>transition(chequeVoucherId,'submit',null));
+await as(REVIEWER);
+const chequeReviewQueue=await db.query(
+  `select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG,PREPARER,CO]);
+const chequeReview=await attempt(()=>transition(chequeVoucherId,'review',null));
+check('MU-29','سند ثبت چک در صف بازبینی عضو مستقل قرار می‌گیرد',
+  chequeSubmit.ok&&chequeReviewQueue.rows.some(x=>x.voucher_id===chequeVoucherId)&&chequeReview.ok,
+  chequeSubmit.error||chequeReview.error||chequeReviewQueue.rows.map(x=>x.voucher_id).join(','));
+await as(PREPARER);
+const chequeSelfFinalize=await attempt(()=>transition(chequeVoucherId,'finalize',null));
+check('MU-29A','تهیه‌کنندهٔ چک نمی‌تواند سند را خودش قطعی کند',
+  !chequeSelfFinalize.ok&&/FINORA_CAPABILITY_REQUIRED/.test(chequeSelfFinalize.error),
+  chequeSelfFinalize.error);
+await as(FINALIZER);
+const chequeFinalizeQueue=await db.query(
+  `select * from public.finora_voucher_queue($1,$2,$3,'finalize')`,[ORG,PREPARER,CO]);
+const chequeFinalize=await attempt(()=>transition(chequeVoucherId,'finalize',null));
+const chequeSourceAfterFinalize=(await db.query(
+  `select data from public.records where organization_id=$1 and collection='cheques' and id='CHQ-MU-REG'`,[ORG])).rows[0]?.data;
+const chequeBalance=(await db.query(
+  `select * from public.finora_counterparty_balance($1,$2,$3,false)`,[PREPARER,CO,'CONTACT-MU'])).rows[0];
+check('MU-30','قطعی‌کنندهٔ مستقل، سند چک را قطعی و منبع/مانده را هم‌زمان به‌روز می‌کند',
+  chequeFinalizeQueue.rows.some(x=>x.voucher_id===chequeVoucherId)&&chequeFinalize.ok
+    &&chequeSourceAfterFinalize?.accountingStatus==='posted'
+    &&chequeSourceAfterFinalize?.documentStatus==='posted'
+    &&chequeSourceAfterFinalize?.journalVoucherId===chequeVoucherId
+    &&Number(chequeBalance?.total_credit)===100&&Number(chequeBalance?.balance)===-100,
+  chequeFinalize.error||JSON.stringify({source:chequeSourceAfterFinalize,balance:chequeBalance}));
+const chequeReverse=await attempt(()=>transition(chequeVoucherId,'reverse','آزمون'));
+check('MU-31','برگشت ثبت چک از گردش سند عمومی رد می‌شود و به ماژول چک می‌ماند',
+  !chequeReverse.ok&&/FINORA_SOURCE_WORKFLOW_USE_ORIGIN/.test(chequeReverse.error),
+  chequeReverse.error);
+
+console.log(' - ' + f.id));
 process.exit(failed.length ? 1 : 0);
