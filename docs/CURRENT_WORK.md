@@ -21,6 +21,14 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
+### ۲.۲ آخرین ادامه — ۲۰۲۶-۱۲-۲۰
+
+- آخرین #382 head: `73337c5e22b8759f9ec3d024dcc03ccec3fb70ed`؛ Draft باز؛ main همچنان `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- در `scripts/accounting-document-workflow.spec.js` Fixture پایهٔ fakeServer با `dimensionTypes/COUNTERPARTY` و `dimensionValues/QA_CONTACT` شرکت‌محور تکمیل شد؛ commit `73337c5e22b8759f9ec3d024dcc03ccec3fb70ed`. CI هنوز برای این SHA ایجاد نشده است.
+- Quality run قبلی `50665598859`: پنج job دیتابیس موفق؛ static-quality هنوز روی `Migration SQL parse`، ۲۶/۱۱۸ step موفق و بدون failure گزارش‌شده؛ Security run `50665598869`: Release Safety و CodeQL موفق، Dependency Review skipped.
+- آزمون‌های موجود ماندهٔ چک (`accounting-document-workflow.spec.js:1223–1329`) هنوز voucher/line را مستقیماً در datastore می‌سازند و status را دستی عوض می‌کنند؛ شاهد مسیر فرم واقعی و RPC قطعی‌سازی نیستند. سناریوی فرم جدید در خطوط انتهایی ثبت/تکرار و توازن سند موقت را می‌سنجد، اما ماندهٔ ۵۰۰/۴۰۰ و finalize server واقعی را ثابت نمی‌کند.
+- اقدام بعدی: منتظر/بررسی CI روی SHA جدید؛ سپس افزودن regression فرم-به-ledger با fixture شرکت‌محور و مسیر RPC واقعی (نه دستکاری datastore)، سپس مرحلهٔ ورود Pages با شاهد قبلی #383 و مراحل ۳ تا ۵. هیچ ادغام یا Production write تا تکمیل همهٔ گیت‌ها.
+
 ### ۲.۲ اولین کار قابل اجرا
 
 مرحله ۲: اعتبارسنجی آزمون فرم چک db6022d (Quality 50509125850 در AS-03/04/05 به علت قالب SHA متوقف شد؛ پنج DB job و Security موفق). تکمیل قطعی‌سازی RPC؛ سپس ورود Pages و late response. آزمون‌های موجود accounting-document-workflow.spec.js:1223–1329 فقط fixture مستقیم datastore و تغییر دستی status دارند؛ مانده ±۵۰۰/±۴۰۰ را ثابت می‌کنند نه مسیر ثبت/قطعی‌سازی/replay. #383 شاهد مالک و stamp 763dd5f26471 را حفظ کند. بدون احیای خودکار #373/#385.
