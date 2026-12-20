@@ -186,5 +186,84 @@ assert.ok(mismatchedReplay.status>=400&&/FINORA_VERSION_CONFLICT/.test(JSON.stri
 const mismatchRows = Number(dbScalar(`select count(*) from public.finora_stock_movements
   where owner_id='${ownerId}' and idempotency_key='${mismatchKey}'`));
 assert.equal(mismatchRows,1,`idempotency mismatch created ${mismatchRows} rows`);
+
 console.log('PASS PostgREST/JWT: idempotency keys reject changed movement payloads');
-console.log('TOTAL 5 | PASS 5 | FAIL 0');
+
+// Real cheque registration through authenticated PostgREST RPC. Seed only
+// disposable test records in the isolated integrity database.
+const chequeContact = 'POSTGREST-CP-' + randomUUID();
+const dimensionType = 'POSTGREST-DT-' + randomUUID();
+const chequeIds = {
+  arNote:'POSTGREST-ACC-1114-' + randomUUID(),
+  arControl:'POSTGREST-ACC-1102-' + randomUUID(),
+  apControl:'POSTGREST-ACC-2101-' + randomUUID(),
+  apNote:'POSTGREST-ACC-2111-' + randomUUID()
+};
+const seedRecord = (collection,id,data) => dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values('${ownerId}','${companyId}','${collection}','${id}', '${JSON.stringify(data).replace(/'/g,"''")}'::jsonb)
+  on conflict (organization_id,collection,id) do nothing returning id`);
+for (const [code,id] of [['1114',chequeIds.arNote],['1102',chequeIds.arControl],
+                          ['2101',chequeIds.apControl],['2111',chequeIds.apNote]]) {
+  seedRecord('accounts',id,{id,companyId,code,title:'PostgREST cheque test '+code,
+    active:true,postingAllowed:true,accountType:'asset',systemRole:''});
+}
+seedRecord('dimensionTypes',dimensionType,{id:dimensionType,companyId,code:'COUNTERPARTY',
+  title:'PostgREST cheque counterparty',active:true,sourceEntity:'contact',maxDepth:1});
+seedRecord('dimensionValues',chequeContact,{id:chequeContact,companyId,dimensionTypeId:dimensionType,
+  title:'PostgREST cheque contact',active:true,depth:1,postable:true});
+
+async function registerCheque(direction,amount) {
+  const chequeId='POSTGREST-CHEQUE-'+direction+'-'+randomUUID();
+  seedRecord('cheques',chequeId,{id:chequeId,companyId,fiscalYearId,direction,
+    contactId:chequeContact,amount,date:'1405/02/01',status:'registered'});
+  const first=await rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'});
+  assert.equal(first.status,200,`cheque registration failed: ${JSON.stringify(first.body)}`);
+  assert.equal(first.body?.ok,true,`cheque registration unconfirmed: ${JSON.stringify(first.body)}`);
+  assert.equal(first.body?.status,'draft',`cheque voucher is not draft: ${JSON.stringify(first.body)}`);
+  assert.ok(first.body?.voucherId,'cheque registration returned no voucherId');
+  const second=await rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'});
+  assert.equal(second.status,200,`cheque idempotent retry failed: ${JSON.stringify(second.body)}`);
+  assert.equal(second.body?.voucherId,first.body.voucherId,'cheque retry returned a different voucher');
+  assert.equal(second.body?.idempotent,true,'cheque retry did not report idempotent recovery');
+  const voucherCount=Number(dbScalar(`select count(*) from public.records where owner_id='${ownerId}'
+    and organization_id='${companyId}' and collection='journalVouchers'
+    and data->>'sourceId'='${chequeId}:registration'`));
+  assert.equal(voucherCount,1,`cheque retry created ${voucherCount} vouchers`);
+  const lines=JSON.parse(dbScalar(`select coalesce(jsonb_agg(jsonb_build_object(
+    'accountId',l.data->>'accountId','debit',coalesce(nullif(l.data->>'debit','')::numeric,0),
+    'credit',coalesce(nullif(l.data->>'credit','')::numeric,0),'id',l.id)), '[]'::jsonb)::text
+    from public.records l where l.owner_id='${ownerId}' and l.organization_id='${companyId}'
+      and l.collection='journalLines' and l.data->>'voucherId'='${first.body.voucherId}'`));
+  assert.equal(lines.length,2,`cheque voucher has ${lines.length} lines`);
+  const noteId=direction==='inbound'?chequeIds.arNote:chequeIds.apNote;
+  const controlId=direction==='inbound'?chequeIds.arControl:chequeIds.apControl;
+  const note=lines.find(x=>x.accountId===noteId),control=lines.find(x=>x.accountId===controlId);
+  assert.ok(note&&control,`cheque account roles mismatch: ${JSON.stringify(lines)}`);
+  assert.equal(note.debit,direction==='inbound'?amount:0,'notes account debit sign mismatch');
+  assert.equal(note.credit,direction==='outbound'?amount:0,'notes account credit sign mismatch');
+  assert.equal(control.debit,direction==='outbound'?amount:0,'counterparty control debit sign mismatch');
+  assert.equal(control.credit,direction==='inbound'?amount:0,'counterparty control credit sign mismatch');
+  const dims=JSON.parse(dbScalar(`select coalesce(jsonb_agg(jsonb_build_object(
+    'journalLineId',d.data->>'journalLineId','dimensionValueId',d.data->>'dimensionValueId')), '[]'::jsonb)::text
+    from public.records d where d.owner_id='${ownerId}' and d.organization_id='${companyId}'
+      and d.collection='journalLineDimensions' and d.data->>'journalLineId' in
+      (select id from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
+       and collection='journalLines' and data->>'voucherId'='${first.body.voucherId}')`));
+  assert.equal(dims.length,1,`expected one counterparty dimension on control line: ${JSON.stringify(dims)}`);
+  assert.equal(dims[0].journalLineId,control.id,'counterparty dimension is not on control account');
+  assert.equal(dims[0].dimensionValueId,chequeContact,'counterparty dimension value mismatch');
+  const balance=JSON.parse(dbScalar(`select row_to_json(x)::text from public.finora_counterparty_balance(
+    '${ownerId}'::uuid,'${companyId}','${chequeContact}',true) x`));
+  assert.equal(Number(balance.line_count),1,'counterparty ledger did not include the draft control line');
+  assert.equal(Number(balance.balance),direction==='inbound'?-amount:amount,
+    'counterparty ledger draft balance has wrong direction');
+  const source=JSON.parse(dbScalar(`select data::text from public.records where owner_id='${ownerId}'
+    and organization_id='${companyId}' and collection='cheques' and id='${chequeId}'`));
+  assert.equal(source.journalVoucherId,first.body.voucherId,'cheque source was not linked atomically');
+  assert.equal(source.accountingStatus,'draft','cheque source status is not draft');
+  return chequeId;
+}
+await registerCheque('inbound',1500);
+await registerCheque('outbound',900);
+console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and idempotent retry');
+console.log('TOTAL 6 | PASS 6 | FAIL 0');
