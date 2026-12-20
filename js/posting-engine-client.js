@@ -104,8 +104,8 @@
     const result=await rpc('finora_cheque_register_draft',{
       p_cheque_id:id,p_date:date?normalizeDigits(date):null
     },opts&&opts.timeoutMs);
-    if(!result||result.ok!==true||!result.voucherId||result.status!=='draft')
-      throw engineError('FINORA_CHEQUE_REGISTRATION_UNCONFIRMED','server did not confirm the linked draft');
+    if(!result||result.ok!==true||!result.voucherId||!['draft','submitted','reviewed','posted','reversed'].includes(result.status))
+      throw engineError('FINORA_CHEQUE_REGISTRATION_UNCONFIRMED','server did not confirm the linked voucher');
     return {...result,engine:ENGINE,atomic:true};
   }
   // برگشت با سند جبرانی. دلیل اجباری است (ADR-004).
