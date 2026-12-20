@@ -153,7 +153,7 @@ begin
   if v_dr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_roles.debit_role; end if;
   if v_cr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_roles.credit_role; end if;
 
-  -- بُعد طرف‌حساب روی هر دو سطر؛ بدون آن ثبت چک مجاز نیست چون هدف همین است
+  -- بُعد طرف‌حساب فقط روی سطر حساب کنترل قرار می‌گیرد؛ سطر اسناد دریافتنی/پرداختنی نباید در دفتر طرف‌حساب خنثی‌سازی ایجاد کند. بدون بُعد کنترل، ثبت چک مجاز نیست چون هدف همین است
   -- که چک در دفتر طرف‌حساب دیده شود.
   if v_contact = '' then
     raise exception 'FINORA_CHEQUE_CONTACT_REQUIRED: ثبت چک بدون طرف‌حساب مجاز نیست';
@@ -191,9 +191,13 @@ begin
     'mode', 'draft',
     'lines', jsonb_build_array(
       jsonb_build_object('accountId', v_dr_id, 'debit', v_amount, 'credit', 0,
-                         'description', 'ثبت چک — بدهکار', 'dimensions', v_dims),
+                         'description', 'ثبت چک — بدهکار',
+                         'dimensions', case when v_roles.debit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end),
       jsonb_build_object('accountId', v_cr_id, 'debit', 0, 'credit', v_amount,
-                         'description', 'ثبت چک — بستانکار', 'dimensions', v_dims)
+                         'description', 'ثبت چک — بستانکار',
+                         'dimensions', case when v_roles.credit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end)
     )
   ));
 
