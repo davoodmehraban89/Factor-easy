@@ -38,12 +38,61 @@ function makeSandbox() {
     settings: {default_company_id: CO, default_currency: 'IRR'},
   };
   const saved = {n: 0};
+  // سرورِ آزمون جدا از datastore مرورگر: RPC روی این مخزن دوردست می‌نویسد
+  // و فقط pullAll اجازه دارد snapshot را به کلاینت برگرداند.
+  const remote = {vouchers: [], lines: [], dimensions: [], rules: []};
+  let remoteSequence = 0;
   const sandbox = {
     console: {log() {}, warn() {}, error() {}},
     datastore: store,
     currentUser: {id: U, username: 'u'},
     requireWrite: () => true,
     saveDatastore: () => { saved.n++; },
+    runSync: async () => true,
+    FinoraPostingEngine: {
+      registerChequeDraft: async (chequeId) => {
+        const cheque = store.cheques.find(x => x.id === chequeId);
+        if (!cheque) throw new Error('cheque missing');
+        const prior = remote.vouchers.find(v => v.sourceType === 'cheque_event'
+          && v.sourceId === chequeId + ':registration');
+        if (prior) return {voucherId: prior.id, idempotent: true};
+        const incoming = ['inbound','received'].includes(cheque.direction);
+        const note = store.accounts.find(a => a.code === (incoming ? '1114' : '2111'));
+        const control = store.accounts.find(a => a.code === (incoming ? '1102' : '2101'));
+        if (!note || !control) throw new Error('حساب اسناد دریافتنی/پرداختنی تعریف نشده است.');
+        const id = 'REMOTE-V-' + (++remoteSequence);
+        const amount = Number(cheque.amount);
+        const voucher = {id, ownerUserId: U, companyId: CO, fiscalYearId: FY,
+          status: 'draft', sourceType: 'cheque_event', sourceId: chequeId + ':registration',
+          date: cheque.date, issueDate: cheque.date, totalDebit: amount, totalCredit: amount};
+        const noteLine = {id: id + '-L1', voucherId: id, accountId: note.id,
+          debit: incoming ? amount : 0, credit: incoming ? 0 : amount};
+        const controlLine = {id: id + '-L2', voucherId: id, accountId: control.id,
+          debit: incoming ? 0 : amount, credit: incoming ? amount : 0};
+        remote.vouchers.push(voucher);
+        remote.lines.push(noteLine, controlLine);
+        if (cheque.contactId) {
+          const type = store.dimensionTypes.find(t => t.code === 'COUNTERPARTY');
+          if (type) {
+            remote.dimensions.push({id: id + '-D1', voucherId: id,
+              journalLineId: controlLine.id, dimensionTypeId: type.id,
+              dimensionValueId: cheque.contactId});
+            remote.rules.push({id: id + '-R1', accountId: control.id,
+              dimensionTypeId: type.id});
+          }
+        }
+        remote.cheques = remote.cheques || {};
+        remote.cheques[chequeId] = {...cheque, journalVoucherId: id, accountingStatus: 'draft'};
+        return {voucherId: id, idempotent: false};
+      },
+    },
+    pullAll: async () => {
+      store.journalVouchers = remote.vouchers.map(v => ({...v}));
+      store.journalLines = remote.lines.map(v => ({...v}));
+      store.journalLineDimensions = remote.dimensions.map(v => ({...v}));
+      store.accountDimensionRules = remote.rules.map(v => ({...v}));
+      store.cheques = store.cheques.map(q => remote.cheques?.[q.id] ? {...q, ...remote.cheques[q.id]} : q);
+    },
     getMyCompanies: () => store.companies,
     getMyFiscalYears: () => store.fiscalYears,
     getMyAccounts: () => store.accounts,
@@ -113,7 +162,7 @@ const chqIn = {id: 'CHQ-IN', ownerUserId: U, companyId: CO, direction: 'inbound'
   date: '1405/02/01', status: 'registered'};
 s1.datastore.cheques.push(chqIn);
 let vIn = null, inErr = '';
-try { vIn = s1.jeRegisterChequeDraft(chqIn); } catch (e) { inErr = String(e.message || e); }
+try { vIn = await s1.jeRegisterChequeDraft(chqIn); } catch (e) { inErr = String(e.message || e); }
 check('CL-REG-01', 'ثبت چک دریافتی سند می‌سازد و سند موقت است',
   !!vIn && vIn.status === 'draft' && vIn.sourceType === 'cheque_event'
   && vIn.sourceId === 'CHQ-IN:registration',
@@ -139,7 +188,7 @@ check('CL-REG-03a', 'قاعدهٔ بُعد هم فقط برای حساب کنت�
   JSON.stringify(chequeDimensionRules.map(r => r.accountId)));
 
 // ---------- ۲) idempotency ----------
-const again = s1.jeRegisterChequeDraft(chqIn);
+const again = await s1.jeRegisterChequeDraft(chqIn);
 check('CL-REG-04', 'ثبت دوبارهٔ همان چک سند دوم نمی‌سازد (idempotent)',
   again.id === vIn.id && s1.datastore.journalVouchers.length === 1,
   `vouchers=${s1.datastore.journalVouchers.length}`);
@@ -147,7 +196,7 @@ check('CL-REG-04', 'ثبت دوبارهٔ همان چک سند دوم نمی‌�
 // ---------- ۳) ثبت چک پرداختی جهت معکوس ----------
 const chqOut = {...chqIn, id: 'CHQ-OUT', direction: 'outbound', amount: 900000, sayad_id: 'SAYAD-OUT'};
 s1.datastore.cheques.push(chqOut);
-const vOut = s1.jeRegisterChequeDraft(chqOut);
+const vOut = await s1.jeRegisterChequeDraft(chqOut);
 const linesOut = s1.datastore.journalLines.filter(l => l.voucherId === vOut.id);
 const dr2 = linesOut.find(l => l.accountId === 'A-PC'), cr2 = linesOut.find(l => l.accountId === 'A-NP');
 check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار و اسناد پرداختنی بستانکار است',
@@ -274,7 +323,7 @@ check('CL-DATE-02', 'وقتی تاریخ‌ها یکی‌اند، فقط یک ت
 const s4 = makeSandbox();
 s4.datastore.accounts = s4.datastore.accounts.filter(a => a.id !== 'A-NR' && a.id !== 'A-RC');
 let noAcct = '';
-try { s4.jeRegisterChequeDraft({...chqIn}); } catch (e) { noAcct = String(e.message || e); }
+try { await s4.jeRegisterChequeDraft({...chqIn}); } catch (e) { noAcct = String(e.message || e); }
 check('CL-REG-06', 'نبود حساب اسناد دریافتنی صریح خطا می‌دهد',
   /حساب اسناد دریافتنی/.test(noAcct), noAcct);
 
