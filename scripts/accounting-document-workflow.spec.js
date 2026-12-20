@@ -1392,6 +1392,19 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
   const row=server.records.get('accounts|'+id);
   row.data.ownerUserId=USER;row.data.companyId='QA_CO';
  }
+ // Opening balance is a posted invoice/purchase with a real counterparty dimension.
+ const inbound=direction==='inbound',baseId=inbound?'BASE-SALE-CHQ':'BASE-PUR-CHQ';
+ server.records.set('journalVouchers|'+baseId,{collection:'journalVouchers',id:baseId,data:copy({
+  id:baseId,companyId:'QA_CO',fiscalYearId:'FY_QA',status:'posted',
+  sourceType:inbound?'sale':'purchase',sourceId:inbound?'INV-BASE-CHQ':'PUR-BASE-CHQ',
+  voucherType:inbound?'sale':'purchase',number:'BASE',totalDebit:500,totalCredit:500})});
+ const baseLineId=baseId+'-L1';
+ server.records.set('journalLines|'+baseLineId,{collection:'journalLines',id:baseLineId,data:copy({
+  id:baseLineId,voucherId:baseId,companyId:'QA_CO',accountId:inbound?'A_AR':'A_AP',
+  debit:inbound?500:0,credit:inbound?0:500,lineNo:1,description:'ماندهٔ افتتاحی آزمون'})});
+ server.records.set('journalLineDimensions|'+baseLineId+'-D1',{collection:'journalLineDimensions',id:baseLineId+'-D1',data:copy({
+  id:baseLineId+'-D1',voucherId:baseId,journalLineId:baseLineId,companyId:'QA_CO',
+  dimensionTypeId:'DT_CP_QA',dimensionValueId:'QA_CONTACT'})});
  await installHarness(page,server);await authenticatedMockBrowser(page);
  await page.evaluate(()=>switchView('view-cheques'));
  const fill=async()=>{
@@ -1415,8 +1428,38 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
  await fill();await page.locator('#cheque-save-btn').click();
  await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100,error:''});
  expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
+ const voucherId=await page.evaluate(()=>getMyJournalVouchers().find(v=>v.sourceType==='cheque_event'&&String(v.sourceId||'').endsWith(':registration'))?.id);
+ await page.evaluate(()=>{renderContacts();openContactLedger('QA_CONTACT')});
+ const before=await page.evaluate(()=>{
+  const ledger=document.querySelector('#finora-drill-body [data-cp-ledger]');
+  return {withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),
+   draftCheques:Number(ledger?.dataset.draftCheques),draftChequeEffect:Number(ledger?.dataset.draftChequeEffect)};
+ });
+ expect(before.withDrafts).toBe(direction==='inbound'?400:-400);
+ expect(before.final).toBe(direction==='inbound'?500:-500);
+ expect(before.draftCheques).toBe(1);
+ expect(before.draftChequeEffect).toBe(direction==='inbound'?-100:100);
+ await page.evaluate(()=>{switchView('view-journal');renderJournal()});
+ await expect(page.locator('#je-drafts-queue')).toContainText('ثبت چک');
+ await page.evaluate(async id=>{if(!await jeSubmitUi(id))throw new Error('cheque submit UI failed')},voucherId);
+ await expect(page.locator('#je-review-queue')).toContainText('ثبت چک');
+ await page.evaluate(async id=>{if(!await jeReviewUi(id))throw new Error('cheque review UI failed')},voucherId);
+ await expect(page.locator('#je-finalize-queue')).toContainText('ثبت چک');
+ await page.evaluate(async id=>{if(!await jeFinalizeUi(id))throw new Error('cheque finalize UI failed')},voucherId);
+ await page.evaluate(()=>{switchView('view-contacts');renderContacts();openContactLedger('QA_CONTACT')});
+ const after=await page.evaluate(()=>{
+  const ledger=document.querySelector('#finora-drill-body [data-cp-ledger]');
+  const cheque=getMyCheques().find(q=>q.sayad_id==='1234567890123456');
+  return {withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),
+   draftCheques:Number(ledger?.dataset.draftCheques),accountingStatus:cheque?.accountingStatus,
+   documentStatus:cheque?.documentStatus};
+ });
+ expect(after.withDrafts).toBe(direction==='inbound'?400:-400);
+ expect(after.final).toBe(direction==='inbound'?400:-400);
+ expect(after.draftCheques).toBe(0);
+ expect(after.accountingStatus).toBe('posted');expect(after.documentStatus).toBe('posted');
  await fill();await page.locator('#cheque-save-btn').click();
- await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100,error:''});
+ await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'posted',linked:true,debit:100,credit:100,error:''});
  expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
  expect(await page.evaluate(()=>window.__f0Alerts.some(x=>x.includes('شناسهٔ صیادی تکراری')))).toBe(true);
 });
