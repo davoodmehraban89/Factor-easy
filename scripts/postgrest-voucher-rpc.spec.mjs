@@ -231,6 +231,13 @@ async function registerCheque(direction,amount) {
   assert.equal(first.body?.ok,true,`cheque registration unconfirmed: ${JSON.stringify(first.body)}`);
   assert.equal(first.body?.status,'draft',`cheque voucher is not draft: ${JSON.stringify(first.body)}`);
   assert.ok(first.body?.voucherId,'cheque registration returned no voucherId');
+  const readSourceState=()=>dbScalar(`select coalesce(data->>'journalVoucherId','')||'|'||
+    coalesce(data->>'accountingStatus','')||'|'||coalesce(data->>'documentStatus','')||'|'||data::text
+    from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
+      and collection='cheques' and id='${chequeId}'`);
+  const afterFirst=readSourceState();
+  assert.ok(afterFirst.startsWith(`${first.body.voucherId}|draft|draft|`),
+    `first RPC response did not leave its source linked: ${afterFirst}`);
   const second=await rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'});
   assert.equal(second.status,200,`cheque idempotent retry failed: ${JSON.stringify(second.body)}`);
   assert.equal(second.body?.voucherId,first.body.voucherId,'cheque retry returned a different voucher');
@@ -267,12 +274,9 @@ async function registerCheque(direction,amount) {
   assert.equal(Number(balance.line_count),1,'counterparty ledger did not include the draft control line');
   assert.equal(Number(balance.balance),direction==='inbound'?-amount:amount,
     'counterparty ledger draft balance has wrong direction');
-  const sourceState=dbScalar(`select coalesce(data->>'journalVoucherId','')||'|'||
-    coalesce(data->>'accountingStatus','')||'|'||coalesce(data->>'documentStatus','')||'|'||data::text
-    from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
-      and collection='cheques' and id='${chequeId}'`);
+  const sourceState=readSourceState();
   assert.ok(sourceState.startsWith(`${first.body.voucherId}|draft|draft|`),
-    `cheque source was not linked atomically: ${sourceState}`);
+    `cheque idempotent retry lost the source link: ${sourceState}`);
   return chequeId;
 }
 await registerCheque('inbound',1500);
