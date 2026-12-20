@@ -116,6 +116,7 @@ declare
   v_result  jsonb;
   v_voucher_status text;
   v_source_data jsonb;
+  v_expected_accounting_status text;
   v_rows    integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
@@ -216,11 +217,13 @@ begin
   if coalesce(v_voucher_status,'') not in ('draft','submitted','reviewed','posted','reversed') then
     raise exception 'FINORA_CHEQUE_VOUCHER_LINK_INVALID';
   end if;
+  v_expected_accounting_status := case
+    when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end;
   update public.records
      set data=(data-'accountingPostedAt')||jsonb_build_object(
        'journalVoucherId',v_result->>'voucherId',
-       'accountingStatus',case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end,
-       'documentStatus',case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end)
+       'accountingStatus',v_expected_accounting_status,
+       'documentStatus',v_expected_accounting_status)
        ||case when v_voucher_status in ('posted','reversed')
           then jsonb_build_object('accountingPostedAt',coalesce(
             (select r.data->>'postedAt' from public.records r
@@ -233,10 +236,8 @@ begin
      and coalesce(data->>'companyId','')=v_company
    returning data into v_source_data;
   if not found or v_source_data->>'journalVoucherId' is distinct from v_result->>'voucherId'
-     or v_source_data->>'accountingStatus' is distinct from
-        case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end
-     or v_source_data->>'documentStatus' is distinct from
-        case when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end then
+     or v_source_data->>'accountingStatus' is distinct from v_expected_accounting_status
+     or v_source_data->>'documentStatus' is distinct from v_expected_accounting_status then
     raise exception 'FINORA_CHEQUE_SOURCE_LINK_CONFLICT';
   end if;
 
