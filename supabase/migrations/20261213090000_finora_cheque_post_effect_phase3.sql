@@ -10,8 +10,8 @@
 --     بازبینش با او فرق کند؛ پس قطعی‌سازی خودکار یا SoD را دور می‌زد یا نیاز به
 --     استثنای مستند داشت. قطعی‌سازی با انسان و از finora_voucher_transition است.
 --     (گزینهٔ «موقت بماند؛ انسان قطعی کند».)
---   * بُعد COUNTERPARTY از contactId چک روی **هر دو** سطر نوشته می‌شود؛
---     چک یک طرف‌حساب است و دفتر باید هر دو سطر را ببیند.
+--   * بُعد COUNTERPARTY فقط روی سطر حساب کنترل طرف‌حساب نوشته می‌شود؛
+--     سطرهای انتقال بین اسناد/بانک نباید ماندهٔ طرف‌حساب را خنثی یا جابه‌جا کنند.
 --     اگر نوع بُعد یا مقدار متناظر موجود/فعال نباشد، بُعدی نوشته نمی‌شود و سند
 --     سالم می‌ماند (خروجی: counterpartyDimensionLines=false) — نه سقوط خاموش.
 --
@@ -137,6 +137,8 @@ begin
     'debitRole', v_effect.debit_role,
     'creditRole', v_effect.credit_role,
     'counterpartyDimensionLines', jsonb_array_length(v_dims) > 0
+      and (v_effect.debit_role in ('counterpartyReceivable','counterpartyPayable')
+        or v_effect.credit_role in ('counterpartyReceivable','counterpartyPayable'))
   );
 end $$;
 
