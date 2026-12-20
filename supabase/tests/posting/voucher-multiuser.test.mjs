@@ -726,7 +726,7 @@ check('MU-29','سند ثبت چک در صف بازبینی عضو مستقل ق�
 await as(PREPARER);
 const chequeSelfFinalize=await attempt(()=>transition(chequeVoucherId,'finalize',null));
 check('MU-29A','تهیه‌کنندهٔ چک نمی‌تواند سند را خودش قطعی کند',
-  !chequeSelfFinalize.ok&&/FINORA_CAPABILITY_REQUIRED/.test(chequeSelfFinalize.error),
+  !chequeSelfFinalize.ok&&/FINORA_(SOD_SELF_APPROVAL|CAPABILITY_REQUIRED)/.test(chequeSelfFinalize.error),
   chequeSelfFinalize.error);
 await as(FINALIZER);
 const chequeFinalizeQueue=await db.query(
