@@ -687,10 +687,6 @@ check('MU-27', 'source RPC معتبر می‌تواند سند و منبع را 
     && postedSourceVoucher?.status==='posted',
   sourceCall.error || JSON.stringify({result:sourceResult,invoice:invoiceRow?.accountingStatus,voucher:postedSourceVoucher?.status}));
 
-console.log('\n================ SUMMARY ================');
-const failed = results.filter(x => !x.ok);
-console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
-if (failed.length) failed.forEach(f => // ---- MU-28..31: چک ثبت‌شده نیز باید از صف سه‌نقشی عبور کند و منبع اتمیک به‌روز بماند ----
 await as(PREPARER);
 await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
   values($1,$2,'cheques','CHQ-MU-REG',$3::jsonb)`,
@@ -748,5 +744,9 @@ check('MU-31','برگشت ثبت چک از گردش سند عمومی رد می�
   !chequeReverse.ok&&/FINORA_SOURCE_WORKFLOW_USE_ORIGIN/.test(chequeReverse.error),
   chequeReverse.error);
 
-console.log(' - ' + f.id));
+
+console.log('\n================ SUMMARY ================');
+const failed = results.filter(x => !x.ok);
+console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
+if (failed.length) failed.forEach(f => console.log(' - ' + f.id));
 process.exit(failed.length ? 1 : 0);
