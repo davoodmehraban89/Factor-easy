@@ -188,13 +188,15 @@ check('REG-02b', 'طرف‌حساب چک دریافتنی روی کنترل در
   Number(cpLineRec?.c) === 1000 && Number(cpLineRec?.d) === 0,
   `1102 debit=${cpLineRec?.d} credit=${cpLineRec?.c}`);
 const cpLine = (await db.query(
-  `select l.data->>'debit' d, l.data->>'credit' c
+  `select a.data->>'code' code,l.data->>'debit' d,l.data->>'credit' c
      from public.records l join public.records a on a.id = l.data->>'accountId' and a.collection='accounts'
     where l.collection='journalLines' and l.data->>'voucherId'=$1
       and exists (select 1 from public.records d2 where d2.collection='journalLineDimensions'
                     and d2.data->>'journalLineId'=l.id)`, [v1[0].id])).rows;
-check('REG-03', 'هر دو سطر سند ثبت چک بُعد طرف‌حساب دارند',
-  cpLine.length === 2, `dimensioned lines=${cpLine.length}`);
+check('REG-03', 'بُعد طرف‌حساب فقط روی سطر کنترل دریافتنی قرار می‌گیرد',
+  cpLine.length === 1 && cpLine[0].code === '1102'
+    && Number(cpLine[0].d) === 0 && Number(cpLine[0].c) === 1000,
+  `dimensioned=${JSON.stringify(cpLine)}`);
 
 // ---- REG-04: idempotent — ثبت دوباره سند دوم نمی‌سازد
 const r1b = await register('C-IN');
@@ -217,23 +219,30 @@ const payCredit = (await db.query(
      from public.records l join public.records a on a.id=l.data->>'accountId' and a.collection='accounts'
     where l.collection='journalLines' and l.data->>'voucherId'=$1 and a.data->>'code'='2111'`,
   [v2[0]?.id])).rows[0];
-check('REG-05', 'پرداختنی: طرف‌حساب بدهکار و اسناد پرداختنی بستانکار می‌شود',
+const outboundDims = (await db.query(
+  `select a.data->>'code' code from public.records l
+     join public.records a on a.id=l.data->>'accountId' and a.collection='accounts'
+    where l.collection='journalLines' and l.data->>'voucherId'=$1
+      and exists(select 1 from public.records d where d.collection='journalLineDimensions'
+        and d.data->>'journalLineId'=l.id)`,[v2[0]?.id])).rows;
+check('REG-05', 'پرداختنی: طرف‌حساب بدهکار و اسناد پرداختنی بستانکار می‌شود؛ بُعد فقط روی 2101 است',
   !!r2.rows[0].j.ok && Number(cpDebit?.d) === 2500 && Number(cpDebit?.c) === 0
-    && Number(payCredit?.c) === 2500 && Number(payCredit?.d) === 0,
-  `counterparty d=${cpDebit?.d}/c=${cpDebit?.c} payable d=${payCredit?.d}/c=${payCredit?.c}`);
+    && Number(payCredit?.c) === 2500 && Number(payCredit?.d) === 0
+    && outboundDims.length === 1 && outboundDims[0].code === '2101',
+  `counterparty d=${cpDebit?.d}/c=${cpDebit?.c} payable d=${payCredit?.d}/c=${payCredit?.c} dimensions=${JSON.stringify(outboundDims)}`);
 
 // ---- REG-06/07/08: ماندهٔ طرف‌حساب — شامل موقت، فقط قطعی، و اختلاف
 const withDrafts = await balance(true);
 const finalOnly = await balance(false);
 check('REG-06', 'ماندهٔ «شامل موقت» اسناد ثبت را می‌بیند',
-  Number(withDrafts.balance) === 0 && Number(withDrafts.total_debit) === 3500,
+  Number(withDrafts.balance) === 1500 && Number(withDrafts.total_debit) === 2500 && Number(withDrafts.total_credit) === 1000,
   `debit=${withDrafts.total_debit} credit=${withDrafts.total_credit} balance=${withDrafts.balance}`);
 check('REG-07', 'ماندهٔ «فقط قطعی» تا قطعی‌سازی صفر است',
   Number(finalOnly.total_debit) === 0 && Number(finalOnly.line_count) === 0,
   `debit=${finalOnly.total_debit} lines=${finalOnly.line_count}`);
 check('REG-08', 'اختلاف دو مانده با مجموع سطرهای موقت می‌خواند',
-  Number(withDrafts.total_debit) - Number(finalOnly.total_debit) === 3500,
-  `diff=${Number(withDrafts.total_debit) - Number(finalOnly.total_debit)}`);
+  Number(withDrafts.balance) - Number(finalOnly.balance) === 1500,
+  `balanceDiff=${Number(withDrafts.balance) - Number(finalOnly.balance)}`);
 
 // ---- REG-09: شمارش سندهای منتظر
 const pendingBefore = (await db.query('select public.finora_pending_draft_count($1,$2) n', [U, CO])).rows[0].n;
@@ -245,7 +254,8 @@ await finalizeAll();
 const afterFinal = await balance(false);
 const pendingAfter = (await db.query('select public.finora_pending_draft_count($1,$2) n', [U, CO])).rows[0].n;
 check('REG-10', 'پس از قطعی‌سازی، ماندهٔ رسمی حرکت می‌کند و صف خالی می‌شود',
-  Number(afterFinal.total_debit) === 3500 && Number(pendingAfter) === 0,
+  Number(afterFinal.balance) === 1500 && Number(afterFinal.total_debit) === 2500
+    && Number(afterFinal.total_credit) === 1000 && Number(pendingAfter) === 0,
   `debit=${afterFinal.total_debit} pending=${pendingAfter}`);
 
 // ---- REG-11: جهت ناشناخته صریحاً رد می‌شود، نه بی‌صدا
