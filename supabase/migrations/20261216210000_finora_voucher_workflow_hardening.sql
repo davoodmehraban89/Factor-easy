@@ -989,7 +989,7 @@ begin
     v_source_id := case when p_source_type='cheque_event'
       then regexp_replace(p_source_id, ':[^:]+$', '') else p_source_id end;
     update public.records
-       set data = data || jsonb_build_object('accountingStatus','draft',
+       set data = data || jsonb_build_object('accountingStatus','draft','documentStatus','draft',
           'reopenedAt',now(),'reopenedBy',p_actor)
      where collection='cheques' and id=v_source_id
        and organization_id=p_organization and owner_id=p_source_owner
