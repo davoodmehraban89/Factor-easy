@@ -105,7 +105,12 @@ async function installHarness(page,server){
    if(!source)return {error:{message:'FINORA_CHEQUE_NOT_FOUND',code:'P0002'}};
    const existing=[...server.records.values()].find(r=>r.collection==='journalVouchers'&&
      r.data.sourceType==='cheque_event'&&r.data.sourceId===id+':registration');
-   if(existing)return {ok:true,voucherId:existing.id,status:existing.data.status,idempotent:true};
+   if(existing){
+     const posted=['posted','reversed'].includes(existing.data.status);
+     source.data.journalVoucherId=existing.id;source.data.accountingStatus=posted?'posted':'draft';
+     source.data.documentStatus=posted?'posted':'draft';
+     return {ok:true,voucherId:existing.id,status:existing.data.status,idempotent:true};
+   }
    const q=source.data,companyId=String(q.companyId||''),contactId=String(q.contactId||'');
    const inbound=['received','inbound'].includes(String(q.direction||'').toLowerCase());
    const outbound=['paid','outbound'].includes(String(q.direction||'').toLowerCase());
