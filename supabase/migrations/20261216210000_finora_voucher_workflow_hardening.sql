@@ -95,6 +95,12 @@ begin
 
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
 
+  if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
+     or (v_rec.voucher_type='reversal') is distinct from v_rec.is_reversal
+     or (v_rec.is_reversal and v_rec.source_id='') then
+    raise exception 'FINORA_REVERSAL_VOUCHER_INVALID';
+  end if;
+
   -- منابع عملیاتی فقط وقتی از صف گردش دفتر عبور می‌کنند که قراردادشان صریحاً
   -- سند موقتِ ثبت چک باشد؛ سایر رخدادهای چک و منابع فروش/خرید/خزانه در دروازهٔ خود می‌مانند.
   if not (
@@ -117,11 +123,6 @@ begin
   end if;
   if p_action='reverse' and v_rec.source_type='cheque_event' then
     raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN: برگشت چک از گردش وضعیت خود چک انجام می‌شود';
-  end if;
-  if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
-     or (v_rec.voucher_type='reversal') is distinct from v_rec.is_reversal
-     or (v_rec.is_reversal and v_rec.source_id='') then
-    raise exception 'FINORA_REVERSAL_VOUCHER_INVALID';
   end if;
 
   v_from := v_rec.status;
