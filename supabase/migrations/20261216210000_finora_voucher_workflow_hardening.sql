@@ -664,6 +664,7 @@ declare
   v_dims integer := 0;
   v_source_reset boolean := false;
   v_rows integer := 0;
+  v_source_rows integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
   if coalesce(btrim(p_reason),'')='' then raise exception 'FINORA_REASON_REQUIRED'; end if;
@@ -751,6 +752,18 @@ begin
      and v.collection='journalVouchers' and v.id=p_voucher_id;
   get diagnostics v_rows=row_count;
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+  if v_rec.source_type='cheque_event' and v_rec.source_id like '%:registration' then
+    update public.records c
+       set data=(c.data-'journalVoucherId'-'accountingPostedAt')
+         ||jsonb_build_object('accountingStatus','draft','documentStatus','draft')
+     where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
+       and c.collection='cheques' and c.id=split_part(v_rec.source_id,':',1)
+       and c.data->>'journalVoucherId'=p_voucher_id
+       and coalesce(c.data->>'companyId','')=v_rec.company;
+    get diagnostics v_source_rows=row_count;
+    if v_source_rows<>1 then raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID'; end if;
+  end if;
 
   return jsonb_build_object('ok',true,'deleted',p_voucher_id,'from',v_rec.status,
     'linesDeleted',v_lines,'dimensionsDeleted',v_dims,'sourceReset',v_source_reset,
@@ -1142,7 +1155,7 @@ begin
           null;
         elsif v_row.data->>'sourceType' in ('cheque_event','cheques') then
           update public.records c
-             set data = c.data || jsonb_build_object('accountingStatus','draft')
+             set data = c.data || jsonb_build_object('accountingStatus','draft','documentStatus','draft')
            where c.owner_id = v_row.owner_id
              and c.organization_id = p_organization
              and c.collection = 'cheques'
