@@ -102,6 +102,7 @@ as $$
 declare
   v_uid     uuid := auth.uid();
   v_owner   uuid;
+  v_org     uuid;
   v_company text;
   v_fy      text;
   v_dir     text;
@@ -113,16 +114,18 @@ declare
   v_cr_id   text;
   v_dims    jsonb := '[]'::jsonb;
   v_result  jsonb;
+  v_rows    integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
 
-  select c.owner_id, coalesce(c.data->>'companyId',''), coalesce(c.data->>'fiscalYearId',''),
+  select c.owner_id, c.organization_id, coalesce(c.data->>'companyId',''), coalesce(c.data->>'fiscalYearId',''),
          coalesce(c.data->>'direction',''), coalesce(c.data->>'contactId',''),
          coalesce(nullif(c.data->>'amount','')::numeric, 0)
-    into v_owner, v_company, v_fy, v_dir, v_contact, v_amount
+    into v_owner, v_org, v_company, v_fy, v_dir, v_contact, v_amount
   from public.records c
   where c.collection='cheques' and c.id = p_cheque_id
-  limit 1;
+  limit 1
+  for update;
 
   if v_owner is null then raise exception 'FINORA_CHEQUE_NOT_FOUND: %', p_cheque_id; end if;
   if v_amount <= 0 then raise exception 'FINORA_CHEQUE_AMOUNT_INVALID: %', v_amount; end if;
@@ -200,6 +203,18 @@ begin
                                             then v_dims else '[]'::jsonb end)
     )
   ));
+
+  -- پیوند منبع و سند موقت در همان تراکنش؛ کلاینت نباید بعداً وضعیت/پیوند را حدس بزند.
+  update public.records
+     set data=data||jsonb_build_object(
+       'journalVoucherId',v_result->>'voucherId',
+       'accountingStatus','draft',
+       'documentStatus','draft')
+   where owner_id=v_owner and organization_id=v_org
+     and collection='cheques' and id=p_cheque_id
+     and coalesce(data->>'companyId','')=v_company;
+  get diagnostics v_rows=row_count;
+  if v_rows<>1 then raise exception 'FINORA_CHEQUE_SOURCE_LINK_CONFLICT'; end if;
 
   return jsonb_build_object(
     'ok', true,
