@@ -44,6 +44,7 @@ declare
   v_reversal  text;
   v_matches   integer := 0;
   v_rows      integer := 0;
+  v_source_rows integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
   if p_action not in ('submit','review','reject','finalize','reverse','return_to_draft') then
@@ -94,11 +95,28 @@ begin
 
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
 
-  -- سندهای منبع باید از دروازهٔ همان ماژول عبور کنند؛ این RPC وضعیت سند
-  -- دفتر را تغییر می‌دهد و نباید invoice/payment/cheque را نیمه‌قطعی رها کند.
-  if v_rec.source_type not in ('manual','reversal')
-     or (v_rec.source_type='manual' and v_rec.source_id<>'') then
+  -- منابع عملیاتی فقط وقتی از صف گردش دفتر عبور می‌کنند که قراردادشان صریحاً
+  -- سند موقتِ ثبت چک باشد؛ سایر رخدادهای چک و منابع فروش/خرید/خزانه در دروازهٔ خود می‌مانند.
+  if not (
+       (v_rec.source_type='manual' and v_rec.source_id='')
+    or (v_rec.source_type='reversal' and v_rec.is_reversal)
+    or (v_rec.source_type='cheque_event' and v_rec.voucher_type='cheque'
+        and v_rec.source_id like '%:registration' and not v_rec.is_reversal)
+  ) then
     raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN';
+  end if;
+  if v_rec.source_type='cheque_event' and not exists (
+    select 1 from public.records c
+     where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
+       and c.collection='cheques'
+       and c.id=split_part(v_rec.source_id,':',1)
+       and coalesce(c.data->>'companyId','')=v_rec.company
+       and c.data->>'journalVoucherId'=p_voucher_id
+  ) then
+    raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID';
+  end if;
+  if p_action='reverse' and v_rec.source_type='cheque_event' then
+    raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN: برگشت چک از گردش وضعیت خود چک انجام می‌شود';
   end if;
   if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
      or (v_rec.voucher_type='reversal') is distinct from v_rec.is_reversal
@@ -195,6 +213,22 @@ begin
      and owner_id=v_rec.row_owner and organization_id=v_rec.org;
   get diagnostics v_rows=row_count;
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+
+  if v_rec.source_type='cheque_event' then
+    update public.records c
+       set data=(c.data-'accountingPostedAt')||jsonb_build_object(
+         'journalVoucherId',p_voucher_id,
+         'accountingStatus',case when p_action='finalize' then 'posted' else 'draft' end,
+         'documentStatus',case when p_action='finalize' then 'posted' else 'draft' end)
+         ||case when p_action='finalize' then jsonb_build_object('accountingPostedAt',now()::text)
+                else '{}'::jsonb end
+     where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
+       and c.collection='cheques' and c.id=split_part(v_rec.source_id,':',1)
+       and coalesce(c.data->>'companyId','')=v_rec.company
+       and c.data->>'journalVoucherId'=p_voucher_id;
+    get diagnostics v_source_rows=row_count;
+    if v_source_rows<>1 then raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID'; end if;
+  end if;
 
   insert into public.finora_voucher_events
     (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
@@ -391,8 +425,10 @@ as $$
      and r.organization_id=p_organization
      and r.owner_id=p_owner
      and coalesce(r.data->>'companyId','')=p_company
-     and coalesce(r.data->>'sourceType','manual') in ('manual','reversal')
-     and (coalesce(r.data->>'sourceType','manual')='reversal' or coalesce(r.data->>'sourceId','')='')
+     and ((coalesce(r.data->>'sourceType','manual')='manual' and coalesce(r.data->>'sourceId','')='')
+       or coalesce(r.data->>'sourceType','')='reversal'
+       or (r.data->>'sourceType'='cheque_event' and r.data->>'voucherType'='cheque'
+           and coalesce(r.data->>'sourceId','') like '%:registration'))
      and exists (
        select 1 from public.organization_members m
         where m.organization_id=p_organization and m.user_id=auth.uid() and m.status='active')
@@ -413,7 +449,7 @@ as $$
 $$;
 
 comment on function public.finora_voucher_queue(uuid,uuid,text,text) is
-  'صف گردش دستی/برگشت، محدود به سازمان صریح، عضو فعال همان سازمان و شرکت.';
+  'صف گردش اسناد دستی/برگشت و ثبت چک، محدود به سازمان صریح، عضو فعال همان سازمان و شرکت.';
 
 -- ---------------------------------------------------------------------------
 -- ۳) حذف عادی: فقط سند دستیِ پیش از قطعی‌سازی، با snapshot کامل
