@@ -81,7 +81,7 @@ begin
   if v_dr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_effect.debit_role; end if;
   if v_cr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_effect.credit_role; end if;
 
-  -- بُعد طرف‌حساب (یافتهٔ c): نوع COUNTERPARTY شرکت + مقدار متناظر با contactId.
+  -- بُعد طرف‌حساب فقط برای سطر حساب کنترل طرف‌حساب درج می‌شود؛ سطرهای انتقال بین اسناد/بانک نباید ماندهٔ طرف‌حساب را خنثی یا جابه‌جا کنند.
   if v_contact <> '' then
     select jsonb_build_array(jsonb_build_object(
              'dimensionTypeId', t.id, 'dimensionValueId', vl.id))
@@ -115,9 +115,13 @@ begin
     'mode', 'draft',   -- یافتهٔ b: تولد موقت؛ قطعی‌سازی اقدام جداست
     'lines', jsonb_build_array(
       jsonb_build_object('accountId', v_dr_id, 'debit', v_amount, 'credit', 0,
-                         'description', p_from || '→' || p_to, 'dimensions', v_dims),
+                         'description', p_from || '→' || p_to,
+                         'dimensions', case when v_effect.debit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end),
       jsonb_build_object('accountId', v_cr_id, 'debit', 0, 'credit', v_amount,
-                         'description', p_from || '→' || p_to, 'dimensions', v_dims)
+                         'description', p_from || '→' || p_to,
+                         'dimensions', case when v_effect.credit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end)
     )
   );
 
