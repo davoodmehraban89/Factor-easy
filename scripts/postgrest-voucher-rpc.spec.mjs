@@ -274,7 +274,25 @@ async function registerCheque(direction,amount) {
   assert.equal(dims[0].dimensionValueId,chequeContact,'counterparty dimension value mismatch');
   const balance=JSON.parse(dbScalar(`select row_to_json(x)::text from public.finora_counterparty_balance(
     '${ownerId}'::uuid,'${companyId}','${chequeContact}',true) x`));
-  assert.equal(Number(balance.line_count),1,'counterparty ledger did not include the draft control line');
+  const balanceDiagnostics=dbScalar(`select jsonb_build_object(
+    'vouchers',(select count(*) from public.records v where v.owner_id='${ownerId}'
+      and v.collection='journalVouchers' and v.data->>'companyId'='${companyId}'
+      and v.data->>'status'='draft' and v.id='${first.body.voucherId}'),
+    'lines',(select count(*) from public.records l where l.owner_id='${ownerId}'
+      and l.collection='journalLines' and l.data->>'voucherId'='${first.body.voucherId}'),
+    'dimensions',(select count(*) from public.records d where d.owner_id='${ownerId}'
+      and d.collection='journalLineDimensions' and d.data->>'dimensionValueId'='${chequeContact}'),
+    'joined',(select count(*) from public.records v join public.records l
+      on l.owner_id=v.owner_id and l.collection='journalLines' and l.data->>'voucherId'=v.id
+      where v.owner_id='${ownerId}' and v.collection='journalVouchers'
+      and v.id='${first.body.voucherId}' and v.data->>'status'='draft'
+      and v.data->>'companyId'='${companyId}' and exists(select 1 from public.records d
+        where d.owner_id=v.owner_id and d.collection='journalLineDimensions'
+        and d.data->>'journalLineId'=l.id and d.data->>'dimensionValueId'='${chequeContact}'))
+  )::text`);
+  console.log('POSTGREST_CHEQUE_BALANCE '+JSON.stringify({balance,balanceDiagnostics}));
+  assert.equal(Number(balance.line_count),1,
+    `counterparty ledger did not include the draft control line: ${JSON.stringify({balance,balanceDiagnostics})}`);
   assert.equal(Number(balance.balance),direction==='inbound'?-amount:amount,
     'counterparty ledger draft balance has wrong direction');
   const sourceState=readSourceState();
