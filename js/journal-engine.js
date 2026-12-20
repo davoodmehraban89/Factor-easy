@@ -305,15 +305,13 @@ async function jeRegisterChequeDraft(cheque){
   throw new Error('ذخیرهٔ اولیهٔ چک روی سرور تأیید نشد؛ ثبت سند حسابداری متوقف شد.');
  const result=await engine.registerChequeDraft(
   cheque.id,cheque.date||cheque.due_date||getJalaliNumeric());
- cheque.journalVoucherId=result.voucherId;
- cheque.accountingStatus='draft';
- if(typeof saveDatastore==='function')saveDatastore();
- if(typeof runSync!=='function'||await runSync()!==true)
-  throw new Error('سرور سند موقت را ساخت، اما پیوند چک تأیید نشد؛ پیش از تکرار صفحه را تازه‌سازی کنید.');
  if(typeof pullAll==='function')await pullAll();
+ const linkedCheque=getMyCheques().find(q=>q.id===cheque.id);
  const voucher=jeChequeRegistrationVoucher(cheque.id);
- if(!voucher||voucher.id!==result.voucherId||voucher.status!=='draft')
-  throw new Error('سرور ثبت چک را تأیید کرد، اما بازخوانی سند موقت کامل نشد؛ پیش از تکرار صفحه را تازه‌سازی کنید.');
+ if(!linkedCheque||linkedCheque.journalVoucherId!==result.voucherId
+    ||linkedCheque.accountingStatus!=='draft'||!voucher
+    ||voucher.id!==result.voucherId||voucher.status!=='draft')
+  throw new Error('سرور پاسخ ثبت چک داد، اما پیوند اتمیک منبع و سند در بازخوانی تأیید نشد؛ پیش از تکرار صفحه را تازه‌سازی کنید.');
  return voucher;
 }
 // بُعد COUNTERPARTY فقط روی سطر حساب کنترل طرف‌حساب نوشته می‌شود.
