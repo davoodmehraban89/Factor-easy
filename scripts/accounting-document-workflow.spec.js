@@ -1332,8 +1332,14 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
 // Exercise the actual registration form, not a preconstructed cheque/voucher.
 for(const direction of ['outbound','inbound'])test('cheque form creates one balanced temporary voucher and rejects repeated Sayad '+direction,async({page})=>{
  const server=fakeServer();
- for(const [id,code,title] of [['QA_NR','1114','اسناد دریافتنی'],['QA_NP','2111','اسناد پرداختنی']])
-  server.records.set('accounts|'+id,{collection:'accounts',id,data:{companyId:'QA_CO',code,title,active:true,postingAllowed:true}});
+ for(const [id,code,title,role] of [['QA_NR','1114','اسناد دریافتنی','receivable_notes'],['QA_NP','2111','اسناد پرداختنی','payable_notes']])
+  server.records.set('accounts|'+id,{collection:'accounts',id,data:{ownerUserId:USER,companyId:'QA_CO',code,title,systemRole:role,active:true,postingAllowed:true}});
+ // The cheque control accounts used by jeRegisterChequeDraft must also be
+ // visible in the selected QA company; fakeServer's generic seed omits scope.
+ for(const id of ['A_AR','A_AP']){
+  const row=server.records.get('accounts|'+id);
+  row.data.ownerUserId=USER;row.data.companyId='QA_CO';
+ }
  await installHarness(page,server);await authenticatedMockBrowser(page);
  await page.evaluate(()=>switchView('view-cheques'));
  const fill=async()=>{
