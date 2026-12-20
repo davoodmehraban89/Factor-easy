@@ -265,10 +265,10 @@ async function registerCheque(direction,amount) {
   assert.equal(Number(balance.balance),direction==='inbound'?-amount:amount,
     'counterparty ledger draft balance has wrong direction');
   const sourceState=dbScalar(`select coalesce(data->>'journalVoucherId','')||'|'||
-    coalesce(data->>'accountingStatus','')||'|'||coalesce(data->>'documentStatus','')
+    coalesce(data->>'accountingStatus','')||'|'||coalesce(data->>'documentStatus','')||'|'||data::text
     from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
       and collection='cheques' and id='${chequeId}'`);
-  assert.equal(sourceState,`${first.body.voucherId}|draft|draft`,
+  assert.ok(sourceState.startsWith(`${first.body.voucherId}|draft|draft|`),
     `cheque source was not linked atomically: ${sourceState}`);
   return chequeId;
 }
