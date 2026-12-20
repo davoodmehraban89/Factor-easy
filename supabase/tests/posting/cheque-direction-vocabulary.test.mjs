@@ -143,11 +143,13 @@ check('DIR-04', 'انتقال پذیرفته‌شده سند و آرتیکل د�
   vouchers.rows[0].n > 0 && lines.rows[0].n > 0,
   `vouchers=${vouchers.rows[0].n} lines=${lines.rows[0].n}`);
 
-// ---- (۵) آیا آرتیکل، بُعد طرف‌حساب را دارد؟ (یافتهٔ c)
+// ---- (۵) انتقال بین اسناد/بانک نباید بُعد طرف‌حساب بگیرد.
+ // بُعد فقط روی سطر حساب کنترل طرف‌حساب قرار می‌گیرد؛ این انتقال با نقش‌های
+ // inTransit/receivable انجام شده و هیچ‌یک حساب کنترل طرف‌حساب نیستند.
 const withDim = await db.query(
   `select count(*)::int n from public.records where collection='journalLineDimensions'`);
-check('DIR-05', 'آرتیکل چهک بُعد طرف‌حساب دارد (برای دفتر طرف‌حساب لازم است)',
-  withDim.rows[0].n > 0, `journalLineDimensions=${withDim.rows[0].n}`);
+check('DIR-05', 'انتقال بین اسناد/بانک بُعد طرف‌حساب اضافه نمی‌کند؛ بُعد فقط روی سطر کنترل است',
+  withDim.rows[0].n === 0, `journalLineDimensions=${withDim.rows[0].n}`);
 
 // ---- (۶) آیا سند ساخته‌شده draft است یا مستقیماً posted؟ (بند ۱ هدف)
 const posted = await db.query(
@@ -156,9 +158,8 @@ const posted = await db.query(
 check('DIR-06', 'سندِ حاصل از انتقال چهک موقت (draft) است، نه مستقیماً قطعی',
   posted.rows[0].n === 0, `posted=${posted.rows[0].n} از ${vouchers.rows[0].n}`);
 
-// فاز ۳ این دو عیب را رفع کرد؛ فهرست خالی شد و هر FAIL تازه بی‌چون‌وچرا شکست
-// است. اگر روزی یکی از این دو دوباره قرمز شود، یعنی عیب برگشته، نه اینکه
-// انتظار آزمون عوض شده باشد.
+// انتظارهای این آزمون، قرارداد فعلی را می‌سنجند: انتقال سند/بانک بی‌بُعد است؛
+// ثبت چک و ماندهٔ طرف‌حساب در cheque-registration-ledger.test.mjs پوشش داده می‌شود.
 const EXPECTED_GAPS = new Set();
 const unexpected = results.filter((r) => !r.ok && !EXPECTED_GAPS.has(r.id));
 const fixed = results.filter((r) => r.ok && EXPECTED_GAPS.has(r.id));
