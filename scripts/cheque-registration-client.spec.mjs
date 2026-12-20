@@ -205,10 +205,19 @@ check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار �
 
 // ---------- ۴) دفتر طرف‌حساب: شامل موقت / فقط قطعی / اختلاف ----------
 const ledgerRowsForContact = s1.FinoraCounterpartyLedger.lines('CT1', CO);
+const ledgerType=s1.datastore.dimensionTypes.find(t=>t.code==='COUNTERPARTY');
+const ledgerDims=s1.datastore.journalLineDimensions.filter(d=>d.dimensionTypeId===ledgerType?.id
+  &&d.dimensionValueId==='CT1'&&(!d.companyId||d.companyId===CO));
+const ledgerVoucherIds=new Set(s1.datastore.journalVouchers.filter(v=>v.companyId===CO).map(v=>v.id));
+const ledgerLineMatches=s1.datastore.journalLines.filter(l=>ledgerDims.some(d=>d.journalLineId===l.id)
+  &&ledgerVoucherIds.has(l.voucherId)&&(!l.companyId||l.companyId===CO));
 console.log('CHEQUE_LEDGER_FIXTURE '+JSON.stringify({
+  company:CO,companyRows:s1.datastore.companies.map(x=>x.id),type:ledgerType,
+  values:s1.datastore.dimensionValues,contacts:s1.datastore.contacts,
   vouchers:s1.datastore.journalVouchers.map(v=>({id:v.id,companyId:v.companyId,status:v.status})),
   lines:s1.datastore.journalLines.map(v=>({id:v.id,voucherId:v.voucherId,companyId:v.companyId})),
-  dimensions:s1.datastore.journalLineDimensions,
+  dimensions:s1.datastore.journalLineDimensions,matchingDims:ledgerDims.length,
+  matchingVouchers:ledgerVoucherIds.size,matchingLines:ledgerLineMatches.length,
   ledgerRows:ledgerRowsForContact.length
 }));
 const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true, CO);
