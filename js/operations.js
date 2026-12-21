@@ -102,7 +102,7 @@ window.changeChequeStatus=async function(id,toStatus,reason){
     return res;
   }catch(e){alert('تغییر وضعیت انجام نشد: '+e.message);}
 };
-window.deleteCheque=function(id){if(!requireWrite())return;const q=getMyCheques().find(x=>x.id===id);if(!q)return;const adp=window.FinoraChequeAdapter;if(!adp||!adp.isChequeEditable(q))return alert('چکی که سند حسابداری موقت/قطعی دارد یا تعیین‌تکلیف شده است، قابل حذف نیست.');if(!confirm('این چک ثبت‌شده حذف شود؟'))return;if(eq===id)resetCheque();datastore.cheques=datastore.cheques.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
+window.deleteCheque=function(id){if(!requireWrite())return;const q=getMyCheques().find(x=>x.id===id);if(!q)return;const adp=window.FinoraChequeAdapter;if(!adp||!adp.isChequeEditable(q))return alert('چک تعیین‌تکلیف‌شده برای حفظ سابقه قابل حذف نیست؛ چکی که سند حسابداری موقت/قطعی دارد نیز قابل حذف نیست.');if(!confirm('این چک ثبت‌شده حذف شود؟'))return;if(eq===id)resetCheque();datastore.cheques=datastore.cheques.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
 function chequeStatusLabel(status){return status==='cleared'?'وصول / پرداخت شده':status==='bounced'?'برگشتی / ناموفق':status==='cancelled'?'باطل شده':status==='deposited'?'خوابانده شده':status==='settled'?'تسویه‌شده':status==='endorsed'?'واگذارشده':status==='returned'?'عودت‌شده':status==='redeposited'?'وصول مجدد':status==='registered'?'در جریان':'—';}
 
 // دکمه‌های رویداد چک — هر دکمه فقط اگر سرور آن انتقال را مجاز بداند نشان داده
