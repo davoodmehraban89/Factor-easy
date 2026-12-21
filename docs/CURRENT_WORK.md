@@ -6,10 +6,12 @@
 
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
-- درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `d4a0cee2dee4cdf4aebdc3d43e059641015750a8` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50802140103` روی SHA دقیق: SUCCESS؛ هر شش Job موفق، شامل پنج Job دیتابیس، static-quality، Real DOM smoke، Login و F02. Security run `50802140021` نیز SUCCESS.
-- هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
+- درخواست مالک در ۲۰۲۶-۱۲-۲۱: ادامهٔ کار از آخرین وضعیت واقعی؛ گزارش فارسی؛ برای اصلاحات عادی شاخه و CI تأیید مجدد گرفته نشود.
+- HEAD زنده: `32882d2d62c47b0aeffcc69c52f95ba602192255` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50803940691` روی SHA دقیق شکست خورد؛ Security run `50803940728` موفق بود. پنج Job کیفیت موفق شدند؛ Job مهاجرت پس از موفقیت apply/tracker و آزمون‌های LIFO/concurrency، در Fixture چندسازمانی سال مالی به‌علت نبود مجوز سازمان دوم متوقف شد. Rollbackهای بعدی همان Job Skip شدند.
+- شکست دقیق: `voucher_fiscal_workflow_real_pg.sql:429`، خطای `organization license not found` از seat guard هنگام درج عضویت فعال preparer در سازمانی که Fixture بدون license ساخته بود.
+- Production فقط‌خواندنی بازبینی شد: `ACTIVE_HEALTHY`، PostgreSQL `17.11.0.003`، ۸۳ migration تا `20261212120733`. `licenses.user_id` کلید اصلی و `organization_id` یکتا است؛ مجوز دوم برای همان user معتبر نیست.
+- هیچ Production write، merge یا deploy انجام نشده است. PR باید Draft/HOLD بماند.
 
 ## ۱. وضعیت مبنا
 
@@ -17,12 +19,12 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `d4a0cee2dee4cdf4aebdc3d43e059641015750a8` |
+| #382 | باز، Draft/HOLD؛ HEAD `32882d2d62c47b0aeffcc69c52f95ba602192255` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
 
-آخرین snapshot ثبت‌شدهٔ Supabase Production: فقط‌خواندنی، ۸۳ migration تا `20261212120733`. در این ادامه Production دوباره‌خوانی یا تغییر داده نشد؛ این عدد وضعیت تازهٔ امروز نیست.
+آخرین بازخوانی Supabase Production در ۲۰۲۶-۱۲-۲۱ فقط‌خواندنی بود: ۸۳ migration تا `20261212120733`؛ `licenses.user_id` کلید اصلی و `organization_id` یکتا. هیچ DDL/DML/Auth/RLS/role/grant یا داده مالی تغییر نکرد.
 
 ## ۲. دستور «ادامه» — تنها صف اجرایی
 
@@ -30,14 +32,14 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (Quality سبز؛ سخت‌سازی تاریخ و scope)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (اصلاح Fixture چندسازمانی؛ سپس گیت تقویم)
 
-- HEAD مبنای سبز کامل: `d4a0cee2dee4cdf4aebdc3d43e059641015750a8`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50802140103`: SUCCESS؛ هر شش Job موفق. Security run `50802140021`: SUCCESS. Real DOM smoke، ورود، F02 و آزمون تغییر سازمان حین flush در گردش سند همگی سبز.
-- اصلاح tenant-context در commit `c7481cc` و هماهنگ‌سازی asset invariants در commit `d4a0cee` سبز شدند.
-- تست‌های TDD بعدی اکنون اضافه شده‌اند: leap-year واقعی و Esfand 30 نامعتبر، ماه/روز/سال خارج از دامنه، normalization، مرز نیمه‌شب Asia/Tehran و server timestamp؛ همچنین duplicate company/fiscal با owner مشترک در دو organization و عدم تغییر اتمیک اسناد/رویدادها/counter.
-- شکست مورد انتظار فعلی: `finora_jalali_key` هنوز فقط regex را کنترل می‌کند و 1404/12/30 و ماه/روز نامعتبر را می‌پذیرد. پس از مشاهدهٔ RED، migration + rollback و migration-apply-check توسعه داده می‌شود.
-- هیچ Production write، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد.
+- HEAD مبنا: `32882d2d62c47b0aeffcc69c52f95ba602192255`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality `50803940691`: شکست فقط در Job `migration-apply-database`، پس از موفقیت apply/tracker، LIFO و concurrency دو نشست؛ شکست در Fixture سازمان دومِ بدون مجوز. Security `50803940728`: SUCCESS. پنج Job دیگر Quality موفق‌اند؛ rollbackهای بعدی Job شکست‌خورده اجرا نشدند.
+- مدل Production مجوز حفظ می‌شود: `licenses.user_id` PK و `organization_id` unique است. Fixture نباید برای یک کاربر مجوز دوم بسازد یا seat trigger را دور بزند.
+- **اولین اقدام قابل اجرا:** Fixture در `supabase/tests/voucher_fiscal_workflow_real_pg.sql` را اصلاح کن: Auth user مستقل برای مالک سازمان دوم بساز تا bootstrap مجوز را پیش از membership انجام دهد؛ `max_users` را پیش از افزودن preparer افزایش بده؛ preparer را عضو غیرمالک با حداقل `accounting/read+create` کن؛ رکورد سازمان دوم را با همان `owner_id`، company و fiscal year بساز. سپس انتظار `FINORA_COUNTER_SCOPE_AMBIGUOUS` و عدم تغییر اتمیک voucher/events/counter را حفظ کن.
+- پس از اصلاح Fixture، Quality/Security را روی SHA جدید اجرا و نتیجهٔ آزمون واقعی Jalali (که در اجرای قبلی به آن نرسیدیم) را بخوان. فقط اگر RED تقویم تأیید شد، migration افزایشی + rollback + migration-apply-check طراحی شود؛ سپس همهٔ rollbackهای مرحله‌ای و گیت‌های exact-head دوباره اجرا شوند.
+- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy مجاز/انجام‌شده نیست. بازبینی مستقل و Pages served-readback همچنان باز هستند.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 

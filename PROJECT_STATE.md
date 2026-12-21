@@ -854,3 +854,14 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Expected RED: current `finora_jalali_key` still validates only format and accepts impossible calendar dates. Next implement a reversible migration after `20261222000000`, with rollback snapshot and migration-apply-check coverage.
 - No Production writes, migration push, merge, or deploy.
 
+
+
+### 2026-12-21 — تشخیص exact-head شکست Fixture مجوز و تصمیم اصلاح امن (پیش از پیاده‌سازی)
+
+- PR #382 روی شاخه `fix/voucher-workflow-server-authoritative-main-20261216` باز و Draft/HOLD است؛ HEAD بازخوانی‌شده `32882d2d62c47b0aeffcc69c52f95ba602192255` و base/main برابر `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50803940691` روی همین SHA شکست خورد؛ Security run `50803940728` موفق بود. پنج Job کیفیت موفق شدند؛ در `migration-apply-database`، اجرای `supabase/tests/voucher_fiscal_workflow_real_pg.sql` در خط 429 و هنگام افزودن عضویت فعال preparer به سازمان دوم، خطای `organization license not found` از `private.enforce_organization_member_seat()` رخ داد. اجرای rollbackهای بعدی آن Job به‌دلیل توقف این مرحله Skip شد.
+- ریشهٔ شکست Fixture است، نه شاهدی بر نقص منطق حسابداری: Fixture سازمان دوم را با همان کاربرِ مالک ساخت، اما پیش از عضویت مجوز سازمانی نساخت. ساختار Production که فقط از طریق catalog خوانده شد تأیید می‌کند `licenses.user_id` کلید اصلی و `licenses.organization_id` یکتا است؛ بنابراین یک کاربر نمی‌تواند با درج ردیف دوم، مجوز مستقل دیگری بگیرد. `records` نیز کلید اصلی سازمان‌محور `(organization_id, collection, id)` دارد.
+- مدل معتبر برای آزمون scope: کاربر می‌تواند عضو چند سازمان باشد؛ سازمان دوم باید مالک/مجوز مستقل خودش را داشته باشد. Fixture اصلاحی باید سازمان دوم را از مسیر Auth bootstrap با کاربر مالک متفاوت بسازد، ظرفیت seat را پیش از افزودن عضو افزایش دهد، preparer را با حداقل مجوز حسابداری به‌عنوان عضو غیرمالک اضافه کند و سپس رکوردی با همان `owner_id`، شناسه شرکت و سال مالی در آن سازمان بسازد. انتظار همچنان رد اتمیک `FINORA_COUNTER_SCOPE_AMBIGUOUS` بدون تغییر سند، audit یا counter است.
+- تصمیم صریح: برای سبز کردن آزمون، کلید/قیود `licenses`، seat trigger، RLS یا مجوزهای Production تغییر نمی‌کنند؛ مجوز دوم برای همان user درج نمی‌شود؛ هیچ migration عملیاتی، merge یا deploy انجام نمی‌شود. هر تغییر بعدی فقط در شاخه و PostgreSQL دورریختنی CI اعتبارسنجی می‌شود.
+- وضعیت Supabase Production در این بازخوانی فقط‌خواندنی بود: `ACTIVE_HEALTHY`، PostgreSQL `17.11.0.003`، ۸۳ migration تا `20261212120733`. هیچ DDL/DML/Auth/RLS/role/grant یا داده مالی نوشته/تغییر داده نشد.
+- اجرای این بسته پیاپی توسط هماهنگ‌کننده است؛ بازبینی مستقل نهایی همچنان باز و الزامی است.
