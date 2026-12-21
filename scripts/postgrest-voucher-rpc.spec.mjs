@@ -184,19 +184,63 @@ console.log('PASS PostgREST/JWT: two concurrent authorized sale RPCs produce one
 
 const postedVoucherData = JSON.parse(dbScalar(`select data::text from public.records
   where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`));
-const sameDataSyncReplay = await rpc('finora_sync_records',{
-  p_upserts:[{collection:'journalVouchers',id:voucherId,data:postedVoucherData}],
-  p_deletes:[],
-  p_organization_id:companyId
-});
-assert.ok(sameDataSyncReplay.status>=400
-  && /FINORA_VOUCHER_BORN_POSTED/.test(JSON.stringify(sameDataSyncReplay.body)),
-  `expected the current known three-argument sync blocker to be reproduced: ${JSON.stringify(sameDataSyncReplay)}`);
-const persistedAfterBlockedReplay = JSON.parse(dbScalar(`select data::text from public.records
-  where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`));
-assert.deepEqual(persistedAfterBlockedReplay,postedVoucherData,
-  'blocked same-data sync retry must leave the posted voucher unchanged');
-console.warn('KNOWN_BLOCKER PostgREST/JWT: actual three-argument organization sync rejects an identical posted-voucher replay with FINORA_VOUCHER_BORN_POSTED; requires an authorized forward migration');
+const postedUpdatedAt = dbScalar(`select updated_at::text from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`);
+const sync = (upserts, organizationId=companyId, authToken=token) => rpc('finora_sync_records',{
+  p_upserts:upserts,p_deletes:[],p_organization_id:organizationId
+},authToken);
+const sameDataSyncReplay=await sync([{collection:'journalVouchers',id:voucherId,data:postedVoucherData}]);
+assert.ok(sameDataSyncReplay.status>=200&&sameDataSyncReplay.status<300,
+  `identical posted voucher replay must be a successful no-op: ${JSON.stringify(sameDataSyncReplay)}`);
+assert.deepEqual(JSON.parse(dbScalar(`select data::text from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`)),postedVoucherData);
+assert.equal(dbScalar(`select updated_at::text from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`),postedUpdatedAt,
+  'identical replay changed the posted voucher timestamp');
+console.log('PASS PostgREST/JWT: identical organization-scoped posted voucher replay is a true no-op');
+
+const forbiddenReplay=await sync([{collection:'journalVouchers',id:voucherId,data:{...postedVoucherData,description:'Forbidden sync edit'}}]);
+assert.ok(forbiddenReplay.status>=400&&forbiddenReplay.status<500
+  && !/FINORA_VOUCHER_BORN_POSTED/.test(JSON.stringify(forbiddenReplay.body))
+  && /immutable|posted|FINAL/i.test(JSON.stringify(forbiddenReplay.body)),
+  `changed posted voucher must be rejected by the update guard: ${JSON.stringify(forbiddenReplay)}`);
+const bornId='SYNC-BORN-'+randomUUID();
+const bornPosted=await sync([{collection:'journalVouchers',id:bornId,data:{...postedVoucherData,id:bornId}}]);
+assert.ok(bornPosted.status>=400&&/FINORA_VOUCHER_BORN_POSTED/.test(JSON.stringify(bornPosted.body)),
+  `genuinely new posted voucher must still be rejected: ${JSON.stringify(bornPosted)}`);
+assert.equal(dbScalar(`select count(*) from public.records where organization_id='${companyId}'
+  and collection='journalVouchers' and id='${bornId}'`),'0');
+console.log('PASS PostgREST/JWT: changed posted voucher and born-posted insertion are rejected at their respective guards');
+
+const contactSyncId='SYNC-CONTACT-'+randomUUID();
+const contactSyncData={id:contactSyncId,companyId,name:'Disposable sync contact'};
+const contactCreate=await sync([{collection:'contacts',id:contactSyncId,data:contactSyncData}]);
+assert.ok(contactCreate.status>=200&&contactCreate.status<300,`fresh draft/source sync insertion failed: ${JSON.stringify(contactCreate)}`);
+const contactEdit=await sync([{collection:'contacts',id:contactSyncId,data:{...contactSyncData,name:'Edited disposable sync contact'}}]);
+assert.ok(contactEdit.status>=200&&contactEdit.status<300,`existing editable sync update failed: ${JSON.stringify(contactEdit)}`);
+assert.equal(dbScalar(`select data->>'name' from public.records where organization_id='${companyId}'
+  and collection='contacts' and id='${contactSyncId}'`),'Edited disposable sync contact');
+const batchId='SYNC-ROLLBACK-'+randomUUID();
+const blockedBatch=await sync([
+  {collection:'contacts',id:batchId,data:{id:batchId,companyId,name:'Must rollback'}},
+  {collection:'journalVouchers',id:voucherId,data:{...postedVoucherData,description:'Forbidden batch edit'}}
+]);
+assert.ok(blockedBatch.status>=400&&/immutable|posted|FINAL/i.test(JSON.stringify(blockedBatch.body)),
+  `atomic batch must fail at the posted update guard: ${JSON.stringify(blockedBatch)}`);
+assert.equal(dbScalar(`select count(*) from public.records where organization_id='${companyId}'
+  and collection='contacts' and id='${batchId}'`),'0','rejected batch left a partial insert');
+assert.deepEqual(JSON.parse(dbScalar(`select data::text from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`)),postedVoucherData);
+console.log('PASS PostgREST/JWT: new and editable records sync; forbidden batch rolls back atomically');
+
+const otherOrg=dbScalar(`select id from public.organizations where owner_user_id='${readOnlyId}'`);
+assert.ok(otherOrg&&otherOrg!==companyId,'second organization fixture missing');
+const foreign=await sync([{collection:'contacts',id:contactSyncId,data:contactSyncData}],otherOrg);
+assert.ok(foreign.status>=400&&/organization membership required/i.test(JSON.stringify(foreign.body)),
+  `cross-organization sync was not denied: ${JSON.stringify(foreign)}`);
+const readOnly=await sync([{collection:'journalVouchers',id:voucherId,data:postedVoucherData}],companyId,readOnlyToken);
+assert.ok(readOnly.status>=400,`read-only actor unexpectedly obtained a write replay: ${JSON.stringify(readOnly)}`);
+console.log('PASS PostgREST/JWT: sync preserves organization membership and read-only authorization');
 
 // Concurrent outbound requests with different idempotency keys must not both
 // consume the same remaining stock. The prior successful sale leaves ITEM-B=5.
@@ -550,4 +594,4 @@ console.log('PASS PostgREST/JWT: contact directory, dimension and counterparty l
 
 await registerCheque('outbound',900);
 console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
-console.log('TOTAL 14 | PASS 13 | KNOWN_BLOCKERS 1 | FAIL 0');
+console.log('TOTAL 17 | PASS 17 | FAIL 0');
