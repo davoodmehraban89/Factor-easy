@@ -338,7 +338,7 @@ begin
     perform public.finora_voucher_direct_delete(v_nonowner_delete_id,'Non-owner delete must be rejected');
     raise exception 'FAIL_EXPECTED: non-owner directly deleted a draft voucher';
   exception when others then
-    if sqlerrm<>'FINORA_OWNER_ONLY' then raise; end if;
+    if sqlerrm not like 'FINORA_OWNER_ONLY:%' then raise; end if;
   end;
   reset role;
   select count(*) into v_delete_count from public.records r

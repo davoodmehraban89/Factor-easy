@@ -5,9 +5,11 @@ begin;
 create or replace function public.finora_guard_linked_cheque_source_mutation()
 returns trigger language plpgsql security invoker set search_path=pg_catalog as $fn$
 declare
-  v_mode text := coalesce(pg_catalog.current_setting('finora.cheque_source_mutation',true),'');
+  v_mode text := case when current_user in ('postgres','supabase_admin','supabase_migrations_admin')
+    then coalesce(pg_catalog.current_setting('finora.cheque_source_mutation',true),'') else '' end;
   v_bulk_reopen boolean := current_user in ('postgres','supabase_admin','supabase_migrations_admin')
-    and coalesce(pg_catalog.current_setting('finora.voucher_reopen',true),'') like 'bulk:%';
+    and coalesce(pg_catalog.current_setting('finora.voucher_reopen',true),'') =
+      'bulk:'||old.organization_id::text||':'||coalesce(auth.uid()::text,'');
   v_old_link text := coalesce(old.data->>'journalVoucherId','');
   v_new_link text;
   v_allowed text[];
@@ -57,22 +59,8 @@ for each row when (old.collection='cheques')
 execute function public.finora_guard_linked_cheque_source_mutation();
 
 drop policy if exists finora_cheque_events_transition_insert on public.finora_cheque_events;
-create policy finora_cheque_events_transition_insert
-  on public.finora_cheque_events
-  for insert to authenticated
-  with check (
-    current_setting('finora.cheque_transition_rpc',true)='on'
-    and actor_id=auth.uid()
-    and exists (
-      select 1 from public.records c
-       where c.owner_id=finora_cheque_events.owner_id
-         and c.collection='cheques'
-         and c.id=finora_cheque_events.cheque_id
-         and c.data->>'companyId'=finora_cheque_events.company_id
-         and private.can_access_record(c.organization_id,'cheques',c.owner_id,c.data,'edit')
-    )
-  );
-
+-- No INSERT policy: a client-settable GUC cannot authorize append-only audit events.
+-- The narrow transition RPC below verifies membership, write entitlement and record capability.
 
 create or replace function public.finora_voucher_transition(
   p_voucher_id text,
@@ -363,7 +351,7 @@ end $$;
 
 create or replace function public.finora_cheque_transition(
   p_cheque_id text,p_to_status text,p_reason text default null)
-returns jsonb language plpgsql security invoker set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path='' as $
 declare
   v_uid uuid:=auth.uid();
   v_owner uuid;
@@ -375,7 +363,6 @@ declare
   v_data jsonb;
   v_matches integer:=0;
   v_required_reason boolean;
-  v_prev_event_gate text;
   v_prev_source_gate text;
   v_rows integer:=0;
 begin
@@ -398,7 +385,9 @@ begin
      and exists(select 1 from public.organization_members m
        where m.organization_id=c.organization_id and m.user_id=v_uid and m.status='active');
   if not found then raise exception 'FINORA_CHEQUE_NOT_FOUND: %',p_cheque_id; end if;
-  if not private.can_access_record(v_org,'cheques',v_owner,v_data,'edit') then
+  if private.organization_has_module_entitlement(v_org,private.collection_module('cheques'),true) is distinct from true
+     or private.can_access_record(v_org,'cheques',v_owner,v_data,'read') is distinct from true
+     or private.can_access_record(v_org,'cheques',v_owner,v_data,'edit') is distinct from true then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:edit';
   end if;
 
@@ -412,7 +401,9 @@ begin
        where m.organization_id=c.organization_id and m.user_id=v_uid and m.status='active')
    for update;
   if not found then raise exception 'FINORA_CHEQUE_NOT_FOUND: %',p_cheque_id; end if;
-  if not private.can_access_record(v_org,'cheques',v_owner,v_data,'edit') then
+  if private.organization_has_module_entitlement(v_org,private.collection_module('cheques'),true) is distinct from true
+     or private.can_access_record(v_org,'cheques',v_owner,v_data,'read') is distinct from true
+     or private.can_access_record(v_org,'cheques',v_owner,v_data,'edit') is distinct from true then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:edit';
   end if;
   if public.finora_cheque_terminal(v_from) then raise exception 'FINORA_CHEQUE_TERMINAL_STATE: %',v_from; end if;
@@ -425,11 +416,9 @@ begin
     raise exception 'FINORA_CHEQUE_REASON_REQUIRED: %',p_to_status;
   end if;
 
-  v_prev_event_gate:=current_setting('finora.cheque_transition_rpc',true);
-  perform set_config('finora.cheque_transition_rpc','on',true);
-  insert into public.finora_cheque_events(owner_id,company_id,cheque_id,from_status,to_status,amount,reason,actor_id)
-  values(v_owner,v_company,p_cheque_id,v_from,p_to_status,v_amount,nullif(btrim(coalesce(p_reason,'')),''),v_uid);
-  perform set_config('finora.cheque_transition_rpc',coalesce(v_prev_event_gate,''),true);
+  -- The existing status trigger requires a non-forgeable same-transaction event.
+  insert into public.finora_cheque_events(owner_id,company_id,cheque_id,from_status,to_status,amount,reason,actor_id,txid)
+  values(v_owner,v_company,p_cheque_id,v_from,p_to_status,v_amount,nullif(btrim(coalesce(p_reason,'')),''),v_uid,pg_catalog.txid_current());
 
   v_prev_source_gate:=current_setting('finora.cheque_source_mutation',true);
   perform set_config('finora.cheque_source_mutation','transition',true);

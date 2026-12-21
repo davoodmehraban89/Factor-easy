@@ -252,34 +252,76 @@ begin
   return jsonb_build_object('ok',true,'from',v_from,'to',v_to,'finalNumber',coalesce(v_final,''));
 end $$;
 
-create or replace function public.finora_cheque_transition_allowed(p_from text, p_to text, p_direction text)
-returns boolean
-language sql
-immutable
+create or replace function public.finora_cheque_transition(
+  p_cheque_id text,
+  p_to_status text,
+  p_reason text default null)
+returns jsonb
+language plpgsql
 security invoker
 set search_path = public
 as $$
-  select coalesce((p_from, p_to) in (
-    -- دریافتنی (از مشتری): ثبت → خواباندن → وصول | برگشت → عودت | خرج
-    ('registered','deposited'),
-    ('registered','cleared'),
-    ('registered','cancelled'),
-    ('registered','endorsed'),
-    ('deposited','cleared'),
-    ('deposited','bounced'),
-    ('deposited','cancelled'),
-    ('bounced','returned'),
-    ('bounced','redeposited'),
-    ('redeposited','cleared'),
-    ('redeposited','bounced'),
-    ('cleared','settled'),
-    ('endorsed','cleared'),
-    ('endorsed','bounced')
-  ), false)
-  -- جهت فقط برای دو انتقال حساس اعمال می‌شود
-  and (p_to <> 'deposited' or p_direction = 'received')
-  and (p_to <> 'endorsed' or p_direction = 'received');
-$$;
+declare
+  v_uid    uuid := auth.uid();
+  v_owner  uuid;
+  v_company text;
+  v_from   text;
+  v_dir    text;
+  v_amount numeric;
+  v_required_reason boolean;
+begin
+  if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
+  if coalesce(btrim(p_to_status),'') = '' then
+    raise exception 'FINORA_CHEQUE_STATUS_REQUIRED';
+  end if;
+
+  -- دید بر اساس RLS (هم‌تیمی سازمانی هم می‌بیند)، مالک از خود رکورد
+  select c.owner_id, coalesce(c.data->>'companyId',''), coalesce(c.data->>'status',''),
+         coalesce(c.data->>'direction',''),
+         coalesce(nullif(c.data->>'amount','')::numeric, 0)
+    into v_owner, v_company, v_from, v_dir, v_amount
+  from public.records c
+  where c.collection = 'cheques' and c.id = p_cheque_id
+  limit 1;
+
+  if v_owner is null then
+    raise exception 'FINORA_CHEQUE_NOT_FOUND: %', p_cheque_id;
+  end if;
+
+  if finora_cheque_terminal(v_from) then
+    raise exception 'FINORA_CHEQUE_TERMINAL_STATE: %', v_from;
+  end if;
+
+  if v_from = p_to_status then
+    raise exception 'FINORA_CHEQUE_NO_TRANSITION: % → %', v_from, p_to_status;
+  end if;
+
+  if not public.finora_cheque_transition_allowed(v_from, p_to_status, v_dir) then
+    raise exception 'FINORA_CHEQUE_TRANSITION_INVALID: % → %', v_from, p_to_status;
+  end if;
+
+  -- دلیل برای انتقال‌های حساس اجباری است (برگشت، ابطال، عودت)
+  v_required_reason := p_to_status in ('bounced','cancelled','returned','redeposited');
+  if v_required_reason and coalesce(btrim(p_reason),'') = '' then
+    raise exception 'FINORA_CHEQUE_REASON_REQUIRED: %', p_to_status;
+  end if;
+
+  insert into public.finora_cheque_events(owner_id, company_id, cheque_id, from_status, to_status, amount, reason, actor_id, txid)
+  values (v_owner, v_company, p_cheque_id, v_from, p_to_status, v_amount, nullif(btrim(coalesce(p_reason,'')),''), v_uid, txid_current());
+
+  -- وضعیت روی رکورد نوشته می‌شود؛ گارد تاریخچه اجازه می‌دهد چون این مسیر مجاز است
+  update public.records r
+     set data = r.data || jsonb_build_object('status', p_to_status, 'statusChangedAt', now())
+   where r.owner_id = v_owner and r.collection='cheques' and r.id = p_cheque_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'chequeId', p_cheque_id,
+    'from', v_from,
+    'to', p_to_status,
+    'amount', v_amount
+  );
+end $$;
 
 create or replace function public.finora_reset_linked_source(
   p_source_type text, p_source_id text, p_organization uuid, p_source_owner uuid, p_source_company text, p_actor uuid)

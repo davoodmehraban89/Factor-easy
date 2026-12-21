@@ -10,9 +10,11 @@ declare
   old_status text := old.data->>'status';
   new_status text;
   v_trusted_reopen boolean := current_user in ('postgres','supabase_admin','supabase_migrations_admin')
-    and pg_catalog.current_setting('finora.voucher_reopen',true)='on';
+    and coalesce(pg_catalog.current_setting('finora.voucher_reopen',true),'') =
+      'bulk:'||old.organization_id::text||':'||coalesce(auth.uid()::text,'');
   v_actor text := coalesce(auth.uid()::text,'');
-  v_actor_reopen boolean := coalesce(pg_catalog.current_setting('finora.voucher_reopen_authorized',true),'')
+  v_actor_reopen boolean := current_user in ('postgres','supabase_admin','supabase_migrations_admin')
+    and coalesce(pg_catalog.current_setting('finora.voucher_reopen_authorized',true),'')
     = old.id||':'||coalesce(auth.uid()::text,'');
   v_reopen_keys text[] := array[
     'status','finalNumber','postedAt','postedBy','reviewedBy','finalizedBy',
