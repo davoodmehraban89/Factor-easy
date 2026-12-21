@@ -526,6 +526,18 @@ begin
   if public.finora_jalali_key('0000/01/01') is not null then
     failures:=array_append(failures,'year 0000 was accepted');
   end if;
+  if public.finora_jalali_key('1405/06/31') is distinct from 14050631 then
+    failures:=array_append(failures,'valid day 31 in a 31-day month was rejected');
+  end if;
+  if public.finora_jalali_key('1405/07/31') is not null then
+    failures:=array_append(failures,'day 31 in a 30-day month was accepted');
+  end if;
+  if public.finora_jalali_key('3176/01/01') is distinct from 31760101 then
+    failures:=array_append(failures,'last supported Jalali year was rejected');
+  end if;
+  if public.finora_jalali_key('3177/01/01') is not null then
+    failures:=array_append(failures,'year beyond the supported Jalali range was accepted');
+  end if;
   if public.finora_jalali_key('1405/1/1') is distinct from 14050101 then
     failures:=array_append(failures,'unpadded valid date did not normalize');
   end if;

@@ -521,6 +521,10 @@ jobs:
         run: node scripts/voucher-reopen-concurrency.spec.mjs
       - name: Prior-year finalization with three actors and official ledger
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_fiscal_workflow_real_pg.sql
+      - name: Roll back Jalali calendar validation and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261222010000_finora_jalali_calendar_validation.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/jalali_calendar_validation_rollback_real_pg.sql
       - name: Roll back posted-source reopen timestamp guard and verify exact schema boundary
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261222000000_finora_posted_source_reopen_timestamp_guard.rollback.sql
