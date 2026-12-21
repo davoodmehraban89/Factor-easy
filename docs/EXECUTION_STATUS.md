@@ -1132,3 +1132,7 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - این جایگزینی ناخواسته cheque-reopen را خراب کرد و rollback snapshot برای `finora_voucher_return_to_draft` را mismatch داد.
 - نسخهٔ بعدی باید delimiter را از `AS $tag$` تشخیص دهد و فقط guard و transition را patch/restore کند؛ return_to_draft و reset_linked_source بدون تغییر باقی بمانند.
 
+
+## ۲۰۲۶-۱۲-۲۲ — بازخوانی مبنا و علت مشترک دو RED
+
+93379865003fffde5c134aec5e4694eadd0ac7ce: [Quality 50903034293](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50903034293) چهار Job موفق و دو شکست؛ [Security 50903034305](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50903034305) موفق. تابع return_to_draft قدیمی به‌صورت ناخواسته در رفت و برگشت 20261222020000 وارد شده؛ فایل مؤثر 20261221220000 دارای cheque_source_mutation است. clone ایزوله Aram موفق، اجرای محلی بعدی Timeout. Production فقط‌خواندنی؛ tracker ۸۳، ۵۷ مشترک، ۸۴ فقط مخزن، ۲۶ فقط Production. بازبینی مستقل و ادغام باز.

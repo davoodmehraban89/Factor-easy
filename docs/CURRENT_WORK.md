@@ -2,15 +2,13 @@
 
 > صف واحد اجرا؛ تاریخچه در ادامه حفظ شده است.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۱
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۲
 
 ## ۰. مأموریت فعال موج صفر — آخرین وضعیت PR #382
 
-- درخواست مالک در ۲۰۲۶-۱۲-۲۱: ادامهٔ کار از وضعیت واقعی؛ گزارش فارسی؛ برای اصلاحات عادی شاخه و CI تأیید مجدد گرفته نشود.
-- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate: `863fca794cd2c6d16c6fb4c6adda73a8e0053471`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50895690740` و Security run `50895690704` روی SHA قبلی موفق بودند؛ run جدید `50899351419` در سناریوی real-PG reversal به guard تغییرناپذیری برخورد کرد. این شکست نقص واقعی مسیر reverse است، نه سبز محسوب می‌شود و نه به‌عنوان نقص fixture طبقه‌بندی می‌شود.
-- بازبینی موارد review قبلی: کد و آزمون‌های sync، owner-only destructive RPC، draft-only delete، owner-scoped source reset، reversal counter، organization-scoped queue و rollback موجودند. گیت باقیمانده: regression واقعی PostgreSQL برای reversal در bulk reopen.
-- هیچ Production write، merge یا deploy انجام نشده است. PR باید Draft/HOLD بماند.
+- درخواست مالک ۲۰۲۶-۱۲-۲۲: تحویل پنج‌مرحله‌ای مسیر خرید/چک تا دفتر، تفکیک سه شخص، تبدیل آزمایشی و انتشار مشروط؛ Production فقط خواندنی، ظهرنویسی باز.
+- مبنای کد 93379865003fffde5c134aec5e4694eadd0ac7ce، #382 باز/Draft؛ main 552816015e3fb76dc7420f92247cacebb2fd0460. Quality 50903034293: ۴/۶؛ Security 50903034305: PASS؛ Pages موفق 49866316433 روی main.
+- علت مشترک دو RED: بازتعریف ناخواسته return_to_draft از migration قدیمی در فایل رفت و برگشت 20261222020000. کپی ایزوله Aram ساخته شد، فرمان اصلاح محلی Timeout؛ نتیجه نامعلوم، بدون push.
 
 ## ۱. وضعیت مبنا
 
@@ -18,7 +16,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ candidate `863fca794cd2c6d16c6fb4c6adda73a8e0053471` |
+| #382 | باز، Draft/HOLD؛ مبنای کد `93379865003fffde5c134aec5e4694eadd0ac7ce` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -31,14 +29,12 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (اصلاح guard مسیر reverse)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۲ (رفع بازتعریف ناخواسته)
 
-- آخرین candidate: `863fca794cd2c6d16c6fb4c6adda73a8e0053471`. Quality قبلی `50895690740` و Security قبلی `50895690704` موفق بودند؛ Quality جدید `50899351419` در real-PG reversal شکست واقعی نشان داد.
-- علت: trigger `finora_guard_posted_journal` اجازهٔ تغییر کنترل‌شدهٔ posted→reversed را نمی‌دهد، چون `statusChangedAt` را در diff مجاز حذف نکرده؛ اما allowlist فعلی همچنین server-authoritative binding ندارد.
-- **اولین اقدام:** migration `20261222020000_finora_reverse_transition_guard.sql` بساز. تعریف مؤثر transition در `20261221220000_finora_cheque_workflow_integrity.sql` helper چهارآرگومانی tenant-scoped، update با org/owner، row_count، return reversalVoucherId و GUC مستقل `finora.cheque_source_mutation` را دارد؛ helper قدیمی نیز از قبل revoke شده است. فقط دو تابع guard و transition را با extractor آگاه از delimiter SQL patch کن؛ تابع مجاور `finora_voucher_return_to_draft` نباید وارد migration/rollback شود. GUC تراکنشی voucher+org+actor را در مسیر reverse رسمی set/restore کن و گیت cheque-source را عیناً حفظ کن؛ Trigger علاوه بر trusted current_user، وجود reversal row متناظر در همان org/owner/company/fiscal را تأیید کند و فقط چهار کلید status/reversalVoucherId/reversedAt/statusChangedAt تغییرپذیر باشند.
-- در `voucher_fiscal_workflow_real_pg.sql` direct UPDATE با GUC جعلی توسط authenticated و فراخوانی helper قدیمی از authenticated باید fail شوند؛ مسیر رسمی reverse و سپس submit/review/finalize و bulk reopen باید PASS شود. Draft counter reversal دقیقاً +1؛ bulk result: converted=2, linksCleared=2, sourcesReset=0؛ هر دو draft، sourceType/sourceId معتبر، final counter صفر.
-- Rollback migration و snapshot test اضافه کن؛ `migration-apply-check.mjs` باید هر دو candidate `20261216210000` و `20261222020000` را rollback/reapply کند.
-- پس از PASS، Quality و Security روی SHA نهایی مجدداً اجرا شوند. Production فقط read-only؛ هیچ merge یا deploy انجام نشود. PR #382 Draft/HOLD باقی بماند.
+- مبنای کد 93379865003fffde5c134aec5e4694eadd0ac7ce؛ Quality 50903034293: rollback mismatch و reopen cheque failed (FINORA_CHEQUE_SOURCE_LINKED در spec:602)، Security 50903034305 موفق؛ آخرین مبنای سبز e7c4d25.
+- اصلاح محدود: فایل رفت و برگشت 20261222020000 فقط guard/transition؛ حذف تعریف ناخواسته return_to_draft قدیمی، حفظ تعریف cheque-safe؛ گیت snapshot forward/rollback/reapply بدون تضعیف آزمون یا مجوز.
+- اولین کار قابل اجرا: بررسی وضعیت clone ایزوله Aram بدون بازنویسی فایل؛ اجرای آزمون‌های محلی شکست‌خورده/مرتبط روی محیط دورریختنی. سپس فقط با بازخوانی SHA، یک push منسجم و بررسی Quality/Security exact-head؛ هیچ merge تا بازبینی مستقل.
+- پس از گیت‌ها: reversal و تبدیل dry-run/apply/replay، فرم تا دفتر ۵۰۰/۱۰۰، ورود Pages و late response، تطبیق drift مهاجرت‌ها، داده واقعی فقط خواندنی و خصوصی. #370/#383 بندبه‌بند. Production migration و داده واقعی با مالک.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 
