@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `58903a1b911374632fc3386f0d481f11ec271bf3` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50789024197`: بازگشایی چک و پنج Job دیگر موفق؛ فقط cleanup تست هم‌زمانی شکست خورده و در حال اصلاح است. Security run `50789024214`: Release/QA Safety موفق؛ CodeQL در حال اجرا؛ Dependency Review شرطی Skip.
+- HEAD زنده هنگام بازخوانی: `84554ec6bbd40e0e13e5b70c8262c6acee853e2e` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50789531141` روی SHA دقیق: پنج job دیتابیس موفق، اما `static-quality` در دو آزمون صف بازبینی چک شکست خورد. Security run `50789530999` روی همان SHA موفق؛ Release Safety و CodeQL سبز، Dependency Review به‌علت شرط opt-in skipped.
 - هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `58903a1b911374632fc3386f0d481f11ec271bf3` |
+| #382 | باز، Draft/HOLD؛ HEAD `84554ec6bbd40e0e13e5b70c8262c6acee853e2e` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -30,15 +30,17 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (جایگزین صف‌های قبلی)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (آخرین بازخوانی exact-head)
 
-- HEAD بررسی‌شده: `58903a1b911374632fc3386f0d481f11ec271bf3`؛ #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. Quality `50789024197` در کل شکست؛ Security `50789024214` هنوز کامل نشده.
-- `sale-ledger-stock-integrity`: موفق؛ PostgREST/JWT با `TOTAL 18 | PASS 18 | FAIL 0`، شامل reset دقیق چک، حذف `accountingPostedAt`، حفظ وضعیت بانکی و metadata بازگشایی. migration جدید در زنجیرهٔ کامل اعمال شد.
-- `migration-apply-database`: ۱۳۹/۱۳۹ migration و tracker CLI موفق؛ آزمون توالی LIFO و دو اتصال نیز موفق. teardown در حذف پروفایل کاربران فرعی شکست خورد: هر پروفایل به سازمان bootstrap خودش از طریق `organizations_owner_user_id_fkey` متصل است. تصمیم اصلاح: حساب‌های آزمون و سازمان‌های bootstrap آن‌ها حفظ شوند؛ فقط membership/permission آن‌ها در tenant آزمون، رکوردها، شمارنده و test-mode حذف شوند. رویدادهای audit append-only حفظ می‌شوند؛ هیچ trigger یا FK غیرفعال نمی‌شود.
-- `static-quality`: در زمان ثبت این وضعیت هنوز در حال اجرا؛ بودجهٔ متن محاسبه‌شده ۴۳۰۳/۴۵۰۰ واژه است.
-- Security: Release/QA Safety موفق؛ CodeQL در حال اجرا؛ Dependency Review شرطی Skip.
-- §۲.۳ صف جاری: (۱) حذف پاک‌سازی auth.users/licenses از teardown و assert صفر برای داده‌های mutable tenant؛ (۲) اجرای مجدد concurrency و اطمینان از عبور rollback جدید و آزمون exact schema boundary؛ (۳) تکمیل Quality/Security روی SHA نهایی؛ (۴) ادامهٔ UI→RPC→ledger، مرز کبیسه/منطقه زمانی و برخورد company/fiscal تکراری زیر مالک یکسان؛ (۵) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجهٔ #382؛ #383 پس از تطبیق. #382 تا تکمیل همهٔ گیت‌ها Draft/HOLD می‌ماند.
-- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. شمارش drift Production در این بسته بازخوانی نشده است.
+- HEAD بررسی‌شده: `84554ec6bbd40e0e13e5b70c8262c6acee853e2e`؛ #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Security exact-head run `50789530999`: SUCCESS؛ Release/QA Safety و CodeQL موفق، Dependency Review به‌علت شرط opt-in skipped.
+- Quality exact-head run `50789531141`: FAILURE فقط در `static-quality`. پنج job دیتابیس موفق؛ آزمون مرورگری ۳۲۷ PASS، ۲ FAIL، ۳ SKIP.
+- دو شکست مرورگر در `scripts/accounting-document-workflow.spec.js:1390` (چک inbound/outbound) رخ داد: پس از `jeSubmitUi`، صف `#je-review-queue` هنوز «چیزی در صف نیست» نشان می‌دهد.
+- ریشهٔ شکست صف تأیید شد: `jeTransitionUi` پس از `pullAll` فقط `refreshAllSurfaces` را صدا می‌زند؛ این تابع `renderJournal`/صف‌های سند را رندر نمی‌کند. داده سرور به datastore رسیده، اما DOM صف قدیمی می‌ماند.
+- گیت‌های دیتابیس روی همان SHA: `sale-ledger-stock-integrity` با دفترکل ۲۸/۲۸ و PostgREST/JWT برابر ۱۸/۱۸؛ `migration-apply-database` با ۱۳۹/۱۳۹ و tracker ۱۳۹/۱۳۹؛ concurrency دو اتصال موفق؛ rollback گارد منبع به allowlist قبلی برگشت؛ D1 و identity-wave5a موفق.
+- بازبینی مسیر تغییر وضعیت چک یک شکاف جدا نشان داد: `changeChequeStatus` بعد از RPC فقط آینه محلی را به‌روزرسانی و نماها را رندر می‌کند؛ `pullAll`/رندر ژورنال ندارد. چون `finora_cheque_transition` می‌تواند سند موقت و آرتیکل دفترکل بسازد، گزارش‌های همان نشست ممکن است stale بمانند.
+- صف اجرایی: (۱) افزودن آزمون‌های قرمز CLQ-12/13 برای بازخوانی بعد از RPC و پیام درست هنگام شکست بازخوانی؛ (۲) اصلاح رندر صف در `jeTransitionUi` و readback چک در `changeChequeStatus`؛ (۳) اجرای دوباره Quality/Security روی exact SHA؛ (۴) ادامهٔ مرز کبیسه/منطقه زمانی و برخورد company/fiscal تکراری زیر مالک یکسان؛ (۵) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجهٔ #382؛ سپس #383.
+- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. Desktop Commander آفلاین است؛ هیچ اجرای محلی یا زیرایجنت موازی ادعا نشود.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 

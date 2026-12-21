@@ -43,6 +43,59 @@ function makeWindow(opts = {}) {
   return { sandbox, calls };
 }
 
+function makeOperationsHarness({failPull=false}={}) {
+  const calls = [], alerts = [], snapshots = [];
+  const store = {
+    cheques: [{id:'CHQ-UI-1',ownerUserId:'OWNER-1',companyId:'CO-1',contactId:'CP-1',
+      direction:'inbound',amount:100,status:'registered'}],
+    chequeEvents: [], journalVouchers: [], journalLines: []
+  };
+  const snapshot = stage => snapshots.push({
+    stage, chequeStatus:store.cheques[0]?.status,
+    vouchers:store.journalVouchers.length, lines:store.journalLines.length
+  });
+  const sandbox = {
+    console,
+    document: {getElementById:()=>null,querySelectorAll:()=>[],addEventListener:()=>{}},
+    currentUser: {id:'OWNER-1'},
+    datastore: store,
+    requireWrite: ()=>true,
+    getMyCheques: ()=>store.cheques,
+    getJalaliNumeric: ()=> '1405/12/21',
+    saveDatastore: ()=>calls.push('save'),
+    alert: message=>alerts.push(String(message)),
+    refreshAllSurfaces: ()=>{calls.push('refresh');snapshot('refresh');},
+    renderJournal: ()=>{calls.push('renderJournal');snapshot('journal');},
+    pullAll: async()=>{
+      calls.push('pullAll');
+      if(failPull)throw new Error('read timed out');
+      store.cheques[0].status='deposited';
+      store.cheques[0].journalVoucherId='V1';
+      store.cheques[0].accountingStatus='draft';
+      store.journalVouchers=[{id:'V1',ownerUserId:'OWNER-1',companyId:'CO-1',status:'draft',
+        voucherType:'cheque',sourceType:'cheque_event',sourceId:'CHQ-UI-1:deposited',
+        totalDebit:100,totalCredit:100}];
+      store.journalLines=[
+        {id:'V1-L1',voucherId:'V1',debit:100,credit:0},
+        {id:'V1-L2',voucherId:'V1',debit:0,credit:100}
+      ];
+    },
+    FinoraChequeAdapter: {
+      changeChequeStatus: async(chequeId,to,options)=>{
+        calls.push('rpc');
+        return {ok:true,from:options.from,to,voucherId:'V1'};
+      }
+    }
+  };
+  sandbox.window=sandbox;
+  vm.createContext(sandbox);
+  const ops=fs.readFileSync(path.join(root,'js','operations.js'),'utf8');
+  new vm.Script(ops,{filename:'js/operations.js'}).runInContext(sandbox);
+  calls.length=0;
+  snapshots.length=0;
+  return {sandbox,calls,alerts,store,snapshots};
+}
+
 const goodForm = { direction: 'inbound', sayad_id: '123', amount: 500000, bank: 'ملت', due_date: '1405/08/01' };
 
 async function main() {
@@ -239,6 +292,37 @@ async function main() {
     const disabled = !!m && /\bdisabled\b/.test(m[0]);
     check('CLQ-11', 'فهرست وضعیت در فرم غیرفعال است (کاربر گمان نمی‌کند می‌تواند وضعیت بگذارد)',
       disabled, m ? m[0].slice(0, 60) : 'not found');
+  }
+
+  // CLQ-12: after the server commits a cheque transition, refresh the tenant snapshot
+  // before rendering financial surfaces; the ledger must contain the server-created draft.
+  {
+    const {sandbox,calls,alerts,store,snapshots}=makeOperationsHarness();
+    await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const rpcAt=calls.indexOf('rpc'),pullAt=calls.indexOf('pullAll');
+    const refreshAt=calls.indexOf('refresh'),journalAt=calls.indexOf('renderJournal');
+    const refresh=snapshots.find(x=>x.stage==='refresh');
+    const journal=snapshots.find(x=>x.stage==='journal');
+    const ok=rpcAt>=0&&pullAt>rpcAt&&refreshAt>pullAt&&journalAt>refreshAt
+      &&refresh?.vouchers===1&&refresh?.lines===2
+      &&journal?.vouchers===1&&journal?.lines===2
+      &&store.cheques[0].status==='deposited'&&alerts.length===0;
+    check('CLQ-12','پس از انتقال سروری چک، دفترکل و سندهای تازه پیش از رندر دوباره خوانده می‌شوند',
+      ok,JSON.stringify({calls,refresh,journal,status:store.cheques[0].status,alerts}));
+  }
+
+  // CLQ-13: a successful RPC is not reported as a failed transition if readback fails.
+  // Keep the confirmed status locally and tell the user to refresh, not to repeat the transition.
+  {
+    const {sandbox,calls,alerts,store}=makeOperationsHarness({failPull:true});
+    const result=await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const message=alerts.join(' ');
+    const ok=result?.to==='deposited'&&calls.filter(x=>x==='pullAll').length===1
+      &&store.cheques[0].status==='deposited'&&store.chequeEvents.length===1
+      &&calls.includes('save')&&calls.includes('refresh')&&!calls.includes('renderJournal')
+      &&/سرور/.test(message)&&/تازه‌سازی/.test(message)&&!/تغییر وضعیت انجام نشد/.test(message);
+    check('CLQ-13','شکست بازخوانی پس از RPC موفق، انتقال را ناموفق جلوه نمی‌دهد و مانع تکرار می‌شود',
+      ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
   }
 
   const failed = results.filter((r) => !r.ok);
