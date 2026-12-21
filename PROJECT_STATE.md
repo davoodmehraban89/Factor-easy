@@ -829,3 +829,12 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Previous full Quality and Security remain green on parent `29815582e93021910505d3a832a0d5eadc0278ce`; next run must prove CLQ-15/16 and the voucher browser regression green.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Static quality assertion updated for cache-busted journal UI
+
+- Production fix commit `c7481cc90deca191986cf6143a8591c14a175f63` passed the dedicated cheque adapter tests CLQ-15/16 and the preceding runtime/load-order gates.
+- Quality run `50800243275` failed at `scripts/quality-check.mjs:73` because the static quality script still hard-coded the previous `journal-ui.js?v=20261216-voucher-workflow-scope-v2` URL.
+- Updated the Phase 3 asset assertion to require the current `journal-ui.js?v=20261221-journal-context-flush-v1` and explicitly require all three expected assets: journal-engine, journal-ui, and document-management. CLQ-16 continues to assert the operations.js cache-bust.
+- Five database jobs passed and Security run `50800243313` passed; Real DOM was not reached because static quality stopped early.
+- Next: rerun full Quality, verify the voucher organization-switch browser regression, then continue Jalali calendar validation and same-owner counter-scope test.
+- No Production writes, migration push, merge, or deploy.
+
