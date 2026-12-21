@@ -546,6 +546,19 @@ begin
   if v_matches=0 then raise exception 'FINORA_CHEQUE_NOT_FOUND: %',p_cheque_id; end if;
   if v_matches>1 then raise exception 'FINORA_CHEQUE_ID_AMBIGUOUS'; end if;
 
+  -- Check edit capability before SELECT FOR UPDATE so read-only members receive
+  -- the domain authorization error rather than a low-level table-lock error.
+  select c.owner_id,c.organization_id,c.data
+    into v_owner,v_org,v_data
+    from public.records c
+   where c.collection='cheques' and c.id=p_cheque_id
+     and exists(select 1 from public.organization_members m
+       where m.organization_id=c.organization_id and m.user_id=v_uid and m.status='active');
+  if not found then raise exception 'FINORA_CHEQUE_NOT_FOUND: %',p_cheque_id; end if;
+  if not private.can_access_record(v_org,'cheques',v_owner,v_data,'edit') then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:edit';
+  end if;
+
   select c.owner_id,c.organization_id,coalesce(c.data->>'companyId',''),
          coalesce(c.data->>'status',''),coalesce(c.data->>'direction',''),
          coalesce(nullif(c.data->>'amount','')::numeric,0),c.data
