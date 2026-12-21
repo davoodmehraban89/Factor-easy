@@ -3,6 +3,10 @@
 -- The surrounding transaction is rolled back; no operational rows are touched.
 begin;
 grant select on public.records, public.finora_voucher_events to authenticated;
+-- Fault injection is transaction-local and only for the negative test cases.
+-- No operational triggers or authorization rules are disabled by this test.
+create function pg_temp.finora_test_cancel_write() returns trigger
+language plpgsql as $test$ begin return null; end $test$;
 do $reopen_sequence$
 declare
   v_owner uuid := gen_random_uuid();
@@ -56,6 +60,11 @@ declare
   v_draft text;
   v_final text;
   v_i integer;
+  v_case text;
+  v_expected text;
+  v_fault_voucher text;
+  v_fault_cheque text := 'REOPEN-FAULT-CHEQUE';
+  v_duplicate_cheque text := 'REOPEN-DUPLICATE-CHEQUE';
 begin
   insert into auth.users(id,email)
   values(v_owner,v_owner::text||'@example.test'),
@@ -345,6 +354,101 @@ begin
    where r.owner_id=v_owner and r.organization_id=v_org
      and r.collection='journalVouchers' and r.id=v_nonowner_delete_id;
   if v_delete_count<>1 then raise exception 'FAIL: non-owner delete changed the voucher row'; end if;
+
+
+  -- Corrupt only disposable historical fixtures in rolled-back subtransactions.
+  -- Each real RPC must report its exact domain error; the exception rolls back
+  -- fixture edits and any attempted workflow writes.
+  v_fault_voucher:=v_ids[2];
+  for v_case,v_expected in select * from (values
+    ('scope','FINORA_FINAL_NUMBER_SCOPE_REQUIRED'),
+    ('issue','FINORA_VOUCHER_ISSUE_DATE_REQUIRED'),
+    ('number','FINORA_FINAL_NUMBER_INVALID'),
+    ('counter','FINORA_FINAL_NUMBER_COUNTER_MISSING'),
+    ('counter_conflict','FINORA_COUNTER_VERSION_CONFLICT')
+  ) as cases(kind,expected) loop
+    begin
+      if v_case in ('scope','issue','number') then
+        set local session_replication_role=replica;
+        update public.records r set data=case v_case
+          when 'scope' then r.data-'fiscalYearId'
+          when 'issue' then r.data-'issueDate'-'originalDate'-'date'
+          else r.data||jsonb_build_object('finalNumber','invalid') end
+        where r.organization_id=v_org and r.collection='journalVouchers' and r.id=v_fault_voucher;
+        set local session_replication_role=origin;
+      elsif v_case='counter' then
+        delete from public.finora_voucher_counters
+         where owner_id=v_owner and company_id=v_company and fiscal_year=v_fiscal and kind='final';
+      else
+        create trigger finora_test_cancel_counter before update on public.finora_voucher_counters
+          for each row execute function pg_temp.finora_test_cancel_write();
+      end if;
+      perform set_config('request.jwt.claim.sub',v_owner::text,true);
+      set local role authenticated;
+      perform public.finora_voucher_return_to_draft(v_fault_voucher,'Negative reopen probe');
+      raise exception 'FAIL_EXPECTED: reopen accepted fault %',v_case;
+    exception when others then
+      if sqlerrm<>v_expected then raise exception 'FAIL: expected %, got %',v_expected,sqlerrm; end if;
+    end;
+    reset role;
+    raise notice 'PASS: reopen rejected %',v_expected;
+  end loop;
+  if (select last_value from public.finora_voucher_counters where owner_id=v_owner
+      and company_id=v_company and fiscal_year=v_fiscal and kind='final')<>2 then
+    raise exception 'FAIL: fault injection altered final counter';
+  end if;
+
+  -- Duplicate cheque IDs in two accessible tenants are ambiguous.
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (v_owner,v_org,'cheques',v_duplicate_cheque,jsonb_build_object(
+      'companyId',v_company,'status','registered','direction','received','amount',100)),
+    (v_owner2,v_org2,'cheques',v_duplicate_cheque,jsonb_build_object(
+      'companyId',v_company2,'status','registered','direction','received','amount',100));
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  begin
+    perform public.finora_cheque_transition(v_duplicate_cheque,'deposited',null);
+    raise exception 'FAIL_EXPECTED: ambiguous cheque transitioned';
+  exception when others then
+    if sqlerrm<>'FINORA_CHEQUE_ID_AMBIGUOUS' then raise; end if;
+  end;
+  reset role;
+  -- Seed a linked historical source fixture; invoke real guard as authenticated.
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (v_owner,v_org,'cheques',v_fault_cheque,jsonb_build_object(
+      'companyId',v_company,'status','registered','direction','received','amount',100,
+      'journalVoucherId',v_fault_voucher));
+  grant update on public.records to authenticated;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  begin
+    perform set_config('finora.cheque_source_mutation','transition',true);
+    update public.records set data=data||jsonb_build_object('amount',200)
+      where organization_id=v_org and collection='cheques' and id=v_fault_cheque;
+    raise exception 'FAIL_EXPECTED: linked source amount changed';
+  exception when others then
+    if sqlerrm<>'FINORA_CHEQUE_SOURCE_LINKED' then raise; end if;
+  end;
+  reset role;
+  -- A suppressed source update must roll back the event insertion.
+  begin
+    create trigger finora_test_cancel_cheque before update on public.records
+      for each row when (old.collection='cheques')
+      execute function pg_temp.finora_test_cancel_write();
+    set local role authenticated;
+    perform set_config('request.jwt.claim.sub',v_owner::text,true);
+    perform public.finora_cheque_transition(v_fault_cheque,'deposited',null);
+    raise exception 'FAIL_EXPECTED: cheque transition accepted a missing update';
+  exception when others then
+    if sqlerrm<>'FINORA_CHEQUE_VERSION_CONFLICT' then raise; end if;
+  end;
+  reset role;
+  if exists(select from public.finora_cheque_events where cheque_id=v_fault_cheque)
+     or (select data->>'status' from public.records where organization_id=v_org
+         and collection='cheques' and id=v_fault_cheque)<>'registered' then
+    raise exception 'FAIL: rejected cheque transition left a partial event or source change';
+  end if;
+  raise notice 'PASS: ambiguous cheque, linked source mutation and version conflict fail closed';
 
   raise notice 'PASS: LIFO reopen, counter lock, re-finalization number 2, immutable ref/draft and audit';
   raise notice 'PASS: second organization/company/prior year LIFO and fiscal grace are isolated';
