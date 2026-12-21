@@ -363,12 +363,15 @@ s5.pullAll = async () => {
   if (queueTransition?.id === 'Q2' && queueTransition.action === 'review')
     s5.datastore.journalVouchers.find(v => v.id === 'Q2').status = 'reviewed';
 };
+let journalRenderCount=0;
+s5.renderJournal=()=>{journalRenderCount++;};
 const queueTransitionOk = await s5.jeReviewUi('Q2');
 check('CL-QUEUE-05', 'اقدام صف فقط از RPC سرور عبور می‌کند و وضعیت پس از بازخوانی تغییر می‌کند',
   queueTransitionOk === true && queueTransition?.id === 'Q2'
   && queueTransition.action === 'review' && queueTransition.reason === 'بازبینی شد'
   && statusAtRpc === 'submitted'
-  && s5.datastore.journalVouchers.find(v => v.id === 'Q2').status === 'reviewed',
+  && s5.datastore.journalVouchers.find(v => v.id === 'Q2').status === 'reviewed'
+  && journalRenderCount === 1,
   `rpc=${JSON.stringify(queueTransition)} statusAtRpc=${statusAtRpc} final=${s5.datastore.journalVouchers.find(v=>v.id==='Q2')?.status}`);
 
 // ---------- ۱۱) نمایش هر دو تاریخ ----------

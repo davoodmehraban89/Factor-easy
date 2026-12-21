@@ -788,3 +788,10 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Next implementation must flush pending writes before `finora_cheque_transition`; after RPC success, `pullAll` and render authoritative state. If readback fails, retain only the in-memory confirmed mirror and warn to refresh; do not schedule generic sync.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Fix the journal-render test harness
+
+- Quality run `50793178359` reached the existing `CL-QUEUE-05` unit contract and failed because the new production rerender called the real `renderJournal` inside a non-browser VM sandbox. That sandbox has no `.main-surface` element, so `ensureJournalView` cannot construct the journal view.
+- This is a test-harness limitation, not evidence that the production render is wrong. The unit test now stubs `renderJournal` and asserts it is invoked once; real DOM behavior remains covered by Playwright.
+- CLQ-12/13/14 have not yet been reached in CI because this earlier unit gate stopped execution. The next run must reach them and confirm the expected red state before the final code adjustment.
+- No Production writes, migration push, merge, or deploy.
+

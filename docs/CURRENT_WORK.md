@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `8598e2124dc579e5bba3ab67b9c39f6c66331caa` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50792830398` روی SHA دقیق: queued/pending؛ Security run `50792830345` روی همان SHA: in_progress/pending.
+- HEAD زنده هنگام بازخوانی: `180918478211c52fc7f05733616788b3c21b9d1b` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50793178359` روی SHA دقیق: پنج job دیتابیس موفق؛ `static-quality` در آزمون CL-QUEUE-05 متوقف شد، چون sandbox بدون DOM واقعی `renderJournal` را اجرا کرد. Security run `50793178265` روی همان SHA موفق.
 - هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `8598e2124dc579e5bba3ab67b9c39f6c66331caa` |
+| #382 | باز، Draft/HOLD؛ HEAD `180918478211c52fc7f05733616788b3c21b9d1b` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -30,15 +30,15 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (گیت دوم TDD: حفاظت از تغییرات معلق)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (اصلاح sandbox آزمون صف)
 
-- HEAD فعلی: `8598e2124dc579e5bba3ab67b9c39f6c66331caa`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- red قبلی: Quality `50791803069`، CLQ-12/13 با ترتیب `rpc → save → refresh` شکست خوردند؛ Security `50791803090` موفق.
-- اصلاح UI فعلی در `8598e212`: readback چک پس از RPC و رندر دوباره ژورنال پس از انتقال سند. Quality `50792830398` و Security `50792830345` روی این SHA در حال اجرا/جمع‌بندی‌اند.
-- بازبینی عمیق‌تر نشان داد `pullAll` در `organization-rbac.js` کل `datastore` را با snapshot تازه جایگزین می‌کند و پیش از آن flush انجام نمی‌دهد. همچنین `saveDatastore` فقط `syncPending` را فعال و `runSync` زمان‌بندی می‌کند؛ پس پس از RPC سروری نباید برای آینهٔ محلی فراخوانی شود.
-- گیت TDD بعدی: CLQ-12/13 اکنون flush قبل از RPC و نبود save عمومی پس از RPC را هم الزام می‌کنند؛ CLQ-14 شکست flush را می‌آزماید و باید ثابت کند RPC اجرا نمی‌شود. ابتدا این سه آزمون روی head فعلی red شوند، سپس کد اصلاح شود.
-- گیت‌های بعدی پس از سبزشدن UI: اعتبارسنجی واقعی Jalali برای 1403/12/30 و رد 1404/12/30/ماه و روز نامعتبر؛ مرز نیمه‌شب Asia/Tehran؛ آزمون `FINORA_COUNTER_SCOPE_AMBIGUOUS` با دو سازمان متعلق به یک مالک و company/fiscal تکراری.
-- هیچ Production write، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. Desktop Commander آفلاین است؛ هیچ اجرای محلی یا زیرایجنت موازی ادعا نشود.
+- HEAD فعلی: `180918478211c52fc7f05733616788b3c21b9d1b`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50793178359`: پنج job دیتابیس موفق؛ `static-quality` در `CL-QUEUE-05` متوقف شد. ریشهٔ آن harness است: sandbox عنصر `.main-surface` ندارد، بنابراین `renderJournal` واقعی هنگام ساخت view خطا می‌دهد. آزمون باید `renderJournal` را stub کند و تعداد فراخوانی را assert کند؛ تست مرورگر واقعی همچنان DOM واقعی را می‌سنجد.
+- Security run `50793178265`: SUCCESS.
+- CLQ-12/13/14 در همان اجرای Quality هنوز اجرا نشدند، چون گیت قبلی زودتر fail شد. پس از اصلاح harness، CI باید به گیت cheque client برسد و red مورد انتظار را برای flush/save/readback نشان دهد.
+- کد تولید فعلی در `8598e212` هنوز نیازمند تکمیل است: flush قبل از RPC، حذف `saveDatastore` پس از RPC و حفظ فقط آینهٔ درون‌حافظه‌ای در شکست readback.
+- گیت‌های بعدی: اعتبارسنجی Jalali برای leap-day/تاریخ نامعتبر و مرز Asia/Tehran؛ آزمون same-owner duplicate company/fiscal برای `FINORA_COUNTER_SCOPE_AMBIGUOUS`.
+- هیچ Production write، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. Desktop Commander آفلاین است.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 
