@@ -46,6 +46,20 @@ const readOnlyToken = signJwt({
   exp: now + 3600
 }, jwtSecret);
 
+const reviewerId=randomUUID(), finalizerId=randomUUID();
+const reviewerMemberId=randomUUID(), finalizerMemberId=randomUUID();
+dbScalar(`insert into auth.users(id,email) values
+  ('${reviewerId}','${reviewerId}@example.test'),
+  ('${finalizerId}','${finalizerId}@example.test');
+insert into public.organization_members(id,organization_id,user_id) values
+  ('${reviewerMemberId}','${companyId}','${reviewerId}'),
+  ('${finalizerMemberId}','${companyId}','${finalizerId}');
+insert into public.member_module_permissions(organization_id,member_id,module_key,capabilities,scope_type) values
+  ('${companyId}','${reviewerMemberId}','accounting',array['read','review'],'organization'),
+  ('${companyId}','${finalizerMemberId}','accounting',array['read','finalize'],'organization');`);
+const reviewerToken=signJwt({sub:reviewerId,role:'authenticated',aud:'authenticated',iat:now,exp:now+3600},jwtSecret);
+const finalizerToken=signJwt({sub:finalizerId,role:'authenticated',aud:'authenticated',iat:now,exp:now+3600},jwtSecret);
+
 async function rpc(name, args, authToken = token) {
   const response = await fetch(`${baseUrl}/rpc/${name}`, {
     method: 'POST',
@@ -262,11 +276,13 @@ const resolveChequeAccount = (role) => {
 seedRecord('dimensionTypes',dimensionType,{id:dimensionType,companyId,code:'COUNTERPARTY',
   title:'PostgREST cheque counterparty',active:true,sourceEntity:'contact',maxDepth:1});
 
-async function registerCheque(direction,amount) {
+async function registerCheque(direction,amount,existingContactId=null) {
   const chequeId='POSTGREST-CHEQUE-'+direction+'-'+randomUUID();
-  const contactId='POSTGREST-CP-'+direction+'-'+randomUUID();
+  const contactId=existingContactId||'POSTGREST-CP-'+direction+'-'+randomUUID();
   seedRecord('dimensionValues',contactId,{id:contactId,companyId,dimensionTypeId:dimensionType,
     title:'PostgREST cheque contact '+direction,active:true,depth:1,postable:true});
+  seedRecord('contacts',contactId,{id:contactId,companyId,name:'PostgREST cheque contact '+direction,
+    displayName:'PostgREST cheque contact '+direction,active:true,type:'person'});
   seedRecord('cheques',chequeId,{id:chequeId,companyId,fiscalYearId,direction,
     contactId,amount,date:'1405/02/01',status:'registered'});
   const [first,second]=await Promise.all([
@@ -343,7 +359,7 @@ async function registerCheque(direction,amount) {
   const sourceState=readSourceState();
   assert.ok(sourceState.startsWith(`${first.body.voucherId}|draft|draft|`),
     `cheque idempotent retry lost the source link: ${sourceState}`);
-  return {chequeId,voucherId:first.body.voucherId};
+  return {chequeId,voucherId:first.body.voucherId,contactId};
 }
 const inboundCheque = await registerCheque('inbound',1500);
 const inboundChequeId = inboundCheque.chequeId;
@@ -425,6 +441,101 @@ assert.equal(linkedChequeAmount,1500,'rejected sync update changed the linked ch
 assert.equal(linkedVoucherTotals,'1500|1500','rejected sync update changed the linked voucher lines');
 console.log('PASS PostgREST/JWT: organization sync cannot mutate a cheque after voucher linkage');
 
+// End-to-end counterparty test: posted payable 500 + draft outbound cheque 100.
+const cheque100=await registerCheque('outbound',100);
+const contactId100=cheque100.contactId;
+const payableControlId=resolveChequeAccount('counterpartyPayable');
+const expenseCode='6101';
+let expenseAccountId=dbScalar(`select id from public.records where owner_id='${ownerId}'
+  and organization_id='${companyId}' and collection='accounts' and data->>'code'='${expenseCode}' limit 1`);
+if(!expenseAccountId){
+  expenseAccountId='POSTGREST-EXPENSE-'+randomUUID();
+  seedRecord('accounts',expenseAccountId,{id:expenseAccountId,companyId,code:expenseCode,
+    title:'PostGREST test expense',active:true,postingAllowed:true,accountType:'expense',nature:'debit'});
+}
+const debtVoucherId='POSTGREST-DEBT-500-'+randomUUID();
+const debtDebitLineId=debtVoucherId+'-D';
+const debtCreditLineId=debtVoucherId+'-C';
+const debtDimensionId=debtVoucherId+'-DIM';
+const issueDate=dbScalar('select public.finora_jalali_date(current_date)');
+dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
+ values('${ownerId}','${companyId}','journalVouchers','${debtVoucherId}',
+ jsonb_build_object('id','${debtVoucherId}','companyId','${companyId}','fiscalYearId','${fiscalYearId}',
+ 'date','${issueDate}','issueDate','${issueDate}','status','draft','voucherType','manual',
+ 'sourceType','manual','sourceId','','createdBy','${ownerId}','totalDebit',500,'totalCredit',500,
+ 'description','PostgREST payable 500 before cheque 100'));
+insert into public.records(owner_id,organization_id,collection,id,data) values
+ ('${ownerId}','${companyId}','journalLines','${debtDebitLineId}',
+  jsonb_build_object('companyId','${companyId}','voucherId','${debtVoucherId}','lineNo',1,
+    'accountId','${expenseAccountId}','debit',500,'credit',0,'description','Payable expense')),
+ ('${ownerId}','${companyId}','journalLines','${debtCreditLineId}',
+  jsonb_build_object('companyId','${companyId}','voucherId','${debtVoucherId}','lineNo',2,
+    'accountId','${payableControlId}','debit',0,'credit',500,'description','Counterparty payable'));
+insert into public.records(owner_id,organization_id,collection,id,data)
+ values('${ownerId}','${companyId}','journalLineDimensions','${debtDimensionId}',
+  jsonb_build_object('companyId','${companyId}','journalLineId','${debtCreditLineId}',
+    'dimensionTypeId','${dimensionType}','dimensionValueId','${contactId100}','amount',500));
+select set_config('request.jwt.claim.sub','${ownerId}',true);
+select public.finora_voucher_assign_numbers('${debtVoucherId}');`);
+
+const debtSubmit=await rpc('finora_voucher_transition',{p_voucher_id:debtVoucherId,p_action:'submit',p_reason:'Submit payable 500'});
+assert.equal(debtSubmit.status,200,`debt submit failed: ${JSON.stringify(debtSubmit.body)}`);
+const debtReview=await rpc('finora_voucher_transition',{p_voucher_id:debtVoucherId,p_action:'review',p_reason:'Review payable 500'},reviewerToken);
+assert.equal(debtReview.status,200,`debt review failed: ${JSON.stringify(debtReview.body)}`);
+const debtFinalize=await rpc('finora_voucher_transition',{p_voucher_id:debtVoucherId,p_action:'finalize',p_reason:'Finalize payable 500'},finalizerToken);
+assert.equal(debtFinalize.status,200,`debt finalize failed: ${JSON.stringify(debtFinalize.body)}`);
+
+const balanceWithDraft=()=>JSON.parse(dbScalar(`select row_to_json(x)::text from public.finora_counterparty_balance(
+  '${ownerId}'::uuid,'${companyId}','${contactId100}',true) x`));
+const balanceFinalOnly=()=>JSON.parse(dbScalar(`select row_to_json(x)::text from public.finora_counterparty_balance(
+  '${ownerId}'::uuid,'${companyId}','${contactId100}',false) x`));
+const beforeWithDraft=balanceWithDraft();
+const beforeFinalOnly=balanceFinalOnly();
+assert.equal(Number(beforeWithDraft.total_debit),100,`draft-inclusive payable debit mismatch: ${JSON.stringify(beforeWithDraft)}`);
+assert.equal(Number(beforeWithDraft.total_credit),500,`draft-inclusive payable credit mismatch: ${JSON.stringify(beforeWithDraft)}`);
+assert.equal(Number(beforeWithDraft.balance),-400,`draft-inclusive payable balance must be 400 credit: ${JSON.stringify(beforeWithDraft)}`);
+assert.equal(Number(beforeFinalOnly.total_debit),0,`final-only payable debit must exclude draft cheque: ${JSON.stringify(beforeFinalOnly)}`);
+assert.equal(Number(beforeFinalOnly.total_credit),500,`final-only payable credit mismatch: ${JSON.stringify(beforeFinalOnly)}`);
+assert.equal(Number(beforeFinalOnly.balance),-500,`final-only payable balance must be 500 credit: ${JSON.stringify(beforeFinalOnly)}`);
+
+const contactDirectoryCount=Number(dbScalar(`select count(*) from public.records where owner_id='${ownerId}'
+  and organization_id='${companyId}' and collection='contacts' and id='${contactId100}'`));
+const contactDimensionCount=Number(dbScalar(`select count(*) from public.records where owner_id='${ownerId}'
+  and organization_id='${companyId}' and collection='dimensionValues' and id='${contactId100}'`));
+const debtDimensionCount=Number(dbScalar(`select count(*) from public.records where owner_id='${ownerId}'
+  and organization_id='${companyId}' and collection='journalLineDimensions'
+  and data->>'journalLineId'='${debtCreditLineId}' and data->>'dimensionValueId'='${contactId100}'`));
+assert.equal(contactDirectoryCount,1,'contact directory and counterparty dimension do not identify the same person');
+assert.equal(contactDimensionCount,1,'counterparty dimension value is missing');
+assert.equal(debtDimensionCount,1,'posted debt voucher is not dimensioned to the same contact');
+
+const chequeSubmit=await rpc('finora_voucher_transition',{p_voucher_id:cheque100.voucherId,p_action:'submit',p_reason:'Submit outbound cheque 100'});
+assert.equal(chequeSubmit.status,200,`cheque voucher submit failed: ${JSON.stringify(chequeSubmit.body)}`);
+const chequeReview=await rpc('finora_voucher_transition',{p_voucher_id:cheque100.voucherId,p_action:'review',p_reason:'Review outbound cheque 100'},reviewerToken);
+assert.equal(chequeReview.status,200,`cheque voucher review failed: ${JSON.stringify(chequeReview.body)}`);
+const chequeFinalize=await rpc('finora_voucher_transition',{p_voucher_id:cheque100.voucherId,p_action:'finalize',p_reason:'Finalize outbound cheque 100'},finalizerToken);
+assert.equal(chequeFinalize.status,200,`cheque voucher finalize failed: ${JSON.stringify(chequeFinalize.body)}`);
+
+const afterWithDraft=balanceWithDraft();
+const afterFinalOnly=balanceFinalOnly();
+assert.equal(Number(afterWithDraft.total_debit),100,`final draft-inclusive debit mismatch: ${JSON.stringify(afterWithDraft)}`);
+assert.equal(Number(afterWithDraft.total_credit),500,`final draft-inclusive credit mismatch: ${JSON.stringify(afterWithDraft)}`);
+assert.equal(Number(afterWithDraft.balance),-400,`final draft-inclusive balance must remain 400 credit: ${JSON.stringify(afterWithDraft)}`);
+assert.equal(Number(afterFinalOnly.total_debit),100,`final-only debit must include posted cheque: ${JSON.stringify(afterFinalOnly)}`);
+assert.equal(Number(afterFinalOnly.total_credit),500,`final-only credit mismatch: ${JSON.stringify(afterFinalOnly)}`);
+assert.equal(Number(afterFinalOnly.balance),-400,`final-only payable balance must be 400 credit: ${JSON.stringify(afterFinalOnly)}`);
+const chequeSourceState=dbScalar(`select coalesce(data->>'accountingStatus','')||'|'||coalesce(data->>'documentStatus','')||'|'||
+  coalesce(data->>'journalVoucherId','') from public.records where owner_id='${ownerId}'
+  and organization_id='${companyId}' and collection='cheques' and id='${cheque100.chequeId}'`);
+assert.equal(chequeSourceState,`posted|posted|${cheque100.voucherId}`,
+  `finalized cheque source was not synchronized to the voucher: ${chequeSourceState}`);
+const chequeSourceVoucherCount=Number(dbScalar(`select count(*) from public.records where owner_id='${ownerId}'
+  and organization_id='${companyId}' and collection='journalVouchers'
+  and data->>'sourceId'='${cheque100.chequeId}:registration'`));
+assert.equal(chequeSourceVoucherCount,1,'idempotent cheque retry created more than one voucher');
+console.log('PASS PostgREST/JWT: payable 500 + draft cheque 100 shows 400 provisional and 500 posted; after finalization both are 400');
+console.log('PASS PostgREST/JWT: contact directory, dimension and counterparty ledger agree; cheque retry remains idempotent');
+
 await registerCheque('outbound',900);
 console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
-console.log('TOTAL 12 | PASS 11 | KNOWN_BLOCKERS 1 | FAIL 0');
+console.log('TOTAL 14 | PASS 13 | KNOWN_BLOCKERS 1 | FAIL 0');
