@@ -86,16 +86,22 @@
   }
 
   // آیا این چک ویرایش آزاد دارد؟ پس از تعیین‌تکلیف، هیچ.
-  function isChequeEditable(status) {
-    return !status || status === 'registered';
+  function isChequeEditable(value) {
+    const record = value && typeof value === 'object' ? value : {status:value};
+    // پس از ساخت سند موقت، مبلغ/طرف‌حساب/سررسید در سند ثبت‌شده نیز منعکس است؛
+    // تا وقتی RPC ویرایش سند وجود ندارد، تغییر یا حذف منبع باید fail-closed باشد.
+    if (record.journalVoucherId || record.journal_voucher_id
+        || record.accountingStatus || record.documentStatus
+        || record.accounting_status || record.document_status) return false;
+    return !record.status || record.status === 'registered';
   }
 
   // فیلدهایی که ویرایششان وضعیت را تغییر نمی‌دهد و مجاز است
   const EDITABLE_FIELDS = ['contactId', 'contactName', 'sayad_id', 'bank', 'amount', 'due_date'];
 
   function applyEditableFields(record, form) {
-    if (!isChequeEditable(record.status)) {
-      throw new Error('FINORA_CHEQUE_LOCKED: چک تعیین‌تکلیف‌شده قابل بازنویسی نیست');
+    if (!isChequeEditable(record)) {
+      throw new Error('FINORA_CHEQUE_LOCKED: چک دارای سند یا تعیین‌تکلیف‌شده قابل بازنویسی نیست');
     }
     const out = Object.assign({}, record);
     for (const f of EDITABLE_FIELDS) {
