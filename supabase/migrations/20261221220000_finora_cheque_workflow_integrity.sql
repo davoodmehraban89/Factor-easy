@@ -162,7 +162,21 @@ begin
     raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN';
   end if;
   if v_rec.source_type='cheque_event' then
-    if v_rec.source_id !~ '^[^:]+:registration  if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
+    if v_rec.source_id !~ '^[^:]+:registration$'
+       or coalesce(v_rec.voucher_type,'')<>'cheque' or v_rec.is_reversal then
+      raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID';
+    end if;
+    perform 1 from public.records c
+     where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
+       and c.collection='cheques' and c.id=split_part(v_rec.source_id,':',1)
+       and c.data->>'companyId'=v_rec.company
+       and c.data->>'journalVoucherId'=p_voucher_id
+     for update;
+    if not found then raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID'; end if;
+    if p_action='reverse' then raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN'; end if;
+  end if;
+
+  if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
      or (v_rec.voucher_type='reversal') is distinct from v_rec.is_reversal
      or (v_rec.is_reversal and v_rec.source_id='') then
     raise exception 'FINORA_REVERSAL_VOUCHER_INVALID';
