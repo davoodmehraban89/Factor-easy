@@ -9,14 +9,14 @@ as $fn$
 declare
   old_status text := old.data->>'status';
   new_status text;
-  v_reopen_token text := pg_catalog.current_setting('finora.voucher_reopen',true);
   v_trusted_reopen boolean := current_user in ('postgres','supabase_admin','supabase_migrations_admin')
-    and (
-      v_reopen_token = 'single:' || old.id || ':' || coalesce(auth.uid()::text,'')
-      or v_reopen_token = 'bulk:' || old.organization_id::text || ':' || coalesce(auth.uid()::text,'')
-    );
+    and pg_catalog.current_setting('finora.voucher_reopen',true)='on';
+  v_actor text := coalesce(auth.uid()::text,'');
+  v_actor_reopen boolean := coalesce(pg_catalog.current_setting('finora.voucher_reopen_authorized',true),'')
+    = old.id||':'||coalesce(auth.uid()::text,'');
   v_reopen_keys text[] := array[
     'status','finalNumber','postedAt','postedBy','reviewedBy','finalizedBy',
+    'finalizedAt','officialDate','adjustmentApprovedBy','statusReason','date',
     'returnedToDraftAt','returnedToDraftBy','reopenedAt','reopenedBy','statusChangedAt',
     'reversalVoucherId','reversedAt','reversalOf','correctionReversalId'
   ]::text[];
@@ -39,13 +39,21 @@ begin
     return new;
   end if;
 
-  -- Only owner-guarded SECURITY DEFINER reopen RPCs may cross posted -> draft.
-  -- A user-set GUC alone is insufficient: current_user must be a trusted DB owner.
-  if v_trusted_reopen
-     and new_status='draft'
+  -- Bulk reopen remains restricted to trusted SECURITY DEFINER owner workflows.
+  -- Single reopen is bound to the exact voucher and JWT actor, not a generic GUC.
+  if new_status='draft'
      and nullif(old.data->>'finalNumber','') is not null
      and nullif(new.data->>'finalNumber','') is null
-     and (old.data - v_reopen_keys) is not distinct from (new.data - v_reopen_keys) then
+     and (old.data - v_reopen_keys) is not distinct from (new.data - v_reopen_keys)
+     and (
+       v_trusted_reopen
+       or (
+         v_actor_reopen
+         and v_actor<>''
+         and new.data->>'returnedToDraftBy'=v_actor
+         and coalesce(new.data->>'returnedToDraftAt','')<>''
+       )
+     ) then
     return new;
   end if;
 
@@ -53,6 +61,7 @@ begin
   raise exception 'posted/reversed journal voucher is immutable';
 end
 $fn$;
+
 
 create or replace function public.finora_voucher_return_to_draft(
   p_voucher_id text,p_reason text)
@@ -96,6 +105,7 @@ begin
          coalesce(r.data->>'companyId','') company,
          coalesce(r.data->>'fiscalYearId','') fiscal_year,
          coalesce(r.data->>'finalNumber','') final_number,
+         coalesce(nullif(r.data->>'issueDate',''),nullif(r.data->>'originalDate',''),nullif(r.data->>'date','')) issue_date,
          coalesce(r.data->>'status','') status,
          coalesce(r.data->>'sourceType','') source_type,
          coalesce(r.data->>'sourceId','') source_id
@@ -122,35 +132,9 @@ begin
   if coalesce(v_rec.company,'')='' or coalesce(v_rec.fiscal_year,'')='' then
     raise exception 'FINORA_FINAL_NUMBER_SCOPE_REQUIRED';
   end if;
-  if v_rec.final_number !~ '^[0-9]+
-
-  update public.records
-     set data=(data-'finalNumber'-'postedAt'-'postedBy'-'reviewedBy'-'finalizedBy')
-       || jsonb_build_object('status','draft','returnedToDraftAt',now(),
-          'returnedToDraftBy',v_uid,'statusChangedAt',now())
-   where collection='journalVouchers' and id=p_voucher_id
-     and owner_id=v_rec.row_owner and organization_id=v_rec.org;
-  get diagnostics v_rows=row_count;
-  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
-  perform pg_catalog.set_config('finora.voucher_reopen',coalesce(v_prev_reopen,''),true);
-
-  if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
-    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_rec.row_owner,v_rec.company,v_uid);
-    if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
-  end if;
-
-  insert into public.finora_voucher_events
-    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
-  values (v_rec.row_owner,v_rec.company,p_voucher_id,'posted','draft','return_to_draft',btrim(p_reason),v_uid);
-
-  insert into public.finora_voucher_events
-    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
-  values (v_rec.row_owner,v_rec.company,p_voucher_id,'posted','draft','snapshot',v_snapshot::text,v_uid);
-
-  return jsonb_build_object('ok',true,'voucherId',p_voucher_id,'to','draft',
-    'sourceReset',v_source_reset,'snapshotBytes',length(v_snapshot::text));
-end $$; then
-    raise exception 'FINORA_FINAL_NUMBER_NOT_LATEST';
+  if coalesce(v_rec.issue_date,'')='' then raise exception 'FINORA_VOUCHER_ISSUE_DATE_REQUIRED'; end if;
+  if coalesce(v_rec.final_number,'') !~ '^[0-9]+$' then
+    raise exception 'FINORA_FINAL_NUMBER_INVALID';
   end if;
 
   -- Same counter row as finalization: lock, inspect the tail, then decrement.
@@ -180,37 +164,23 @@ end $$; then
      and r.data->>'companyId'=v_rec.company
      and r.data->>'fiscalYearId'=v_rec.fiscal_year
      and r.data->>'status' in ('posted','reversed')
-     and nullif(r.data->>'finalNumber','') ~ '^[0-9]+
-
-  update public.records
-     set data=(data-'finalNumber'-'postedAt'-'postedBy'-'reviewedBy'-'finalizedBy')
-       || jsonb_build_object('status','draft','returnedToDraftAt',now(),
-          'returnedToDraftBy',v_uid,'statusChangedAt',now())
-   where collection='journalVouchers' and id=p_voucher_id
-     and owner_id=v_rec.row_owner and organization_id=v_rec.org;
-  get diagnostics v_rows=row_count;
-  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
-
-  if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
-    v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_rec.row_owner,v_rec.company,v_uid);
-    if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
-  end if;
-
-  insert into public.finora_voucher_events
-    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
-  values (v_rec.row_owner,v_rec.company,p_voucher_id,'posted','draft','return_to_draft',btrim(p_reason),v_uid);
-
-  insert into public.finora_voucher_events
-    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
-  values (v_rec.row_owner,v_rec.company,p_voucher_id,'posted','draft','snapshot',v_snapshot::text,v_uid);
-
-  return jsonb_build_object('ok',true,'voucherId',p_voucher_id,'to','draft',
-    'sourceReset',v_source_reset,'snapshotBytes',length(v_snapshot::text));
-end $$;;
+     and coalesce(r.data->>'finalNumber','') ~ '^[0-9]+$';
 
   if v_counter is null or v_max_final is null
      or v_counter<>v_max_final or v_rec.final_number::integer<>v_counter then
     raise exception 'FINORA_FINAL_NUMBER_NOT_LATEST';
+  end if;
+
+  -- Lock and validate a cheque source before changing either side of the link.
+  if v_rec.source_type='cheque_event' then
+    perform 1 from public.records c
+     where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
+       and c.collection='cheques'
+       and c.id=regexp_replace(v_rec.source_id, ':[^:]+$', '')
+       and c.data->>'companyId'=v_rec.company
+       and c.data->>'journalVoucherId'=p_voucher_id
+     for update;
+    if not found then raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID'; end if;
   end if;
 
   v_snapshot := public.finora_voucher_snapshot(p_voucher_id,v_rec.org,v_rec.row_owner);
@@ -222,17 +192,19 @@ end $$;;
   get diagnostics v_counter_rows=row_count;
   if v_counter_rows<>1 then raise exception 'FINORA_COUNTER_VERSION_CONFLICT'; end if;
 
-  v_prev_reopen := pg_catalog.current_setting('finora.voucher_reopen',true);
-  perform pg_catalog.set_config('finora.voucher_reopen','single:' || p_voucher_id || ':' || v_uid::text,true);
+  v_prev_reopen := pg_catalog.current_setting('finora.voucher_reopen_authorized',true);
+  perform pg_catalog.set_config('finora.voucher_reopen_authorized',p_voucher_id||':'||v_uid::text,true);
 
   update public.records
-     set data=(data-'finalNumber'-'postedAt'-'postedBy'-'reviewedBy'-'finalizedBy')
-       || jsonb_build_object('status','draft','returnedToDraftAt',now(),
-          'returnedToDraftBy',v_uid,'statusChangedAt',now())
+     set data=(data-'finalNumber'-'postedAt'-'postedBy'-'reviewedBy'-'finalizedBy'
+               -'finalizedAt'-'officialDate'-'adjustmentApprovedBy'-'statusReason'-'date')
+       || jsonb_build_object('status','draft','date',v_rec.issue_date,
+          'returnedToDraftAt',now(),'returnedToDraftBy',v_uid,'statusChangedAt',now())
    where collection='journalVouchers' and id=p_voucher_id
      and owner_id=v_rec.row_owner and organization_id=v_rec.org;
   get diagnostics v_rows=row_count;
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+  perform pg_catalog.set_config('finora.voucher_reopen_authorized',coalesce(v_prev_reopen,''),true);
 
   if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
     v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_rec.row_owner,v_rec.company,v_uid);
@@ -248,8 +220,15 @@ end $$;;
   values (v_rec.row_owner,v_rec.company,p_voucher_id,'posted','draft','snapshot',v_snapshot::text,v_uid);
 
   return jsonb_build_object('ok',true,'voucherId',p_voucher_id,'to','draft',
+    'releasedFinalNumber',v_rec.final_number::integer,'counterAfter',v_rec.final_number::integer-1,
     'sourceReset',v_source_reset,'snapshotBytes',length(v_snapshot::text));
 end $$;
+
+
+comment on function public.finora_guard_posted_journal() is
+  'Immutable posted journal guard; bulk reopen remains trusted-owner only and single reopen is bound to the exact voucher and JWT actor.';
+comment on function public.finora_voucher_return_to_draft(text,text) is
+  'Owner-only test-mode reopen; locks the final counter, permits only LIFO release, restores issue date, preserves temporary/reference numbers and immutable audit.';
 
 create or replace function public.finora_reopen_all_posted(
   p_organization uuid,
