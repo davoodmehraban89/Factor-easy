@@ -7,9 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین وضعیت PR #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: ادامهٔ کار از وضعیت واقعی؛ گزارش فارسی؛ برای اصلاحات عادی شاخه و CI تأیید مجدد گرفته نشود.
-- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate ثبت‌شده: `998df85984cf11d850902df7189537e24ea6192b`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50891250775`: migration-apply-database شکست خورد؛ علت جدید `FINORA_VOUCHER_BORN_POSTED` در Fixture سازمان دوم، نه خطای مجوز. Security run `50891250860` موفق است. سه Job دیگر Quality موفق و دو Job هنوز در حال اجرا بودند.
-- اصلاح قبلی مجوز مؤثر بود: سازمان دوم از Auth bootstrap و license مستقل ساخته شد و افزودن عضو با seat guard معتبر عبور کرد.
+- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate: `92edc7961a45fb901df1ff4aa8d4e0b90f11c297`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50893640577`: migration apply/tracker، LIFO، concurrency و Fixture واقعی چندسازمانی موفق؛ تنها RED این Job در اعتبارسنجی تقویم جلالی است. Security run `50893640433` موفق. چهار Job دیگر Quality موفق و static-quality هنگام snapshot هنوز running بود.
 - هیچ Production write، merge یا deploy انجام نشده است. PR باید Draft/HOLD بماند.
 
 ## ۱. وضعیت مبنا
@@ -18,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ code/test candidate `998df85984cf11d850902df7189537e24ea6192b` |
+| #382 | باز، Draft/HOLD؛ code/test candidate `92edc7961a45fb901df1ff4aa8d4e0b90f11c297` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -31,14 +30,13 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (ساخت سند دوم از workflow رسمی)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (پیاده‌سازی اعتبارسنجی واقعی تقویم جلالی)
 
-- آخرین code/test candidate: `998df85984cf11d850902df7189537e24ea6192b`؛ PR #382 باز و Draft/HOLD.
-- Quality `50891250775`: migration apply و tracker موفق؛ LIFO/concurrency قبلی از این Job عبور کردند؛ Fixture از seat/license guard عبور کرد، اما در درج مستقیم سند دوم با وضعیت posted به `FINORA_VOUCHER_BORN_POSTED` برخورد کرد. سه Job دیگر Quality موفق و دو Job هنگام snapshot هنوز running بودند. Security `50891250860`: SUCCESS.
-- **اولین اقدام قابل اجرا:** Fixture در `supabase/tests/voucher_fiscal_workflow_real_pg.sql` را به گردش واقعی تبدیل کن: مالک مستقل سازمان دوم با license مستقل؛ preparer و reviewer عضو فعال؛ owner سازمان دوم finalizer؛ ظرفیت سه seat؛ company/fiscal/accounts tenant دوم با همان owner/company/fiscal؛ ساخت draft و lines از نقش authenticated؛ سپس `finora_voucher_transition` به ترتیب submit، review و finalize. شمارهٔ نهایی باید از counter مشترک صادر شود.
-- بعد از ساخت سند posted معتبر، آزمون `FINORA_COUNTER_SCOPE_AMBIGUOUS` را اجرا و عدم تغییر اتمیک دو سند، events و counter را اثبات کن. هیچ trigger/GUC/counter bypass مجاز نیست.
-- پس از عبور Fixture، Quality/Security را روی SHA جدید کامل کن؛ سپس نتیجهٔ آزمون واقعی Jalali را بخوان. فقط با RED اثبات‌شده، migration افزایشی و rollback تقویم طراحی شود.
-- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشده است. بازبینی مستقل و Pages served-readback همچنان باز هستند.
+- آخرین code/test candidate: `92edc7961a45fb901df1ff4aa8d4e0b90f11c297`؛ PR #382 باز و Draft/HOLD.
+- Quality `50893640577`: migration apply/tracker موفق؛ LIFO، concurrency و سناریوی cross-org واقعی PASS؛ آزمون سه actor/grace/adjustment PASS. تنها شکست عمدی/مورد انتظار در calendar block است: غیرکبیسهٔ `1404/12/30`، ماه ۱۳، روز ۳۲، ماه صفر و سال صفر پذیرفته شده‌اند و `finora_period_status` علت `FINORA_DATE_FORMAT` نمی‌دهد. تاریخ کبیسهٔ `1403/12/30` و normalization ورودی تک‌رقمی موفق‌اند. کنترل نیمه‌شب تهران و timestamp policy موفق‌اند. Security `50893640433`: SUCCESS؛ چهار Job Quality موفق و static-quality هنگام snapshot running بود.
+- **اولین اقدام قابل اجرا:** migration `20261222010000_finora_jalali_calendar_validation.sql` را برای جایگزینی فقط `public.finora_jalali_key(text)` بساز. با همان breakpointهای Jalali، شروع سال جاری و بعدی را محاسبه کن؛ طول سال ۳۶۵/۳۶۶ روز را تعیین کن؛ ماه‌های ۱–۶ را ۳۱روزه، ۷–۱۱ را ۳۰روزه و اسفند را ۲۹/۳۰روزه اعتبارسنجی کن. سال‌های ۱ تا ۳۱۷۶ و normalize ورودی unpadded حفظ شوند.
+- Snapshot تعریف قبلی با `pg_get_functiondef` در جدول خصوصی، rollback script، rollback real-PG test و step متناظر در `.github/workflows/quality.yml` (پیش از rollback نسخهٔ `20261222000000`) الزامی‌اند. به `finora_jalali_date` و منطق timezone دست نزن؛ گیت آن‌ها سبز است.
+- پس از migration، Quality و Security را روی SHA دقیق اجرا کن؛ باید تقویم، سال کبیسه، مرز نیمه‌شب تهران، migration apply، rollback و tracker همگی سبز شوند. Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy مجاز/انجام‌شده نیست. بازبینی مستقل و Pages served-readback همچنان باز هستند.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 

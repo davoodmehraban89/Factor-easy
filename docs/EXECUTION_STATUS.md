@@ -1067,3 +1067,15 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
 - **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
 - R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
+
+
+## ۲۰۲۶-۱۲-۲۱ — PR #382: Fixture چندسازمانی PASS و RED تقویم جلالی روی PostgreSQL واقعی
+
+- Code/test candidate: `92edc7961a45fb901df1ff4aa8d4e0b90f11c297`; PR #382 باز و Draft/HOLD.
+- Quality run [50893640577](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50893640577): migration apply و tracker موفق؛ `voucher_reopen_sequence_real_pg.sql`، two-backend concurrency، سناریوی سند بیرونی چندسازمانی و آزمون سه actor/grace/adjustment PASS. تنها شکست `migration-apply-database` در calendar block و دقیقاً مطابق RED مورد انتظار بود.
+- پیام PASS در `voucher_fiscal_workflow_real_pg.sql:502`: بازگشایی سازمان اول با `FINORA_COUNTER_SCOPE_AMBIGUOUS` رد شد و اسناد، events و counter بدون تغییر ماندند.
+- RED در `voucher_fiscal_workflow_real_pg.sql:551`: تابع regex-only تاریخ غیرکبیسه `1404/12/30`، ماه ۱۳، روز ۳۲، ماه صفر و سال صفر را پذیرفت؛ `finora_period_status` نیز `FINORA_DATE_FORMAT` نداد. `1403/12/30` و ورودی unpadded درست بودند.
+- Asia/Tehran midnight boundary و وجود `statement_timestamp()` همراه `at time zone v_zone` در transition PASS شدند.
+- Security run [50893640433](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50893640433): SUCCESS. چهار Job دیگر Quality موفق؛ `static-quality` هنگام ثبت این snapshot هنوز running بود.
+- هیچ Production write، migration push، merge یا deploy انجام نشده است.
+
