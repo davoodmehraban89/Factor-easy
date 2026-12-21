@@ -405,6 +405,9 @@ check('CL-EDIT-04', 'ویرایش منبعِ پیوندخورده با خطای 
 check('CL-EDIT-05', 'چک ثبت‌شدهٔ بدون پیوند همچنان قابل اصلاح است',
   s6.FinoraChequeAdapter.isChequeEditable({status:'registered'}),
   'unlinked registered cheque');
+check('CL-EDIT-06', 'وضعیت accounting غیرمرتبط به‌تنهایی چک را قفل نمی‌کند',
+  s6.FinoraChequeAdapter.isChequeEditable({status:'registered',accountingStatus:'none'}),
+  'unlinked accountingStatus=none');
 
 const operationsSource=readFileSync(new URL('../js/operations.js',import.meta.url),'utf8');
 check('CL-DELETE-01', 'رابط حذف پیش از حذف، پیوند سند را fail-closed بررسی می‌کند',
