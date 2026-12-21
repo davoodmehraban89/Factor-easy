@@ -40,7 +40,7 @@ assert.equal(rpcCalls.length, 1, 'one changed record should produce one sync RPC
 assert.equal(rpcCalls[0].name, 'finora_sync_records');
 assert.equal(rpcCalls[0].args.p_organization_id, 'SYNC-ORG-1',
   'sync RPC must carry the active organization context');
-assert.deepEqual(rpcCalls[0].args.p_deletes, []);
+assert.equal(rpcCalls[0].args.p_deletes.length, 0);
 assert.equal(rpcCalls[0].args.p_upserts.length, 1);
 assert.equal(rpcCalls[0].args.p_upserts[0].collection, 'companies');
 assert.equal(rpcCalls[0].args.p_upserts[0].id, 'SYNC-COMPANY-1');
