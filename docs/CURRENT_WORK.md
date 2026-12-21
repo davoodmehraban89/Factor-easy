@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `e121db6d15690e6e68d0831e600d1f12c3784f26` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50801039641` روی SHA دقیق: پنج Job دیتابیس موفق؛ CLQ-15/16 و Application invariants موفق؛ شکست در `scripts/phase3-check.mjs:26` به‌علت hard-code شدن نسخهٔ قدیمی `journal-ui.js`. Security run `50801039568` SUCCESS؛ Real DOM به‌دلیل توقف Phase 3 check اجرا نشد.
+- HEAD زنده هنگام بازخوانی: `d4a0cee2dee4cdf4aebdc3d43e059641015750a8` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50802140103` روی SHA دقیق: SUCCESS؛ هر شش Job موفق، شامل پنج Job دیتابیس، static-quality، Real DOM smoke، Login و F02. Security run `50802140021` نیز SUCCESS.
 - هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `e121db6d15690e6e68d0831e600d1f12c3784f26` |
+| #382 | باز، Draft/HOLD؛ HEAD `d4a0cee2dee4cdf4aebdc3d43e059641015750a8` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -30,14 +30,13 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (هماهنگ‌سازی Phase 3 invariant)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (Quality سبز؛ سخت‌سازی تاریخ و scope)
 
-- HEAD مبنای بررسی: `e121db6d15690e6e68d0831e600d1f12c3784f26`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- آخرین مبنای سبز کامل: Quality `50796796321` و Security `50796796293` روی `29815582e93021910505d3a832a0d5eadc0278ce`.
-- Quality run `50801039641`: پنج Job دیتابیس موفق؛ CLQ-15/16 و Application invariants موفق؛ static-quality در `scripts/phase3-check.mjs:26` به‌علت hard-code نسخهٔ قبلی `journal-ui.js` شکست خورد. Security run `50801039568` موفق؛ Real DOM به‌علت توقف زودهنگام اجرا نشد.
-- اصلاح قبلی `quality-check.mjs` با نسخهٔ جدید سازگار شد؛ این گیت Phase 3 نیز اکنون با همان asset version هماهنگ می‌شود. جست‌وجوی سایر اسکریپت‌های check/phase/quality/build، مرجع قدیمی دیگری نشان نداد.
-- اصلاح tenant-context در commit `c7481cc`: هر دو مسیر cheque و voucher پیش از RPC actor/org را capture می‌کنند و پس از flush همان context را الزام می‌کنند؛ پس از RPC نیز پیش از readback تغییر context را تشخیص می‌دهند.
-- گیت بعدی: full Quality مجدد، به‌ویژه Phase 3 invariants و Real DOM test تغییر سازمان حین flush؛ سپس Jalali calendar validation و same-owner duplicate company/fiscal.
+- HEAD مبنای سبز کامل: `d4a0cee2dee4cdf4aebdc3d43e059641015750a8`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50802140103`: SUCCESS؛ هر شش Job موفق. Security run `50802140021`: SUCCESS. Real DOM smoke، ورود، F02 و آزمون تغییر سازمان حین flush در گردش سند همگی سبز.
+- اصلاح tenant-context در commit `c7481cc` و هماهنگ‌سازی asset invariants در commit `d4a0cee` سبز شدند.
+- تست‌های TDD بعدی اکنون اضافه شده‌اند: leap-year واقعی و Esfand 30 نامعتبر، ماه/روز/سال خارج از دامنه، normalization، مرز نیمه‌شب Asia/Tehran و server timestamp؛ همچنین duplicate company/fiscal با owner مشترک در دو organization و عدم تغییر اتمیک اسناد/رویدادها/counter.
+- شکست مورد انتظار فعلی: `finora_jalali_key` هنوز فقط regex را کنترل می‌کند و 1404/12/30 و ماه/روز نامعتبر را می‌پذیرد. پس از مشاهدهٔ RED، migration + rollback و migration-apply-check توسعه داده می‌شود.
 - هیچ Production write، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)

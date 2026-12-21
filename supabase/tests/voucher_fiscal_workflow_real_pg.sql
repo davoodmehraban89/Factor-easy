@@ -35,6 +35,16 @@ declare
   reopen_finalize_count int;
   reopen_counter_after int;
   reopen_data jsonb;
+  other_org uuid;
+  other_voucher text;
+  scope_counter_before bigint;
+  scope_counter_after bigint;
+  scope_events_before bigint;
+  scope_events_after bigint;
+  scope_posted_before bigint;
+  scope_posted_after bigint;
+  scope_status_after text;
+  scope_guard_raised boolean := false;
 begin
   insert into auth.users(id,email)
   select actor, actor || '@example.test' from unnest(array[preparer,reviewer,finalizer]) actor;
@@ -349,6 +359,121 @@ begin
       if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
     end;
   end loop;
+  -- A same owner can own multiple organizations, but a shared company/fiscal
+  -- counter scope must not be reset by reopening only one organization.
+  reset role;
+  other_org := gen_random_uuid();
+  other_voucher := 'same-owner-outside-' || gen_random_uuid()::text;
+  insert into public.organizations(id,name,owner_user_id)
+    values(other_org,'Same owner duplicate counter-scope fixture',preparer);
+  insert into public.organization_members(organization_id,user_id,status,is_owner,position_title)
+    values(other_org,preparer,'active',true,'مالک سازمان');
+  insert into public.records(owner_id,organization_id,collection,id,data)
+    values(preparer,other_org,'journalVouchers',other_voucher,
+      jsonb_build_object('id',other_voucher,'companyId',company,'fiscalYearId',fiscal,
+        'status','posted','finalNumber','SCOPE-OUTSIDE-1','voucherType','manual',
+        'issueDate',issue_date,'date',issue_date,'totalDebit',137,'totalCredit',137));
+
+  select c.last_value into strict scope_counter_before
+    from public.finora_voucher_counters c
+   where c.owner_id=preparer and c.company_id=company and c.fiscal_year=fiscal and c.kind='final';
+  select count(*) into scope_events_before
+    from public.finora_voucher_events e where e.owner_id=preparer and e.company_id=company;
+  select count(*) into scope_posted_before
+    from public.records r
+   where r.owner_id=preparer and r.organization_id=org and r.collection='journalVouchers'
+     and r.data->>'companyId'=company and r.data->>'fiscalYearId'=fiscal
+     and r.data->>'status' in ('posted','reversed');
+  if scope_posted_before=0 then
+    raise exception 'FAIL: duplicate-scope fixture has no posted vouchers in the source organization';
+  end if;
+
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  set local role authenticated;
+  scope_guard_raised:=false;
+  begin
+    perform public.finora_reopen_all_posted(org,false,company,'same owner duplicate company/fiscal scope test');
+  exception when others then
+    if position('FINORA_COUNTER_SCOPE_AMBIGUOUS' in sqlerrm)>0 then
+      scope_guard_raised:=true;
+    else
+      raise;
+    end if;
+  end;
+  reset role;
+
+  select c.last_value into strict scope_counter_after
+    from public.finora_voucher_counters c
+   where c.owner_id=preparer and c.company_id=company and c.fiscal_year=fiscal and c.kind='final';
+  select count(*) into scope_events_after
+    from public.finora_voucher_events e where e.owner_id=preparer and e.company_id=company;
+  select count(*) into scope_posted_after
+    from public.records r
+   where r.owner_id=preparer and r.organization_id=org and r.collection='journalVouchers'
+     and r.data->>'companyId'=company and r.data->>'fiscalYearId'=fiscal
+     and r.data->>'status' in ('posted','reversed');
+  select r.data->>'status' into strict scope_status_after
+    from public.records r
+   where r.owner_id=preparer and r.organization_id=org and r.collection='journalVouchers' and r.id=voucher;
+  if not scope_guard_raised
+     or scope_counter_after is distinct from scope_counter_before
+     or scope_events_after is distinct from scope_events_before
+     or scope_posted_after is distinct from scope_posted_before
+     or scope_status_after is distinct from 'posted' then
+    raise exception 'FAIL: same-owner duplicate company/fiscal scope was not rejected atomically (guard %, counter %→%, events %→%, posted %→%, voucher %)',
+      scope_guard_raised,scope_counter_before,scope_counter_after,scope_events_before,scope_events_after,
+      scope_posted_before,scope_posted_after,scope_status_after;
+  end if;
+  raise notice 'PASS: same-owner duplicate company/fiscal scope blocks reopen without changing vouchers, events, or counters';
   raise notice 'PASS: three actors, grace, approved adjustments, and mandatory independent adjustment review when requireReview=false';
 end $test$;
+
+do $calendar$
+declare
+  failures text[] := array[]::text[];
+  before_boundary date := (timestamptz '2026-03-20 20:29:59+00' at time zone 'Asia/Tehran')::date;
+  after_boundary date := (timestamptz '2026-03-20 20:30:00+00' at time zone 'Asia/Tehran')::date;
+  transition_def text := lower(pg_get_functiondef('public.finora_voucher_transition(text,text,text)'::regprocedure));
+begin
+  if public.finora_jalali_key('1403/12/30') is distinct from 14031230 then
+    failures:=array_append(failures,'valid leap-year 1403/12/30 was rejected');
+  end if;
+  if public.finora_jalali_key('1404/12/30') is not null then
+    failures:=array_append(failures,'non-leap 1404/12/30 was accepted');
+  end if;
+  if public.finora_jalali_key('1405/13/01') is not null then
+    failures:=array_append(failures,'month 13 was accepted');
+  end if;
+  if public.finora_jalali_key('1405/01/32') is not null then
+    failures:=array_append(failures,'day 32 was accepted');
+  end if;
+  if public.finora_jalali_key('1405/00/01') is not null then
+    failures:=array_append(failures,'month 00 was accepted');
+  end if;
+  if public.finora_jalali_key('0000/01/01') is not null then
+    failures:=array_append(failures,'year 0000 was accepted');
+  end if;
+  if public.finora_jalali_key('1405/1/1') is distinct from 14050101 then
+    failures:=array_append(failures,'unpadded valid date did not normalize');
+  end if;
+  if public.finora_period_status(gen_random_uuid(),'unused','1404/12/30')->>'reason'
+       is distinct from 'FINORA_DATE_FORMAT' then
+    failures:=array_append(failures,'period_status did not classify impossible Jalali date as FINORA_DATE_FORMAT');
+  end if;
+  if public.finora_jalali_date(before_boundary) is distinct from '1404/12/29' then
+    failures:=array_append(failures,'Asia/Tehran date immediately before local midnight is incorrect');
+  end if;
+  if public.finora_jalali_date(after_boundary) is distinct from '1405/01/01' then
+    failures:=array_append(failures,'Asia/Tehran date at local midnight is incorrect');
+  end if;
+  if position('statement_timestamp()' in transition_def)=0
+     or position('at time zone v_zone' in transition_def)=0 then
+    failures:=array_append(failures,'voucher transition does not derive official day from statement_timestamp() and company timezone');
+  end if;
+  if cardinality(failures)>0 then
+    raise exception 'FAIL: Jalali calendar validation: %',array_to_string(failures,'; ');
+  end if;
+  raise notice 'PASS: leap-year, impossible Jalali dates, normalization, Asia/Tehran midnight boundary, and server timestamp policy';
+end;
+$calendar$;
 rollback;

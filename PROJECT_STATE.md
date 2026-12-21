@@ -846,3 +846,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Next: rerun full Quality and verify the voucher organization-switch browser regression.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Full Quality green after tenant-context and asset invariant fixes
+
+- Exact-head Quality run `50802140103` on `d4a0cee2dee4cdf4aebdc3d43e059641015750a8`: SUCCESS across all six jobs. Security run `50802140021`: SUCCESS.
+- The new real-DOM regression for organization switching during voucher pending-write flush passed. CLQ-15 (cheque) and CLQ-16 (cache-bust URLs) passed; login and F02 passed.
+- Added the next test-only regression set in `supabase/tests/voucher_fiscal_workflow_real_pg.sql`: Jalali leap-day/impossible-date validation, unpadded date normalization, Asia/Tehran midnight boundary and server timestamp policy; plus same-owner duplicate company/fiscal scope across organizations, asserting atomic preservation of voucher status, audit-event count and counter.
+- Expected RED: current `finora_jalali_key` still validates only format and accepts impossible calendar dates. Next implement a reversible migration after `20261222000000`, with rollback snapshot and migration-apply-check coverage.
+- No Production writes, migration push, merge, or deploy.
+
