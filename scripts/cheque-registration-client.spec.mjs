@@ -392,6 +392,25 @@ check('CL-INPUT-01', 'جهت ناشناخته و فرم خالی fail-closed ه�
     && /FINORA_CHEQUE_INPUT_INVALID/.test(nullFormError),
   invalidDirectionError+' | '+nullFormError);
 
+const linkedDraftCheque = {status:'registered',journalVoucherId:'V-LINKED',
+  accountingStatus:'draft',documentStatus:'draft',amount:1500000};
+check('CL-EDIT-03', 'چک دارای سند موقت حتی با status=registered ویرایش‌پذیر نیست',
+  !s6.FinoraChequeAdapter.isChequeEditable(linkedDraftCheque),
+  JSON.stringify(linkedDraftCheque));
+let linkedEditError='';
+try { s6.FinoraChequeAdapter.applyEditableFields(linkedDraftCheque,{amount:1}); }
+catch(e) { linkedEditError=String(e.message||e); }
+check('CL-EDIT-04', 'ویرایش منبعِ پیوندخورده با خطای صریح متوقف می‌شود',
+  /FINORA_CHEQUE_LOCKED/.test(linkedEditError), linkedEditError);
+check('CL-EDIT-05', 'چک ثبت‌شدهٔ بدون پیوند همچنان قابل اصلاح است',
+  s6.FinoraChequeAdapter.isChequeEditable({status:'registered'}),
+  'unlinked registered cheque');
+
+const operationsSource=readFileSync(new URL('../js/operations.js',import.meta.url),'utf8');
+check('CL-DELETE-01', 'رابط حذف پیش از حذف، پیوند سند را fail-closed بررسی می‌کند',
+  /window\.deleteCheque=function\(id\)[\s\S]*?isChequeEditable\(q\)/.test(operationsSource),
+  'linked cheque deletion is blocked in UI');
+
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(r => !r.ok);
 console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
