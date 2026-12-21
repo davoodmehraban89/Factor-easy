@@ -323,6 +323,10 @@ async function registerCheque(direction,amount) {
 }
 const inboundCheque = await registerCheque('inbound',1500);
 const inboundChequeId = inboundCheque.chequeId;
+// Use the canonical server direction for the transition/RLS probe. The UI's
+// inbound alias is intentionally rejected by the existing state-machine gate;
+// testing that alias here would stop before the event-table authorization path.
+const receivedTransitionProbe = await registerCheque('received',1500);
 const eventInsertGrant = dbScalar(`select has_table_privilege('authenticated','public.finora_cheque_events','INSERT')`);
 const eventInsertPolicyCount = Number(dbScalar(`select count(*) from pg_policies
   where schemaname='public' and tablename='finora_cheque_events' and cmd='INSERT'`));
@@ -330,9 +334,9 @@ console.log('CHEQUE_EVENT_INSERT_CATALOG '+JSON.stringify({grant:eventInsertGran
 assert.equal(eventInsertPolicyCount,0,'current cheque event table unexpectedly has an INSERT policy');
 const beforeTransitionStatus = dbScalar(`select data->>'status' from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
-    and collection='cheques' and id='${inboundChequeId}'`);
+    and collection='cheques' and id='${receivedTransitionProbe.chequeId}'`);
 const transitionAttempt = await rpc('finora_cheque_transition',{
-  p_cheque_id:inboundChequeId,p_to_status:'deposited',p_reason:null
+  p_cheque_id:receivedTransitionProbe.chequeId,p_to_status:'deposited',p_reason:null
 });
 assert.ok(transitionAttempt.status>=400
   && /permission denied.*finora_cheque_events|row-level security.*finora_cheque_events/i.test(JSON.stringify(transitionAttempt.body)),
