@@ -58,11 +58,8 @@ begin
     (v_owner,v_org,'accounts',v_credit,jsonb_build_object('companyId',v_company,'code','2101',
       'title','Credit','nature','credit','active',true,'postingAllowed',true));
 
-  perform set_config('request.jwt.claim.sub',v_owner::text,true);
-  set local role authenticated;
-  perform public.finora_test_mode_set(v_org,v_company,true,'Disposable reopen sequence acceptance test');
-
-  -- Three real draft->submitted->reviewed->posted vouchers; server assigns all numbers.
+  -- Seed fixture rows as the disposable database owner; all workflow RPCs below
+  -- run with the authenticated role and actor claims, not as the database owner.
   for v_i in 1..3 loop
     v_id := 'REOPEN-V-'||v_i||'-'||replace(gen_random_uuid()::text,'-','');
     insert into public.records(owner_id,organization_id,collection,id,data)
@@ -77,16 +74,21 @@ begin
         'voucherId',v_id,'lineNo',1,'accountId',v_debit,'debit',100,'credit',0)),
       (v_owner,v_org,'journalLines',v_id||'-C',jsonb_build_object('companyId',v_company,
         'voucherId',v_id,'lineNo',2,'accountId',v_credit,'debit',0,'credit',100));
-    perform public.finora_voucher_assign_numbers(v_id);
-    perform public.finora_voucher_transition(v_id,'submit','Submit sequence fixture');
-    perform set_config('request.jwt.claim.sub',v_reviewer::text,true);
-    perform public.finora_voucher_transition(v_id,'review','Review sequence fixture');
-    perform set_config('request.jwt.claim.sub',v_finalizer::text,true);
-    perform public.finora_voucher_transition(v_id,'finalize','Finalize sequence fixture');
-    perform set_config('request.jwt.claim.sub',v_owner::text,true);
     v_ids:=array_append(v_ids,v_id);
   end loop;
 
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  set local role authenticated;
+  perform public.finora_test_mode_set(v_org,v_company,true,'Disposable reopen sequence acceptance test');
+  for v_i in 1..3 loop
+    perform public.finora_voucher_assign_numbers(v_ids[v_i]);
+    perform public.finora_voucher_transition(v_ids[v_i],'submit','Submit sequence fixture');
+    perform set_config('request.jwt.claim.sub',v_reviewer::text,true);
+    perform public.finora_voucher_transition(v_ids[v_i],'review','Review sequence fixture');
+    perform set_config('request.jwt.claim.sub',v_finalizer::text,true);
+    perform public.finora_voucher_transition(v_ids[v_i],'finalize','Finalize sequence fixture');
+    perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  end loop;
   reset role;
   if (select array_agg(r.data->>'finalNumber' order by (r.data->>'finalNumber')::integer)
         from public.records r where r.owner_id=v_owner and r.organization_id=v_org
