@@ -440,7 +440,15 @@ await as(PREPARER); await attempt(() => transition('V5', 'submit', null));
 await as(REVIEWER); await attempt(() => transition('V5', 'review', null));
 await as(FINALIZER); await attempt(() => transition('V5', 'finalize', null));
 const noReason = await attempt(() => transition('V5', 'reverse', null));
+const counterValue = async (kind,fiscalYear) => (await db.query(`
+  select coalesce((select last_value from public.finora_voucher_counters
+    where owner_id=$1 and company_id=$2 and fiscal_year=$3 and kind=$4),0)::int n
+`,[PREPARER,CO,fiscalYear,kind])).rows[0].n;
+const draftCounterBefore = await counterValue('draft',FY);
+const refCounterBefore = await counterValue('ref','');
 const withReason = await attempt(() => transition('V5', 'reverse', 'اصلاح اشتباه'));
+const draftCounterAfter = await counterValue('draft',FY);
+const refCounterAfter = await counterValue('ref','');
 check('MU-12', 'برگشت دلیل می‌خواهد (برخلاف قطعی‌سازی)',
   !noReason.ok && /REVERSAL_REASON_REQUIRED/.test(noReason.error) && withReason.ok,
   `${noReason.error} | با دلیل: ${withReason.ok ? 'پذیرفته' : withReason.error}`);
@@ -452,9 +460,11 @@ const reversalId=(await db.query(`
 const reversalData=(await db.query(`
   select data from public.records where collection='journalVouchers' and id=$1
 `,[reversalId])).rows[0]?.data;
-check('MU-12A', 'شمارهٔ موقت و number در سند برگشت یک مقدار دارند و فقط یک شمارنده مصرف می‌شود',
-  !!reversalData && reversalData.draftNumber===reversalData.number,
-  `draftNumber=${reversalData?.draftNumber} number=${reversalData?.number}`);
+check('MU-12A', 'شمارهٔ موقت و number یکسان‌اند و شمارندهٔ draft و ref هرکدام دقیقاً یک‌بار افزایش می‌یابند',
+  !!reversalData && reversalData.draftNumber===reversalData.number
+    && draftCounterAfter===draftCounterBefore+1
+    && refCounterAfter===refCounterBefore+1,
+  `draftNumber=${reversalData?.draftNumber} number=${reversalData?.number} draftCounter=${draftCounterBefore}->${draftCounterAfter} refCounter=${refCounterBefore}->${refCounterAfter}`);
 
 // ---- MU-13: زنجیرهٔ ممیزی کامل و به‌ترتیب است ----
 const trail = (await events('V5')).filter(e => e.action !== 'reverse')
