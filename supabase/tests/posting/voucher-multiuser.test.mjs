@@ -78,6 +78,7 @@ async function boot() {
     '20261213100000_finora_cheque_registration_draft.sql',
     '20261213110000_finora_voucher_review_finalize.sql',
     '20261213130000_finora_company_test_mode.sql',
+    '20261213160000_finora_cheque_zero_sum.sql',
     '20261213170000_finora_reopen_org_scope.sql',
     '20261213180000_finora_delete_snapshot.sql',
     '20261216210000_finora_voucher_workflow_hardening.sql']) {
@@ -172,6 +173,13 @@ async function putLines(voucherId, owner) {
 }
 const transition = (id, action, reason) => db.query(
   'select public.finora_voucher_transition($1,$2,$3) j', [id, action, reason ?? null]);
+const putCheque = (id, amount = 100) => db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'cheques',$3,$4::jsonb)`,
+  [PREPARER, ORG, id, JSON.stringify({id, companyId:CO, fiscalYearId:FY,
+    direction:'received', amount, status:'registered', contactId:'CONTACT-MU',
+    sayad_id:'SAYAD-' + id, due_date:'1405/02/01'})]
+);
 const statusOf = async (id) => (await db.query(
   `select data->>'status' s, data->>'finalNumber' f, data->>'reviewedBy' rv, data->>'finalizedBy' fi
      from public.records where collection='journalVouchers' and id=$1`, [id])).rows[0];
@@ -688,11 +696,7 @@ check('MU-27', 'source RPC معتبر می‌تواند سند و منبع را 
   sourceCall.error || JSON.stringify({result:sourceResult,invoice:invoiceRow?.accountingStatus,voucher:postedSourceVoucher?.status}));
 
 await as(PREPARER);
-await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
-  values($1,$2,'cheques','CHQ-MU-REG',$3::jsonb)`,
-  [PREPARER,ORG,JSON.stringify({id:'CHQ-MU-REG',companyId:CO,fiscalYearId:FY,
-    direction:'received',amount:100,status:'registered',contactId:'CONTACT-MU',
-    sayad_id:'SAYAD-MU-REG',due_date:'1405/02/01'})]);
+await putCheque('CHQ-MU-REG', 100);
 const chequeRegister=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
   'select public.finora_cheque_register_draft($1,$2) j',['CHQ-MU-REG','1405/01/01'])));
 const chequeResult=chequeRegister.ok?chequeRegister.value.rows[0].j:null;
@@ -743,6 +747,97 @@ const chequeReverse=await attempt(()=>transition(chequeVoucherId,'reverse','آز
 check('MU-31','برگشت ثبت چک از گردش سند عمومی رد می‌شود و به ماژول چک می‌ماند',
   !chequeReverse.ok&&/FINORA_SOURCE_WORKFLOW_USE_ORIGIN/.test(chequeReverse.error),
   chequeReverse.error);
+
+
+// ---- MU-32: پاسخ RPC بدون voucher معتبر نباید منبع چک را پیوند بزند
+await as(PREPARER);
+await putCheque('CHQ-MU-BAD-VOUCHER', 125);
+const originalPostEventDefinition = (await db.query(
+  `select pg_get_functiondef('public.finora_post_event(jsonb)'::regprocedure) definition`
+)).rows[0]?.definition;
+let invalidVoucherRegistration;
+try {
+  if (!originalPostEventDefinition) throw new Error('TEST_FIXTURE: original finora_post_event definition is unavailable');
+  await db.exec(`
+    create or replace function public.finora_post_event(p_event jsonb)
+    returns jsonb language sql security invoker set search_path = public
+    as $ select jsonb_build_object('ok',true,'voucherId','NO-SUCH-CHEQUE-VOUCHER') $;
+  `);
+  invalidVoucherRegistration = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+    'select public.finora_cheque_register_draft($1,$2) j',
+    ['CHQ-MU-BAD-VOUCHER','1405/01/01']
+  )));
+} finally {
+  if (originalPostEventDefinition) await db.exec(originalPostEventDefinition);
+}
+const invalidVoucherSource=(await db.query(
+  `select data from public.records where organization_id=$1 and collection='cheques' and id='CHQ-MU-BAD-VOUCHER'`,
+  [ORG])).rows[0]?.data;
+const invalidVoucherRows=Number((await db.query(
+  `select count(*) n from public.records where organization_id=$1 and collection='journalVouchers'
+    and data->>'sourceId'='CHQ-MU-BAD-VOUCHER:registration'`,[ORG])).rows[0].n);
+check('MU-32','شناسهٔ سند ناموجود از ثبت چک عبور نمی‌کند و هیچ پیوند/سند نیمه‌کاره نمی‌ماند',
+  !!invalidVoucherRegistration&&!invalidVoucherRegistration.ok
+    &&/FINORA_CHEQUE_VOUCHER_LINK_INVALID/.test(invalidVoucherRegistration.error)
+    &&!invalidVoucherSource?.journalVoucherId&&invalidVoucherRows===0,
+  invalidVoucherRegistration?.error||JSON.stringify({source:invalidVoucherSource,vouchers:invalidVoucherRows}));
+
+// ---- MU-33: اختلاف پیوند بازگشتی باید کل ثبت چک و سند را rollback کند
+await putCheque('CHQ-MU-LINK-CONFLICT', 130);
+await db.exec(`
+  create or replace function public.finora_test_cheque_source_link_conflict()
+  returns trigger language plpgsql as $
+  begin
+    if new.collection='cheques' and new.id='CHQ-MU-LINK-CONFLICT' then
+      new.data := jsonb_set(new.data,'{journalVoucherId}',to_jsonb('FORGED-LINK'::text),true);
+    end if;
+    return new;
+  end $;
+  drop trigger if exists zzzz_finora_test_cheque_source_link_conflict on public.records;
+  create trigger zzzz_finora_test_cheque_source_link_conflict
+    before update on public.records for each row
+    execute function public.finora_test_cheque_source_link_conflict();
+`);
+const sourceLinkConflict=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_cheque_register_draft($1,$2) j',
+  ['CHQ-MU-LINK-CONFLICT','1405/01/01']
+)));
+await db.exec(`
+  drop trigger if exists zzzz_finora_test_cheque_source_link_conflict on public.records;
+  drop function if exists public.finora_test_cheque_source_link_conflict();
+`);
+const conflictSource=(await db.query(
+  `select data from public.records where organization_id=$1 and collection='cheques' and id='CHQ-MU-LINK-CONFLICT'`,
+  [ORG])).rows[0]?.data;
+const conflictVoucherRows=Number((await db.query(
+  `select count(*) n from public.records where organization_id=$1 and collection='journalVouchers'
+    and data->>'sourceId'='CHQ-MU-LINK-CONFLICT:registration'`,[ORG])).rows[0].n);
+check('MU-33','تعارض پیوند سند و منبع، کل تراکنش ثبت چک را rollback می‌کند',
+  !sourceLinkConflict.ok&&/FINORA_CHEQUE_SOURCE_LINK_CONFLICT/.test(sourceLinkConflict.error)
+    &&!conflictSource?.journalVoucherId&&conflictVoucherRows===0,
+  sourceLinkConflict.error||JSON.stringify({source:conflictSource,vouchers:conflictVoucherRows}));
+
+// ---- MU-34: سند cheque_event بدون منبع هم‌سازمانی هرگز وارد گردش نمی‌شود
+const orphanChequeEvent=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  'select public.finora_post_event($1::jsonb) as r',
+  [JSON.stringify({
+    companyId:CO,fiscalYearId:FY,date:'1405/01/01',description:'orphan cheque event',
+    sourceType:'cheque_event',sourceId:'NO-CHEQUE:registration',sourceVersion:1,
+    sourceCollection:'cheques',postingKind:'cheque',voucherType:'cheque',mode:'draft',
+    lines:[
+      {accountId:'A1',debit:50,credit:0,description:'debit'},
+      {accountId:'A2',debit:0,credit:50,description:'credit'}
+    ]
+  })]
+)));
+const orphanChequeVoucherId=orphanChequeEvent.ok?orphanChequeEvent.value.rows[0].r?.voucherId:null;
+const orphanChequeTransition=orphanChequeVoucherId
+  ? await asAuthenticated(PREPARER,()=>attempt(()=>transition(orphanChequeVoucherId,'submit',null)))
+  : {ok:false,error:'draft creation failed: '+(orphanChequeEvent.error||'no voucher id')};
+check('MU-34','سند cheque_event بدون رکورد منبع دقیق، در همان دروازهٔ گردش رد می‌شود',
+  !!orphanChequeVoucherId&&!orphanChequeTransition.ok
+    &&/FINORA_CHEQUE_SOURCE_LINK_INVALID/.test(orphanChequeTransition.error),
+  orphanChequeTransition.error||orphanChequeEvent.error||String(orphanChequeVoucherId));
 
 
 console.log('\n================ SUMMARY ================');
