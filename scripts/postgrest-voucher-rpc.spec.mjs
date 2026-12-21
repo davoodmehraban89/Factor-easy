@@ -345,6 +345,28 @@ assert.equal(beforeTransitionStatus,'registered','cheque status before blocked t
 assert.equal(afterTransitionStatus,beforeTransitionStatus,'blocked transition changed cheque status');
 assert.equal(transitionEventCount,0,'blocked transition inserted a cheque event');
 console.warn('KNOWN_BLOCKER PostgREST/JWT: finora_cheque_transition cannot insert finora_cheque_events for authenticated; no INSERT grant or policy exists');
+
+const linkedChequeData = JSON.parse(dbScalar(`select data::text from public.records
+  where owner_id='${ownerId}' and organization_id='${companyId}'
+    and collection='cheques' and id='${inboundChequeId}'`));
+const linkedChequeSync = await rpc('finora_sync_records',{
+  p_upserts:[{collection:'cheques',id:inboundChequeId,data:{...linkedChequeData,amount:1501}}],
+  p_deletes:[],
+  p_organization_id:companyId
+});
+assert.ok([200,204].includes(linkedChequeSync.status),
+  `expected current missing server-side linked-cheque guard to permit this test update: ${JSON.stringify(linkedChequeSync)}`);
+const linkedChequeAmount = Number(dbScalar(`select data->>'amount' from public.records
+  where owner_id='${ownerId}' and organization_id='${companyId}'
+    and collection='cheques' and id='${inboundChequeId}'`));
+const linkedVoucherTotals = dbScalar(`select coalesce(sum(nullif(data->>'debit','')::numeric),0)::text||'|'||
+  coalesce(sum(nullif(data->>'credit','')::numeric),0)::text
+  from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
+    and collection='journalLines' and data->>'voucherId'='${voucherId}'`);
+assert.equal(linkedChequeAmount,1501,'test update did not alter the linked cheque source');
+assert.equal(linkedVoucherTotals,'1500|1500','linked cheque edit unexpectedly changed its registration voucher');
+console.warn('KNOWN_BLOCKER PostgREST/JWT: three-argument sync can edit a cheque already linked to a draft voucher; source amount diverges from the posted accounting lines because the server write guard excludes cheques');
+
 await registerCheque('outbound',900);
 console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
 console.log('TOTAL 6 | PASS 6 | FAIL 0');
