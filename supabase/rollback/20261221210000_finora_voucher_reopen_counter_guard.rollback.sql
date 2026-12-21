@@ -26,41 +26,6 @@ begin
   raise exception 'posted/reversed journal voucher is immutable';
 end $$;
 
-drop trigger if exists trg_finora_guard_posted_journal on public.records;
-create trigger trg_finora_guard_posted_journal
-before update or delete on public.records
-for each row execute function public.finora_guard_posted_journal();
-
-create or replace function public.finora_guard_posted_journal_children()
-returns trigger
-language plpgsql
-security invoker
-set search_path = public
-as $$
-declare vid text; parent_status text;
-begin
-  if old.collection not in ('journalLines','journalLineDimensions') then return case when tg_op='DELETE' then old else new end; end if;
-  vid := old.data->>'voucherId';
-  select r.data->>'status' into parent_status
-  from public.records r
-  where r.owner_id=old.owner_id and r.collection='journalVouchers' and r.id=vid;
-  if parent_status in ('posted','reversed') then raise exception 'posted/reversed journal lines are immutable'; end if;
-  return case when tg_op='DELETE' then old else new end;
-end $$;
-
-drop trigger if exists trg_finora_guard_posted_journal_children on public.records;
-create trigger trg_finora_guard_posted_journal_children
-before update or delete on public.records
-for each row execute function public.finora_guard_posted_journal_children();
-
-create unique index if not exists ux_finora_journal_number
-on public.records(owner_id,(data->>'companyId'),(data->>'fiscalYearId'),(data->>'number'))
-where collection='journalVouchers' and data->>'status' in ('posted','reversed');
-
-create unique index if not exists ux_finora_journal_source_version
-on public.records(owner_id,(data->>'companyId'),(data->>'sourceType'),(data->>'sourceId'),((coalesce(data->>'sourceVersion','1'))::integer))
-where collection='journalVouchers' and data->>'status' in ('posted','reversed') and coalesce(data->>'sourceId','') <> '';
-
 create or replace function public.finora_voucher_return_to_draft(
   p_voucher_id text,p_reason text)
 returns jsonb
