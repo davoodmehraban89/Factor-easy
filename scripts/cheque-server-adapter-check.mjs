@@ -31,7 +31,7 @@ function makeWindow(opts = {}) {
     chequeTransition: async (input) => {
       calls.push(input);
       if (opts.throwOnTransition) throw new Error(opts.throwOnTransition);
-      return opts.transitionResult || { ok: true, toStatus: input.toStatus, voucherId: 'V1' };
+      return opts.transitionResult || { ok: true, toStatus: input.to, voucherId: 'V1' };
     },
   };
   const sandbox = { console };
@@ -87,9 +87,9 @@ async function main() {
   // CLQ-03: تغییر وضعیت فقط موتور سرور را صدا می‌زند
   {
     const { sandbox, calls } = makeWindow();
-    await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared', { reason: 'x' });
+    await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound', reason: 'x' });
     check('CLQ-03', 'تغییر وضعیت از مسیر سرور (chequeTransition) انجام می‌شود',
-      calls.length === 1 && calls[0].chequeId === 'CHQ1' && calls[0].toStatus === 'cleared',
+      calls.length === 1 && calls[0].chequeId === 'CHQ1' && calls[0].from === 'registered' && calls[0].to === 'deposited' && calls[0].direction === 'received',
       JSON.stringify(calls[0]));
   }
 
@@ -97,7 +97,7 @@ async function main() {
   {
     const { sandbox } = makeWindow({ noEngine: true });
     let code = '';
-    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared'); }
+    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound' }); }
     catch (e) { code = (String(e.message).match(/FINORA_[A-Z_]+/) || [''])[0]; }
     check('CLQ-04', 'نبود موتور، خطای صریح می‌دهد (نوشتن محلی جایگزین نمی‌شود)',
       code === 'FINORA_ENGINE_UNAVAILABLE', code);
@@ -107,7 +107,7 @@ async function main() {
   {
     const { sandbox } = makeWindow({ throwOnTransition: 'FINORA_CHEQUE_TERMINAL_STATE: settled' });
     let code = '';
-    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared'); }
+    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound' }); }
     catch (e) { code = (String(e.message).match(/FINORA_[A-Z_]+/) || [''])[0]; }
     check('CLQ-05', 'خطای سرور بلند می‌شود، نه بلعیده', code === 'FINORA_CHEQUE_TERMINAL_STATE', code);
   }
@@ -116,7 +116,7 @@ async function main() {
   {
     const { sandbox } = makeWindow({ transitionResult: { ok: false } });
     let failed = false;
-    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared'); }
+    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound' }); }
     catch (e) { failed = /TRANSITION_FAILED/.test(e.message); }
     check('CLQ-06', 'پاسخ ok:false سرور، موفقیت تلقی نمی‌شود', failed, String(failed));
   }
