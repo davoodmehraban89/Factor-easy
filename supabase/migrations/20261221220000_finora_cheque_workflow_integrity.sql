@@ -328,199 +328,26 @@ begin
   get diagnostics v_rows=row_count;
   if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
 
-  insert into public.finora_voucher_events
-    (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id,fiscal_evidence)
-  values (v_rec.row_owner,v_rec.company,p_voucher_id,v_from,v_to,p_action,
-          nullif(btrim(coalesce(p_reason,'')),''),v_uid,
-          case when p_action='finalize' then v_fiscal_evidence else null end);
-
-  return jsonb_build_object('ok',true,'from',v_from,'to',v_to,'finalNumber',coalesce(v_final,''));
-end $$;
-
-       or v_rec.voucher_type<>'cheque' or v_rec.is_reversal then
-      raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID';
-    end if;
-    perform 1 from public.records c
-     where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
-       and c.collection='cheques' and c.id=split_part(v_rec.source_id,':',1)
-       and c.data->>'companyId'=v_rec.company
-       and c.data->>'journalVoucherId'=p_voucher_id
-     for update;
-    if not found then raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID'; end if;
-    if p_action='reverse' then raise exception 'FINORA_SOURCE_WORKFLOW_USE_ORIGIN'; end if;
-  end if;
-  if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
-     or (v_rec.voucher_type='reversal') is distinct from v_rec.is_reversal
-     or (v_rec.is_reversal and v_rec.source_id='') then
-    raise exception 'FINORA_REVERSAL_VOUCHER_INVALID';
-  end if;
-
-  v_from := v_rec.status;
-  v_to := case p_action
-            when 'submit' then 'submitted'
-            when 'review' then 'reviewed'
-            when 'reject' then 'rejected'
-            when 'finalize' then 'posted'
-            when 'reverse' then 'reversed'
-            when 'return_to_draft' then 'draft'
-          end;
-  v_caps := public.finora_voucher_action_capabilities(p_action);
-
-  v_req_rev := public.finora_voucher_workflow_setting(v_rec.org,v_rec.company,'requireReview');
-  v_req_sep := public.finora_voucher_workflow_setting(v_rec.org,v_rec.company,'requireSeparateFinalizer');
-  v_preparer := coalesce(v_rec.created_by,v_rec.row_owner);
-  v_reviewer := v_rec.reviewed_by;
-
-  if not public.finora_voucher_transition_allowed(v_from,v_to) then
-    raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: % → %',v_from,v_to;
-  end if;
-
-  -- گراف SQL یک استثنای draft→posted برای برگشت دارد؛ این استثنا نباید
-  -- به سند عادی تبدیل به مسیر پرش از submit شود.
-  if p_action='finalize' and v_from='draft' and not v_rec.is_reversal then
-    raise exception 'FINORA_VOUCHER_TRANSITION_INVALID: draft → posted فقط برای سند برگشت';
-  end if;
-  if p_action='reverse' and v_rec.is_reversal then
-    raise exception 'FINORA_REVERSAL_NOT_REVERSIBLE';
-  end if;
-
-  -- ترتیب عمدی: ابتدا SoD، سپس اختیار.
-  if p_action in ('review','reject') and v_req_rev
-     and v_preparer is not null and v_uid=v_preparer then
-    raise exception 'FINORA_SOD_SELF_APPROVAL: بازبین نمی‌تواند تهیه‌کنندهٔ همان سند باشد';
-  end if;
-  if p_action in ('finalize','reverse') and v_req_sep
-     and v_preparer is not null and v_uid=v_preparer then
-    raise exception 'FINORA_SOD_SELF_APPROVAL: قطعی‌کننده نمی‌تواند تهیه‌کنندهٔ همان سند باشد';
-  end if;
-
-  if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',v_caps) then
-    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:%',array_to_string(v_caps,'|');
-  end if;
-
-  if p_action='finalize' then
-    if v_req_rev and v_from<>'reviewed' then
-      raise exception 'FINORA_VOUCHER_REVIEW_REQUIRED: قطعی‌سازی فقط پس از بازبینی';
-    end if;
-    if v_reviewer is not null and v_reviewer=v_uid then
-      raise exception 'FINORA_SOD_SELF_APPROVAL: قطعی‌کننده نمی‌تواند همان بازبین باشد';
-    end if;
-    select coalesce(nullif(c.data->>'timezone',''),nullif(c.data->>'timeZone',''),'Asia/Tehran')
-      into v_zone from public.records c where c.organization_id=v_rec.org and c.owner_id=v_rec.row_owner
-       and c.collection='companies' and c.id=v_rec.company;
-    if not found then raise exception 'FINORA_COMPANY_NOT_FOUND'; end if;
-    v_local_day := (v_now at time zone v_zone)::date;
-    v_official := public.finora_jalali_date(v_local_day);
-    v_issue := v_rec.issue_date;
-    if v_rec.fiscal='' or v_issue='' or public.finora_jalali_key(v_issue) is null then raise exception 'FINORA_DATE_OUT_OF_PERIOD'; end if;
-    select fy.* into strict v_fy from public.records fy
-     where fy.organization_id=v_rec.org and fy.owner_id=v_rec.row_owner and fy.collection='fiscalYears'
-       and fy.id=v_rec.fiscal and fy.data->>'companyId'=v_rec.company for share;
-    if coalesce(v_fy.data->>'startDate','')='' or coalesce(v_fy.data->>'endDate','')=''
-       or public.finora_jalali_key(v_fy.data->>'startDate') is null
-       or public.finora_jalali_key(v_fy.data->>'endDate') is null then raise exception 'FINORA_DATE_OUT_OF_PERIOD'; end if;
-    if public.finora_jalali_key(v_issue) < public.finora_jalali_key(v_fy.data->>'startDate')
-       or public.finora_jalali_key(v_issue) > public.finora_jalali_key(v_fy.data->>'endDate') then
-      if v_rec.is_adjustment is distinct from true
-         or nullif(btrim(v_rec.adjustment_reason),'') is null
-         or v_from<>'reviewed'
-         or v_reviewer is null
-         or v_reviewer=v_preparer
-         or nullif(v_rec.adjustment_approved_by,'') is null
-         or v_rec.adjustment_approved_by is distinct from v_reviewer::text then
-        raise exception 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED';
-      end if;
-    end if;
-    if public.finora_jalali_key(v_official) > public.finora_jalali_key(v_fy.data->>'endDate') then
-      select g.deadline into v_grace from private.finora_company_year_grace g
-       where g.organization_id=v_rec.org and g.company_id=v_rec.company and g.fiscal_year_id=v_rec.fiscal
-       order by g.decision_id desc limit 1;
-      if not found or v_grace is null or v_local_day>v_grace then raise exception 'FINORA_PRIOR_PERIOD_WINDOW_CLOSED'; end if;
-      v_official := v_fy.data->>'endDate';
-    elsif public.finora_jalali_key(v_official) < public.finora_jalali_key(v_fy.data->>'startDate') then raise exception 'FINORA_DATE_OUT_OF_PERIOD';
-    end if;
-    if v_fy.data->>'status' is distinct from 'open' then raise exception 'FINORA_FISCAL_YEAR_LOCKED'; end if;
-    select count(*)::integer,coalesce(sum(coalesce(nullif(l.data->>'debit','')::numeric,0)),0),
-           coalesce(sum(coalesce(nullif(l.data->>'credit','')::numeric,0)),0)
-      into v_line_count,v_line_debit,v_line_credit from public.records l
-     where l.organization_id=v_rec.org and l.owner_id=v_rec.row_owner and l.collection='journalLines'
-       and l.data->>'voucherId'=p_voucher_id;
-    if v_line_count<2 or v_line_debit<=0 or v_line_debit<>v_line_credit
-       or v_line_debit is distinct from nullif((select r.data->>'totalDebit' from public.records r
-          where r.organization_id=v_rec.org and r.owner_id=v_rec.row_owner
-            and r.collection='journalVouchers' and r.id=p_voucher_id),'')::numeric then
-      raise exception 'FINORA_VOUCHER_NOT_BALANCED';
-    end if;
-    v_final := public.finora_voucher_assign_final_number_for(p_voucher_id,v_rec.org,v_rec.row_owner);
-    v_final_patch := jsonb_build_object('date',v_official,'officialDate',v_official,'issueDate',v_issue,
-      'originalDate',v_issue,'originalFiscalYearId',v_rec.fiscal,'finalFiscalYearId',v_rec.fiscal,
-      'finalNumber',v_final,'postedAt',v_now,'finalizedAt',v_now,'postedBy',v_uid,'finalizedBy',v_uid);
-    v_fiscal_evidence := jsonb_build_object('issueDate',v_issue,'officialDate',v_official,
-      'fiscalYearId',v_rec.fiscal,'finalizedAt',v_now,'finalNumber',v_final,'preparer',v_preparer,
-      'reviewer',v_reviewer,'finalizer',v_uid,'companyId',v_rec.company,'organizationId',v_rec.org);
-  end if;
-
-  if p_action='return_to_draft' then
-    if v_preparer is not null and v_uid<>v_preparer
-       and not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
-      raise exception 'FINORA_SOD_RETURN_FORBIDDEN: فقط تهیه‌کننده یا مدیر مالی';
-    end if;
-  end if;
-
-  if p_action='reverse' then
-    v_reversal := public.finora_post_reversal_event(p_voucher_id,v_rec.org,v_rec.row_owner,p_reason);
-    update public.records
-       set data=data||jsonb_build_object(
-         'status','reversed','reversalVoucherId',v_reversal,
-         'reversedAt',now()::text,'statusChangedAt',now()::text)
-     where collection='journalVouchers' and id=p_voucher_id
-       and owner_id=v_rec.row_owner and organization_id=v_rec.org;
-    get diagnostics v_rows=row_count;
-    if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
-
-    if v_rec.source_type='cheque_event' then
-     v_prev_source_gate:=pg_catalog.current_setting('finora.cheque_source_mutation',true);
-     perform pg_catalog.set_config('finora.cheque_source_mutation','voucher',true);
-     update public.records c
-        set data=(c.data-'accountingPostedAt')||jsonb_build_object(
-          'accountingStatus',case when v_to in ('posted','reversed') then 'posted' else 'draft' end,
-          'documentStatus',case when v_to in ('posted','reversed') then 'posted' else 'draft' end)
-          ||case when v_to in ('posted','reversed') then jsonb_build_object(
-              'accountingPostedAt',coalesce((select r.data->>'postedAt' from public.records r
-                where r.owner_id=v_rec.row_owner and r.organization_id=v_rec.org
-                  and r.collection='journalVouchers' and r.id=p_voucher_id),v_now::text))
-            else '{}'::jsonb end
-      where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
-        and c.collection='cheques' and c.id=split_part(v_rec.source_id,':',1)
-        and c.data->>'companyId'=v_rec.company
-        and c.data->>'journalVoucherId'=p_voucher_id;
-     get diagnostics v_source_rows=row_count;
-     perform pg_catalog.set_config('finora.cheque_source_mutation',coalesce(v_prev_source_gate,''),true);
-     if v_source_rows<>1 then raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID'; end if;
-   end if;
-
-   insert into public.finora_voucher_events
-      (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id)
-    values (v_rec.row_owner,v_rec.company,p_voucher_id,v_from,'reversed','reverse',btrim(p_reason),v_uid);
-    return jsonb_build_object('ok',true,'from',v_from,'to','reversed','reversalVoucherId',v_reversal);
-  end if;
-
-  update public.records
-     set data=data||jsonb_build_object(
-       'status',v_to,
-       'reviewedBy',case when p_action='review' then v_uid::text
-                        else coalesce(v_rec.reviewed_by::text,'') end,
-       'finalizedBy',case when p_action='finalize' then v_uid::text else null end,
-       'adjustmentApprovedBy',case when p_action='review' and v_rec.is_adjustment
-         and nullif(btrim(v_rec.adjustment_reason),'') is not null then v_uid::text
-         else coalesce(nullif(v_rec.adjustment_approved_by,''),'') end,
-       'statusReason',coalesce(p_reason,''),
-       'statusChangedAt',v_now::text)
-       || v_final_patch
-   where collection='journalVouchers' and id=p_voucher_id
-     and owner_id=v_rec.row_owner and organization_id=v_rec.org;
-  get diagnostics v_rows=row_count;
-  if v_rows<>1 then raise exception 'FINORA_VOUCHER_VERSION_CONFLICT'; end if;
+  if v_rec.source_type='cheque_event' then
+   v_prev_source_gate:=pg_catalog.current_setting('finora.cheque_source_mutation',true);
+   perform pg_catalog.set_config('finora.cheque_source_mutation','voucher',true);
+   update public.records c
+      set data=(c.data-'accountingPostedAt')||jsonb_build_object(
+        'accountingStatus',case when v_to in ('posted','reversed') then 'posted' else 'draft' end,
+        'documentStatus',case when v_to in ('posted','reversed') then 'posted' else 'draft' end)
+        ||case when v_to in ('posted','reversed') then jsonb_build_object(
+            'accountingPostedAt',coalesce((select r.data->>'postedAt' from public.records r
+              where r.owner_id=v_rec.row_owner and r.organization_id=v_rec.org
+                and r.collection='journalVouchers' and r.id=p_voucher_id),v_now::text))
+          else '{}'::jsonb end
+    where c.owner_id=v_rec.row_owner and c.organization_id=v_rec.org
+      and c.collection='cheques' and c.id=split_part(v_rec.source_id,':',1)
+      and c.data->>'companyId'=v_rec.company
+      and c.data->>'journalVoucherId'=p_voucher_id;
+   get diagnostics v_source_rows=row_count;
+   perform pg_catalog.set_config('finora.cheque_source_mutation',coalesce(v_prev_source_gate,''),true);
+   if v_source_rows<>1 then raise exception 'FINORA_CHEQUE_SOURCE_LINK_INVALID'; end if;
+ end if;
 
   insert into public.finora_voucher_events
     (owner_id,company_id,voucher_id,from_status,to_status,action,reason,actor_id,fiscal_evidence)
