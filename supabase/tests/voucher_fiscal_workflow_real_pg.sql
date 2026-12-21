@@ -71,6 +71,8 @@ declare
   reversal_ref_after bigint := 0;
   reversal_final_after bigint := 0;
   reversal_reopen_events bigint := 0;
+  fake_reversal_id text := 'JVRFAKE'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,12));
+  direct_guard_blocked boolean := false;
 begin
   insert into auth.users(id,email)
   select actor, actor || '@example.test' from unnest(array[preparer,reviewer,finalizer]) actor;
@@ -567,6 +569,44 @@ begin
   end if;
 
   reset role;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  values(preparer,org,'journalVouchers',fake_reversal_id,
+    jsonb_build_object('id',fake_reversal_id,'companyId',reversal_company,
+      'fiscalYearId',reversal_fiscal,'status','draft','voucherType','reversal',
+      'sourceType','reversal','sourceId',reversal_original,
+      'reversalOf',reversal_original,'isReversal',true));
+
+  -- Even trusted SQL cannot use the narrow exception without the transition GUC.
+  perform set_config('finora.voucher_reverse_authorized','',true);
+  begin
+    update public.records
+       set data=data||jsonb_build_object(
+         'status','reversed','reversalVoucherId',fake_reversal_id,
+         'reversedAt',now()::text,'statusChangedAt',now()::text)
+     where owner_id=preparer and organization_id=org
+       and collection='journalVouchers' and id=reversal_original;
+  exception when others then
+    if sqlerrm='posted/reversed journal voucher is immutable' then
+      direct_guard_blocked := true;
+    else
+      raise;
+    end if;
+  end;
+  if not direct_guard_blocked then
+    raise exception 'FAIL: trusted direct UPDATE without transition GUC bypassed posted-journal guard';
+  end if;
+  select r.data into strict reversal_original_data
+    from public.records r where r.owner_id=preparer and r.organization_id=org
+      and r.collection='journalVouchers' and r.id=reversal_original;
+  if reversal_original_data->>'status' is distinct from 'posted'
+     or reversal_original_data ? 'reversalVoucherId' then
+    raise exception 'FAIL: rejected direct reversal attempt changed the original voucher: %',reversal_original_data;
+  end if;
+  delete from public.records
+   where owner_id=preparer and organization_id=org
+     and collection='journalVouchers' and id=fake_reversal_id;
+
   select coalesce((select c.last_value from public.finora_voucher_counters c
     where c.owner_id=preparer and c.company_id=reversal_company
       and c.fiscal_year=reversal_fiscal and c.kind='draft'),0)

@@ -89,11 +89,21 @@ for (const [version, group] of versions) {
   }
 }
 
-const rollbackCandidate = '20261216210000_finora_voucher_workflow_hardening.sql';
-const rollbackFile = 'supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql';
+const rollbackCandidates = [
+  {
+    migration: '20261216210000_finora_voucher_workflow_hardening.sql',
+    rollbackFile: 'supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql'
+  },
+  {
+    migration: '20261222020000_finora_reverse_transition_guard.sql',
+    rollbackFile: 'supabase/rollback/20261222020000_finora_reverse_transition_guard.rollback.sql'
+  }
+];
+const rollbackNames = new Set(readdirSync('supabase/rollback'));
 const snapshotSql = `
 with target(sig,compare_acl) as (values
  ('public.finora_voucher_transition(text,text,text)',false),
+ ('public.finora_guard_posted_journal()',true),
  ('public.finora_voucher_queue(uuid,text,text)',true),
  ('public.finora_voucher_queue(uuid,uuid,text,text)',true),
  ('public.finora_voucher_delete(text,text)',false),
@@ -157,15 +167,25 @@ function parseFunctionSnapshot(snapshot) {
   }));
 }
 
-if (!files.includes(rollbackCandidate)) {
-  preflightFailures.push({
-    file: 'migration rollback test',
-    detail: `candidate migration missing: ${rollbackCandidate}`
-  });
+for (const candidate of rollbackCandidates) {
+  if (!files.includes(candidate.migration)) {
+    preflightFailures.push({
+      file: 'migration rollback test',
+      detail: `candidate migration missing: ${candidate.migration}`
+    });
+  }
+  const rollbackName = candidate.rollbackFile.split('/').pop();
+  if (!rollbackNames.has(rollbackName)) {
+    preflightFailures.push({
+      file: 'migration rollback test',
+      detail: `rollback file missing: ${candidate.rollbackFile}`
+    });
+  }
 }
 
 for (const file of files) {
-  if (file === rollbackCandidate) {
+  const rollbackCandidate = rollbackCandidates.find(candidate => candidate.migration === file);
+  if (rollbackCandidate) {
     let before;
     try {
       before = functionSnapshot();
@@ -180,10 +200,10 @@ for (const file of files) {
     }
     ok += 1;
 
-    const rollback = psql(['-f', rollbackFile]);
+    const rollback = psql(['-f', rollbackCandidate.rollbackFile]);
     if (rollback.status !== 0) {
       failures.push({
-        file: rollbackFile,
+        file: rollbackCandidate.rollbackFile,
         detail: (rollback.stderr || rollback.stdout || '').split('\\n').filter(Boolean).slice(0, 8).join(' | ')
       });
       continue;
@@ -207,14 +227,14 @@ for (const file of files) {
             return sig + ' (' + (parts.join('+') || 'unknown') + ')';
           });
         failures.push({
-          file: rollbackFile,
+          file: rollbackCandidate.rollbackFile,
           detail: 'rollback function-definition/ACL mismatch: ' + changed.slice(0, 12).join(', ')
         });
       } else {
         rollbackChecks += 1;
       }
     } catch (error) {
-      failures.push({ file: rollbackFile, detail: String(error.message || error) });
+      failures.push({ file: rollbackCandidate.rollbackFile, detail: String(error.message || error) });
     }
 
     // Re-apply the candidate so the disposable database remains at the full
@@ -243,8 +263,8 @@ console.log(`public tables=${(count.stdout || '').trim()} functions(public+priva
 for (const f of failures) console.log(`FAIL ${f.file}: ${f.detail}`);
 for (const f of preflightFailures) console.log(`BLOCKED ${f.file}: ${f.detail}`);
 
-if (failures.length || preflightFailures.length || rollbackChecks !== 1) {
-  console.error(`\napply/rollback failures=${failures.length}; tracker preflight blockers=${preflightFailures.length}; rollback checks=${rollbackChecks}. Raw psql success is not Supabase CLI tracker acceptance.`);
+if (failures.length || preflightFailures.length || rollbackChecks !== rollbackCandidates.length) {
+  console.error(`\napply/rollback failures=${failures.length}; tracker preflight blockers=${preflightFailures.length}; rollback checks=${rollbackChecks}/${rollbackCandidates.length}. Raw psql success is not Supabase CLI tracker acceptance.`);
   process.exit(1);
 }
-console.log('PASS: همهٔ مهاجرت‌ها اجرا شدند و rollback کاندیدا روی پایگاه‌دادهٔ دورریختنی دقیقاً به snapshot قبلی برگشت.');
+console.log('PASS: همهٔ مهاجرت‌ها اجرا شدند و هر دو rollback candidate روی پایگاه‌دادهٔ دورریختنی دقیقاً به snapshot قبلی برگشتند.');
