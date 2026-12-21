@@ -22,18 +22,21 @@
 
   // چک تازه همیشه در وضعیت registered متولد می‌شود؛ وضعیت از فرم خوانده نمی‌شود.
   function initialChequeRecord(form) {
-    const amount = Number(form.amount) || 0;
-    if (!form || !form.sayad_id || amount <= 0) {
-      throw new Error('FINORA_CHEQUE_INPUT_INVALID: شناسهٔ صیادی و مبلغ مثبت لازم است');
+    const f = form && typeof form === 'object' ? form : {};
+    const amount = Number(f.amount) || 0;
+    const direction = String(f.direction || '').toLowerCase();
+    if (!String(f.sayad_id || '').trim() || amount <= 0
+        || !['inbound', 'outbound'].includes(direction)) {
+      throw new Error('FINORA_CHEQUE_INPUT_INVALID: شناسهٔ صیادی، جهت معتبر و مبلغ مثبت لازم است');
     }
     return {
-      direction: form.direction === 'outbound' ? 'outbound' : 'inbound',
-      contactId: form.contactId || '',
-      contactName: form.contactName || '',
-      sayad_id: String(form.sayad_id),
-      bank: form.bank || '',
+      direction,
+      contactId: f.contactId || '',
+      contactName: f.contactName || '',
+      sayad_id: String(f.sayad_id).trim(),
+      bank: f.bank || '',
       amount: amount,
-      due_date: form.due_date || '',
+      due_date: f.due_date || '',
       status: 'registered', // ثابت — نه از فرم
     };
   }
@@ -52,12 +55,20 @@
   // تغییر وضعیت: فقط از مسیر سرور. خروجی سرور منبع حقیقت است، نه حدس کلاینت.
   async function changeChequeStatus(chequeId, toStatus, opts) {
     const o = opts || {};
+    const from = String(o.from || o.fromStatus || '');
+    const to = String(toStatus || '');
+    const direction = toServerDirection(o.direction);
+    if (!String(chequeId || '').trim()) throw new Error('FINORA_CHEQUE_ID_REQUIRED');
+    if (!from || !to) throw new Error('FINORA_CHEQUE_STATUS_REQUIRED: وضعیت فعلی و مقصد لازم است');
+    if (!direction) throw new Error('FINORA_CHEQUE_DIRECTION_INVALID: جهت چک معتبر نیست');
+    // قرارداد واقعی posting-engine-client از from/to استفاده می‌کند؛ toStatus
+    // فقط نام پارامتر رابط کاربری است و نباید به مرز RPC نشت کند.
     const result = await engine().chequeTransition({
-      chequeId: chequeId,
-      toStatus: toStatus,
-      direction: toServerDirection(o.direction),
+      chequeId: String(chequeId),
+      from,
+      to,
+      direction,
       reason: o.reason || null,
-      occurredAt: o.occurredAt || null,
     }, o);
     if (!result || result.ok !== true) {
       throw new Error('FINORA_CHEQUE_TRANSITION_FAILED: ' + JSON.stringify(result || {}).slice(0, 200));
