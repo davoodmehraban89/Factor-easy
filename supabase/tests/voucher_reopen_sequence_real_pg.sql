@@ -215,7 +215,7 @@ begin
   v_issue_date2:=v_year2||'/12/15';
   insert into public.records(owner_id,organization_id,collection,id,data) values
     (v_owner2,v_org2,'companies',v_company2,jsonb_build_object('name','Second org reopen sequence','timezone','Asia/Tehran')),
-    (v_owner2,v_org2,'fiscalYears',v_fiscal2,jsonb_build_object('companyId',v_company2,'status','closed',
+    (v_owner2,v_org2,'fiscalYears',v_fiscal2,jsonb_build_object('companyId',v_company2,'status','open',
       'startDate',v_year2||'/01/01','endDate',v_year2||'/12/29')),
     (v_owner2,v_org2,'accounts',v_debit2,jsonb_build_object('companyId',v_company2,'code','1101',
       'title','Debit 2','nature','debit','active',true,'postingAllowed',true)),

@@ -17,6 +17,8 @@ begin
     return old;
   end if;
   if old.collection<>'cheques' then return new; end if;
+  -- Exact replay is not a mutation; retain the linked-source guard for changes.
+  if new.data is not distinct from old.data then return new; end if;
   v_new_link:=coalesce(new.data->>'journalVoucherId','');
   if v_old_link='' and v_new_link='' then return new; end if;
   if v_old_link='' and v_new_link<>'' then

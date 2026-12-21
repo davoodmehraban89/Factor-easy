@@ -88,6 +88,7 @@ insert into public.records(owner_id,organization_id,collection,id,data) values
     'companyId',${q(company)},'code','1101','title','Debit','nature','debit','active',true,'postingAllowed',true)),
   (${q(owner)}::uuid,${q(org)}::uuid,'accounts',${q(creditAccount)},jsonb_build_object(
     'companyId',${q(company)},'code','2101','title','Credit','nature','credit','active',true,'postingAllowed',true));
+commit;
 `;
 runPsql(setup);
 
@@ -154,6 +155,7 @@ runPsql(installDelay);
 let aProc,bProc;
 try {
   const reopenSql=`
+select pg_backend_pid();
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',${q(owner)},true);
@@ -163,6 +165,7 @@ commit;
   aProc=startPsql(reopenSql);
   await waitForMarker(aProc,'REOPEN_COUNTER_LOCK_HELD');
   const finalizeSql=`
+select pg_backend_pid();
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',${q(finalizer)},true);
@@ -172,7 +175,7 @@ commit;
   bProc=startPsql(finalizeSql);
   const [aResult,bResult]=await Promise.all([aProc.done,bProc.done]);
   const pidA=Number(aResult.stdout.trim().split('\n')[0]);
-  const pidB=Number(bResult.stdout.trim().split('\\n')[0]);
+  const pidB=Number(bResult.stdout.trim().split('\n')[0]);
   if(!Number.isInteger(pidA)||!Number.isInteger(pidB)||pidA===pidB) {
     throw new Error(`expected independent PostgreSQL backend PIDs, got ${pidA} and ${pidB}`);
   }

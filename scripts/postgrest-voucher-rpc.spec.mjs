@@ -384,6 +384,18 @@ assert.ok(directEventInsert.status>=400 && /row-level security|policy|permission
   `direct cheque-event INSERT bypassed its RPC-only policy: HTTP ${directEventInsert.status} ${directEventBody}`);
 console.log('PASS PostgREST/JWT: direct authenticated cheque-event INSERT is rejected by RLS');
 
+// A transaction-local setting is client-settable and is not an authorization
+// witness (ADR-018). Probe with the authenticated role, never postgres rights.
+assert.throws(()=>dbScalar(`begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub','${ownerId}',true);
+  select set_config('finora.cheque_transition_rpc','on',true);
+  insert into public.finora_cheque_events(owner_id,company_id,cheque_id,from_status,to_status,amount,actor_id,txid)
+    values('${ownerId}','${companyId}','${receivedTransitionProbe.chequeId}',
+      'registered','deposited',1500,'${ownerId}',txid_current());
+  rollback;`),/row-level security|permission denied/i,'forged GUC must never authorize cheque-event INSERT');
+console.log('PASS PostgreSQL authenticated: forged transaction GUC cannot append cheque events');
+
 const beforeTransitionStatus = dbScalar(`select data->>'status' from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
     and collection='cheques' and id='${receivedTransitionProbe.chequeId}'`);
