@@ -244,31 +244,31 @@ check('CL-LED-04', 'پس از قطعی‌سازی، ماندهٔ فقط‌قطع
   `final lines=${finalAfter.lineCount} balance=${finalAfter.balance}`);
 
 // ---------- ۵-الف) بدهی ۵۰۰ و چک پرداختنی ۱۰۰ از فرم تا گزارش ----------
-const s4 = makeSandbox();
+const s6 = makeSandbox();
 const payable100 = {...chqIn, id:'CHQ-PAY-100', direction:'outbound', amount:100, sayad_id:'SAYAD-PAY-100'};
-s4.datastore.cheques.push(payable100);
-const vPay = await s4.jeRegisterChequeDraft(payable100);
-const vPayRetry = await s4.jeRegisterChequeDraft(payable100);
+s6.datastore.cheques.push(payable100);
+const vPay = await s6.jeRegisterChequeDraft(payable100);
+const vPayRetry = await s6.jeRegisterChequeDraft(payable100);
 check('CL-BIZ-01', 'فرم چک پرداختنی ۱۰۰ را به یک سند موقت پیوند می‌دهد و retry سند دوم نمی‌سازد',
   !!vPay && vPay.status==='draft' && vPay.sourceType==='cheque_event'
-    && vPayRetry.id===vPay.id && s4.datastore.journalVouchers.length===1,
-  `voucherCount=${s4.datastore.journalVouchers.length} status=${vPay?.status}`);
+    && vPayRetry.id===vPay.id && s6.datastore.journalVouchers.length===1,
+  `voucherCount=${s6.datastore.journalVouchers.length} status=${vPay?.status}`);
 
 // یک بدهی قطعی ۵۰۰ به همان شخص: بستانکار کنترل پرداختنی با بُعد طرف‌حساب.
-s4.datastore.journalVouchers.push({
+s6.datastore.journalVouchers.push({
   id:'DEBT-500',ownerUserId:U,companyId:CO,status:'posted',sourceType:'manual',
   date:'1405/01/01',totalDebit:500,totalCredit:500,description:'Posted payable debt 500'
 });
-s4.datastore.journalLines.push(
+s6.datastore.journalLines.push(
   {id:'DEBT-500-DR',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',accountId:'A-NP',debit:500,credit:0},
   {id:'DEBT-500-CR',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',accountId:'A-PC',debit:0,credit:500}
 );
-s4.datastore.journalLineDimensions.push({
+s6.datastore.journalLineDimensions.push({
   id:'DEBT-500-DIM',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',
   journalLineId:'DEBT-500-CR',dimensionTypeId:'DT-CP',dimensionValueId:'CT1'
 });
-const debtWithDraftCheque=s4.FinoraCounterpartyLedger.summary('CT1',true,CO);
-const debtFinalOnly=s4.FinoraCounterpartyLedger.summary('CT1',false,CO);
+const debtWithDraftCheque=s6.FinoraCounterpartyLedger.summary('CT1',true,CO);
+const debtFinalOnly=s6.FinoraCounterpartyLedger.summary('CT1',false,CO);
 check('CL-BIZ-02', 'پیش از قطعی‌سازی: بدهی قطعی ۵۰۰ منهای چک موقت ۱۰۰ برابر ۴۰۰ است',
   debtWithDraftCheque.lineCount===2 && debtWithDraftCheque.totalDebit===100
     && debtWithDraftCheque.totalCredit===500 && debtWithDraftCheque.balance===-400,
@@ -278,19 +278,19 @@ check('CL-BIZ-03', 'پیش از قطعی‌سازی: گزارش فقط قطعی 
     && debtFinalOnly.totalCredit===500 && debtFinalOnly.balance===-500,
   JSON.stringify(debtFinalOnly));
 
-s4.datastore.journalVouchers.find(v=>v.id===vPay.id).status='posted';
-const debtAfterDrafts=s4.FinoraCounterpartyLedger.summary('CT1',true,CO);
-const debtAfterFinal=s4.FinoraCounterpartyLedger.summary('CT1',false,CO);
-const listedContact=s4.datastore.contacts.find(c=>c.id==='CT1');
-const listedDimension=s4.datastore.dimensionValues.find(v=>v.id==='CT1'&&v.dimensionTypeId==='DT-CP');
-const personLedgerRows=s4.FinoraCounterpartyLedger.lines('CT1',CO);
+s6.datastore.journalVouchers.find(v=>v.id===vPay.id).status='posted';
+const debtAfterDrafts=s6.FinoraCounterpartyLedger.summary('CT1',true,CO);
+const debtAfterFinal=s6.FinoraCounterpartyLedger.summary('CT1',false,CO);
+const listedContact=s6.datastore.contacts.find(c=>c.id==='CT1');
+const listedDimension=s6.datastore.dimensionValues.find(v=>v.id==='CT1'&&v.dimensionTypeId==='DT-CP');
+const personLedgerRows=s6.FinoraCounterpartyLedger.lines('CT1',CO);
 check('CL-BIZ-04', 'پس از قطعی‌سازی: هر دو گزارش ماندهٔ ۴۰۰ را نشان می‌دهند',
   debtAfterDrafts.balance===-400 && debtAfterFinal.balance===-400
     && debtAfterDrafts.lineCount===2 && debtAfterFinal.lineCount===2,
   `withDrafts=${debtAfterDrafts.balance} final=${debtAfterFinal.balance}`);
 check('CL-BIZ-05', 'فهرست اشخاص، بُعد دفتر و دو ردیف دفتر طرف‌حساب روی یک شناسه هم‌خوان‌اند',
   !!listedContact && !!listedDimension && personLedgerRows.length===2
-    && s4.datastore.journalLineDimensions.filter(d=>d.dimensionValueId==='CT1'&&d.dimensionTypeId==='DT-CP').length===2,
+    && s6.datastore.journalLineDimensions.filter(d=>d.dimensionValueId==='CT1'&&d.dimensionTypeId==='DT-CP').length===2,
   JSON.stringify({contact:listedContact?.id,dimension:listedDimension?.id,ledgerRows:personLedgerRows.length}));
 
 // ---------- ۶) صف سندهای منتظر ----------
