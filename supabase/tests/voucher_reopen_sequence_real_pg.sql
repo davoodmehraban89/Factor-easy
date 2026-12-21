@@ -58,8 +58,9 @@ begin
     (v_owner,v_org,'accounts',v_credit,jsonb_build_object('companyId',v_company,'code','2101',
       'title','Credit','nature','credit','active',true,'postingAllowed',true));
 
-  -- Seed fixture rows as the disposable database owner; all workflow RPCs below
-  -- run with the authenticated role and actor claims, not as the database owner.
+  -- Seed fixture rows as the disposable database owner; the owner claim is still
+  -- supplied because the number allocator validates auth.uid().
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
   for v_i in 1..3 loop
     v_id := 'REOPEN-V-'||v_i||'-'||replace(gen_random_uuid()::text,'-','');
     insert into public.records(owner_id,organization_id,collection,id,data)
