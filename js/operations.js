@@ -61,7 +61,7 @@ window.commitSaveCheque=async function(){
   if(eq){
     const q=datastore.cheques.find(x=>x.id===eq&&x.ownerUserId===currentUser.id);
     if(!q)return;
-    if(!adp.isChequeEditable(q.status))return alert('چک تعیین‌تکلیف‌شده قابل بازنویسی نیست؛ تغییر وضعیت فقط از مسیر رویداد مجاز است.');
+    if(!adp.isChequeEditable(q))return alert('چک دارای سند حسابداری یا تعیین‌تکلیف‌شده قابل بازنویسی نیست؛ ابتدا باید از گردش مجاز سند استفاده شود.');
     Object.assign(q,adp.applyEditableFields(q,p));
     if(!q.journalVoucherId)needsServerRegistration=q; // retry امن و idempotent پس از شکست قبلی
     alert('چک اصلاح شد.');
@@ -102,7 +102,7 @@ window.changeChequeStatus=async function(id,toStatus,reason){
     return res;
   }catch(e){alert('تغییر وضعیت انجام نشد: '+e.message);}
 };
-window.deleteCheque=function(id){if(!requireWrite())return;const q=getMyCheques().find(x=>x.id===id);if(!q)return;if(q.status&&q.status!=='registered')return alert('چک تعیین‌تکلیف‌شده برای حفظ سابقه قابل حذف نیست.');if(!confirm('این چک ثبت‌شده حذف شود؟'))return;if(eq===id)resetCheque();datastore.cheques=datastore.cheques.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
+window.deleteCheque=function(id){if(!requireWrite())return;const q=getMyCheques().find(x=>x.id===id);if(!q)return;const adp=window.FinoraChequeAdapter;if(!adp||!adp.isChequeEditable(q))return alert('چکی که سند حسابداری موقت/قطعی دارد یا تعیین‌تکلیف شده است، قابل حذف نیست.');if(!confirm('این چک ثبت‌شده حذف شود؟'))return;if(eq===id)resetCheque();datastore.cheques=datastore.cheques.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
 function chequeStatusLabel(status){return status==='cleared'?'وصول / پرداخت شده':status==='bounced'?'برگشتی / ناموفق':status==='cancelled'?'باطل شده':status==='deposited'?'خوابانده شده':status==='settled'?'تسویه‌شده':status==='endorsed'?'واگذارشده':status==='returned'?'عودت‌شده':status==='redeposited'?'وصول مجدد':status==='registered'?'در جریان':'—';}
 
 // دکمه‌های رویداد چک — هر دکمه فقط اگر سرور آن انتقال را مجاز بداند نشان داده
