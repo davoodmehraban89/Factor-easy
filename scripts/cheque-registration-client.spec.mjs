@@ -65,19 +65,19 @@ function makeSandbox() {
         const voucher = {id, ownerUserId: U, companyId: CO, fiscalYearId: FY,
           status: 'draft', sourceType: 'cheque_event', sourceId: chequeId + ':registration',
           date: cheque.date, issueDate: cheque.date, totalDebit: amount, totalCredit: amount};
-        const noteLine = {id: id + '-L1', voucherId: id, accountId: note.id,
+        const noteLine = {ownerUserId: U, companyId: CO, id: id + '-L1', voucherId: id, accountId: note.id,
           debit: incoming ? amount : 0, credit: incoming ? 0 : amount};
-        const controlLine = {id: id + '-L2', voucherId: id, accountId: control.id,
+        const controlLine = {ownerUserId: U, companyId: CO, id: id + '-L2', voucherId: id, accountId: control.id,
           debit: incoming ? 0 : amount, credit: incoming ? amount : 0};
         remote.vouchers.push(voucher);
         remote.lines.push(noteLine, controlLine);
         if (cheque.contactId) {
           const type = store.dimensionTypes.find(t => t.code === 'COUNTERPARTY');
           if (type) {
-            remote.dimensions.push({id: id + '-D1', voucherId: id,
+            remote.dimensions.push({ownerUserId: U, companyId: CO, id: id + '-D1', voucherId: id,
               journalLineId: controlLine.id, dimensionTypeId: type.id,
               dimensionValueId: cheque.contactId});
-            remote.rules.push({id: id + '-R1', accountId: control.id,
+            remote.rules.push({ownerUserId: U, companyId: CO, id: id + '-R1', accountId: control.id,
               dimensionTypeId: type.id});
           }
         }
@@ -224,7 +224,7 @@ const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true, CO);
 const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false, CO);
 check('CL-LED-01', 'ماندهٔ «شامل موقت» غیرصفر است: ثبت چک در دفتر طرف‌حساب اثر دارد',
   withDrafts.lineCount === 2 && withDrafts.totalDebit !== withDrafts.totalCredit
-  && withDrafts.balance !== 0,
+  && withDrafts.balance === -600000,
   `lines=${withDrafts.lineCount} debit=${withDrafts.totalDebit} credit=${withDrafts.totalCredit} balance=${withDrafts.balance}`);
 check('CL-LED-02', 'ماندهٔ «فقط قطعی» تا قطعی‌سازی صفر است',
   finalOnly.lineCount === 0 && finalOnly.balance === 0,
