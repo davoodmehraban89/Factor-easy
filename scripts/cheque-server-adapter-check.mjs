@@ -43,7 +43,7 @@ function makeWindow(opts = {}) {
   return { sandbox, calls };
 }
 
-function makeOperationsHarness({failPull=false}={}) {
+function makeOperationsHarness({failPull=false,failFlush=false}={}) {
   const calls = [], alerts = [], snapshots = [];
   const store = {
     cheques: [{id:'CHQ-UI-1',ownerUserId:'OWNER-1',companyId:'CO-1',contactId:'CP-1',
@@ -66,6 +66,7 @@ function makeOperationsHarness({failPull=false}={}) {
     alert: message=>alerts.push(String(message)),
     refreshAllSurfaces: ()=>{calls.push('refresh');snapshot('refresh');},
     renderJournal: ()=>{calls.push('renderJournal');snapshot('journal');},
+    jeFlushPendingWrites: async()=>{calls.push('flush');if(failFlush)throw new Error('pending writes not confirmed');return true;},
     pullAll: async()=>{
       calls.push('pullAll');
       if(failPull)throw new Error('read timed out');
@@ -299,14 +300,14 @@ async function main() {
   {
     const {sandbox,calls,alerts,store,snapshots}=makeOperationsHarness();
     await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
-    const rpcAt=calls.indexOf('rpc'),pullAt=calls.indexOf('pullAll');
+    const flushAt=calls.indexOf('flush'),rpcAt=calls.indexOf('rpc'),pullAt=calls.indexOf('pullAll');
     const refreshAt=calls.indexOf('refresh'),journalAt=calls.indexOf('renderJournal');
     const refresh=snapshots.find(x=>x.stage==='refresh');
     const journal=snapshots.find(x=>x.stage==='journal');
-    const ok=rpcAt>=0&&pullAt>rpcAt&&refreshAt>pullAt&&journalAt>refreshAt
+    const ok=flushAt>=0&&flushAt<rpcAt&&rpcAt>=0&&pullAt>rpcAt&&refreshAt>pullAt&&journalAt>refreshAt
       &&refresh?.vouchers===1&&refresh?.lines===2
       &&journal?.vouchers===1&&journal?.lines===2
-      &&store.cheques[0].status==='deposited'&&alerts.length===0;
+      &&store.cheques[0].status==='deposited'&&alerts.length===0&&!calls.includes('save');
     check('CLQ-12','پس از انتقال سروری چک، دفترکل و سندهای تازه پیش از رندر دوباره خوانده می‌شوند',
       ok,JSON.stringify({calls,refresh,journal,status:store.cheques[0].status,alerts}));
   }
@@ -317,11 +318,24 @@ async function main() {
     const {sandbox,calls,alerts,store}=makeOperationsHarness({failPull:true});
     const result=await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
     const message=alerts.join(' ');
-    const ok=result?.to==='deposited'&&calls.filter(x=>x==='pullAll').length===1
+    const flushAt=calls.indexOf('flush'),rpcAt=calls.indexOf('rpc'),pullAt=calls.indexOf('pullAll');
+    const ok=result?.to==='deposited'&&flushAt>=0&&flushAt<rpcAt&&rpcAt>=0&&pullAt>rpcAt
       &&store.cheques[0].status==='deposited'&&store.chequeEvents.length===1
-      &&calls.includes('save')&&calls.includes('refresh')&&!calls.includes('renderJournal')
+      &&!calls.includes('save')&&calls.includes('refresh')&&!calls.includes('renderJournal')
       &&/سرور/.test(message)&&/تازه‌سازی/.test(message)&&!/تغییر وضعیت انجام نشد/.test(message);
     check('CLQ-13','شکست بازخوانی پس از RPC موفق، انتقال را ناموفق جلوه نمی‌دهد و مانع تکرار می‌شود',
+      ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
+  }
+
+  // CLQ-14: pending writes must be confirmed before a cheque RPC can replace the tenant snapshot.
+  {
+    const {sandbox,calls,alerts,store}=makeOperationsHarness({failFlush:true});
+    await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const message=alerts.join(' ');
+    const ok=calls.includes('flush')&&!calls.includes('rpc')&&!calls.includes('pullAll')
+      &&store.cheques[0].status==='registered'&&store.chequeEvents.length===0
+      &&/تغییر وضعیت انجام نشد/.test(message);
+    check('CLQ-14','تا ذخیرهٔ تغییرات معلق تأیید نشود، RPC چک اجرا نمی‌شود و snapshot جایگزین نمی‌گردد',
       ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
   }
 

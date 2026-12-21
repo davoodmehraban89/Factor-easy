@@ -780,3 +780,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Follow-up gates: validate Jalali month/day and leap-day boundaries plus Asia/Tehran midnight conversion; add a same-owner, two-organization duplicate company/fiscal test for `FINORA_COUNTER_SCOPE_AMBIGUOUS`. The guard exists; the same-owner regression case is not currently covered.
 - No Production writes, migration push, merge, or deploy. Changes remain candidate-only on PR #382.
 
+### 2026-12-21 — Guard pending writes before cheque readback
+
+- The first UI fix at `8598e212` adds readback and journal rerender, but review of `pullAll` showed it replaces the entire tenant datastore. It does not flush pending local changes first.
+- `saveDatastore` only marks sync pending and schedules generic `runSync`; it is not a local-only persistence function. Calling it after a server-authoritative cheque transition could schedule a generic write of the locally mirrored status, contrary to the RPC-only contract.
+- Expanded CLQ-12/13 to require `jeFlushPendingWrites` before RPC and no `saveDatastore` after server success. Added CLQ-14: if the flush fails, the RPC and readback must not run and the cheque state must remain unchanged.
+- Next implementation must flush pending writes before `finora_cheque_transition`; after RPC success, `pullAll` and render authoritative state. If readback fails, retain only the in-memory confirmed mirror and warn to refresh; do not schedule generic sync.
+- No Production writes, migration push, merge, or deploy.
+
