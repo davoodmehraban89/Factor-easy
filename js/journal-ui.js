@@ -231,6 +231,7 @@ async function jeTransitionUi(voucherId,action,reason){
  try{
   if(typeof pullAll==='function')await pullAll();
   refreshAllSurfaces();
+  if(typeof renderJournal==='function')renderJournal();
   return true;
  }catch(e){
   alert('سرور اقدام را تأیید کرد، اما تازه‌سازی داده‌ها ناموفق بود. پیش از تکرار، صفحه را تازه‌سازی کنید.');

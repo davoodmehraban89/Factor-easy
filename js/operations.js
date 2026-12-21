@@ -83,24 +83,61 @@ window.commitSaveCheque=async function(){
 };
 // تغییر وضعیت چک — فقط از سرور. تابع همگام نیست و نتیجهٔ سرور منبع حقیقت است.
 window.changeChequeStatus=async function(id,toStatus,reason){
-  if(!requireWrite()||!currentUser)return;
+  if(!requireWrite()||!currentUser)return false;
   const adp=window.FinoraChequeAdapter;
-  if(!adp){alert('آداپتر چک بارگذاری نشده است.');return;}
+  if(!adp){alert('آداپتر چک بارگذاری نشده است.');return false;}
   const q=getMyCheques().find(x=>x.id===id);
-  if(!q)return;
+  if(!q)return false;
   const from=q.status||'registered';
+  const actorId=currentUser.id;
+  const orgId=currentUser.organizationId||null;
+  let res;
   try{
-    const res=await adp.changeChequeStatus(id,toStatus,{from,direction:q.direction,reason,occurredAt:getJalaliNumeric()});
-    // آینهٔ محلی فقط پس از تأیید سرور به‌روز می‌شود (نه پیش از آن)
-    q.status=(res&&(res.toStatus||res.to||res.status))||toStatus;
-    // تاریخچهٔ محلی فقط بازتاب رویداد تأییدشده است، نه منبع حقیقت
+    res=await adp.changeChequeStatus(id,toStatus,{from,direction:q.direction,reason,occurredAt:getJalaliNumeric()});
+  }catch(e){
+    alert('تغییر وضعیت انجام نشد: '+String(e.message||e));
+    return false;
+  }
+  const confirmedStatus=(res&&(res.toStatus||res.to||res.status))||toStatus;
+  const voucherId=(res&&res.voucherId)||'';
+  const sameContext=()=>currentUser?.id===actorId&&(currentUser.organizationId||null)===orgId;
+  const appendLocalEvent=()=>{
     if(!Array.isArray(datastore.chequeEvents))datastore.chequeEvents=[];
-    datastore.chequeEvents.push({id:'CHEV_'+Date.now(),ownerUserId:currentUser.id,chequeId:id,
-      fromStatus:from,toStatus:q.status,reason:reason||'',at:getJalaliNumeric(),
-      voucherId:(res&&res.voucherId)||''});
-    saveDatastore();refreshAllSurfaces();
+    datastore.chequeEvents.push({id:'CHEV_'+Date.now(),ownerUserId:actorId,chequeId:id,
+      fromStatus:from,toStatus:confirmedStatus,reason:reason||'',at:getJalaliNumeric(),voucherId});
+  };
+  let readbackSucceeded=false;
+  try{
+    if(typeof pullAll!=='function')throw new Error('بازخوانی داده‌های سرور در دسترس نیست.');
+    await pullAll();
+    readbackSucceeded=true;
+    if(!sameContext())throw new Error('سازمان فعال هنگام بازخوانی تغییر کرد.');
+    const serverCheque=getMyCheques().find(x=>x.id===id);
+    if(!serverCheque||String(serverCheque.status||'')!==String(confirmedStatus))
+      throw new Error('وضعیت تأییدشدهٔ چک در snapshot سرور دیده نشد.');
+    appendLocalEvent();
+    saveDatastore();
+    refreshAllSurfaces();
+    if(typeof renderJournal==='function')renderJournal();
     return res;
-  }catch(e){alert('تغییر وضعیت انجام نشد: '+e.message);}
+  }catch(e){
+    if(sameContext()&&!readbackSucceeded){
+      // RPC succeeded; retain its confirmed status locally, but do not claim the ledger is fresh.
+      const localCheque=getMyCheques().find(x=>x.id===id)||q;
+      localCheque.status=confirmedStatus;
+      if(voucherId)localCheque.journalVoucherId=voucherId;
+      appendLocalEvent();
+      try{saveDatastore();}catch(saveError){console.error('cheque local mirror save failed',saveError);}
+      try{refreshAllSurfaces();}catch(refreshError){console.error('cheque surface refresh failed',refreshError);}
+    }else if(sameContext()&&readbackSucceeded){
+      // The server snapshot is fresh but did not confirm the requested state; never overwrite it.
+      try{refreshAllSurfaces();}catch(refreshError){console.error('cheque surface refresh failed',refreshError);}
+      try{if(typeof renderJournal==='function')renderJournal();}catch(renderError){console.error('journal refresh failed',renderError);}
+    }
+    const detail=sameContext()?String(e.message||e):'سازمان فعال در این فاصله تغییر کرده است.';
+    alert('سرور انتقال را ثبت کرد، اما بازخوانی وضعیت/دفترکل کامل نشد. صفحه را تازه‌سازی کنید؛ انتقال را دوباره اجرا نکنید. '+detail);
+    return res;
+  }
 };
 window.deleteCheque=function(id){if(!requireWrite())return;const q=getMyCheques().find(x=>x.id===id);if(!q)return;const adp=window.FinoraChequeAdapter;if(!adp||!adp.isChequeEditable(q))return alert('چک تعیین‌تکلیف‌شده برای حفظ سابقه قابل حذف نیست؛ چکی که سند حسابداری موقت/قطعی دارد نیز قابل حذف نیست.');if(!confirm('این چک ثبت‌شده حذف شود؟'))return;if(eq===id)resetCheque();datastore.cheques=datastore.cheques.filter(x=>!(x.id===id&&x.ownerUserId===currentUser.id));saveDatastore();refreshAllSurfaces();};
 function chequeStatusLabel(status){return status==='cleared'?'وصول / پرداخت شده':status==='bounced'?'برگشتی / ناموفق':status==='cancelled'?'باطل شده':status==='deposited'?'خوابانده شده':status==='settled'?'تسویه‌شده':status==='endorsed'?'واگذارشده':status==='returned'?'عودت‌شده':status==='redeposited'?'وصول مجدد':status==='registered'?'در جریان':'—';}

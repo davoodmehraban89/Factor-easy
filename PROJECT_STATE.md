@@ -770,3 +770,13 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - شکاف جدا در مسیر رویداد چک: `operations.js/changeChequeStatus` پس از RPC موفق، `pullAll` نمی‌کند و فقط آینهٔ محلی را تغییر می‌دهد. تابع سرور `finora_cheque_transition` می‌تواند اثر دفتری/سند موقت بسازد؛ بنابراین دفترکل و گزارش همان نشست stale می‌ماند. اگر RPC موفق و readback ناموفق شد، پیام UI باید بگوید سرور ثبت کرده و صفحه باید تازه‌سازی شود؛ نباید عملیات را ناموفق جلوه دهد یا کاربر را به تکرار تشویق کند.
 - TDD بعدی: آزمون‌های CLQ-12/13 ابتدا اضافه و روی CI به‌صورت red مشاهده شوند؛ سپس فقط حداقل اصلاح UI در `journal-ui.js` و `operations.js` اعمال و exact-head Quality/Security تکرار شود.
 - هیچ Production write، merge، deploy، DDL/DML/Auth/RLS/role/grant انجام نشده است. Desktop Commander آفلاین است و اجرای محلی/زیرایجنت موازی در این نشست در دسترس نیست؛ فقط نتیجهٔ واقعی GitHub Actions گزارش شود.
+
+### 2026-12-21 — TDD red confirmed; UI readback fix
+
+- Test-only commit `02244cf00d09ea803f561e9a950ade08dec9b355` added CLQ-12/13. Exact-head Quality run `50791803069` confirmed both tests fail for the intended behavioral reason: current call order is `rpc → save → refresh`, with no `pullAll` or journal render. All five database jobs passed. Exact-head Security run `50791803090` passed.
+- The two prior browser failures in `accounting-document-workflow.spec.js` share a second UI refresh gap: `jeTransitionUi` pulls server state but does not rerender `renderJournal`, leaving review queues stale.
+- Corrective implementation: after successful cheque RPC, read back the active tenant, verify the server-confirmed status, then refresh surfaces and journal. If the RPC succeeded but readback failed, preserve the confirmed status only as a local mirror and explicitly warn the user to refresh and not repeat the transition. Guard against organization-context changes and never overwrite a fresh server snapshot with a stale local status.
+- Also rerender the journal after successful voucher transition readback so submit/review/finalize queues reflect the authoritative server state.
+- Follow-up gates: validate Jalali month/day and leap-day boundaries plus Asia/Tehran midnight conversion; add a same-owner, two-organization duplicate company/fiscal test for `FINORA_COUNTER_SCOPE_AMBIGUOUS`. The guard exists; the same-owner regression case is not currently covered.
+- No Production writes, migration push, merge, or deploy. Changes remain candidate-only on PR #382.
+

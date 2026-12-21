@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `84554ec6bbd40e0e13e5b70c8262c6acee853e2e` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50789531141` روی SHA دقیق: پنج job دیتابیس موفق، اما `static-quality` در دو آزمون صف بازبینی چک شکست خورد. Security run `50789530999` روی همان SHA موفق؛ Release Safety و CodeQL سبز، Dependency Review به‌علت شرط opt-in skipped.
+- HEAD زنده هنگام بازخوانی: `02244cf00d09ea803f561e9a950ade08dec9b355` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50791803069` روی SHA دقیق: پنج job دیتابیس موفق؛ `static-quality` در دو آزمون قرمز جدید CLQ-12/13 شکست مورد انتظار داشت. Security run `50791803090` روی همان SHA موفق؛ Release Safety و CodeQL سبز، Dependency Review به‌علت شرط opt-in skipped.
 - هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `84554ec6bbd40e0e13e5b70c8262c6acee853e2e` |
+| #382 | باز، Draft/HOLD؛ HEAD `02244cf00d09ea803f561e9a950ade08dec9b355` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -30,16 +30,16 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (آخرین بازخوانی exact-head)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (TDD red تأیید شد؛ اصلاح UI در حال انجام)
 
-- HEAD بررسی‌شده: `84554ec6bbd40e0e13e5b70c8262c6acee853e2e`؛ #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Security exact-head run `50789530999`: SUCCESS؛ Release/QA Safety و CodeQL موفق، Dependency Review به‌علت شرط opt-in skipped.
-- Quality exact-head run `50789531141`: FAILURE فقط در `static-quality`. پنج job دیتابیس موفق؛ آزمون مرورگری ۳۲۷ PASS، ۲ FAIL، ۳ SKIP.
-- دو شکست مرورگر در `scripts/accounting-document-workflow.spec.js:1390` (چک inbound/outbound) رخ داد: پس از `jeSubmitUi`، صف `#je-review-queue` هنوز «چیزی در صف نیست» نشان می‌دهد.
-- ریشهٔ شکست صف تأیید شد: `jeTransitionUi` پس از `pullAll` فقط `refreshAllSurfaces` را صدا می‌زند؛ این تابع `renderJournal`/صف‌های سند را رندر نمی‌کند. داده سرور به datastore رسیده، اما DOM صف قدیمی می‌ماند.
-- گیت‌های دیتابیس روی همان SHA: `sale-ledger-stock-integrity` با دفترکل ۲۸/۲۸ و PostgREST/JWT برابر ۱۸/۱۸؛ `migration-apply-database` با ۱۳۹/۱۳۹ و tracker ۱۳۹/۱۳۹؛ concurrency دو اتصال موفق؛ rollback گارد منبع به allowlist قبلی برگشت؛ D1 و identity-wave5a موفق.
-- بازبینی مسیر تغییر وضعیت چک یک شکاف جدا نشان داد: `changeChequeStatus` بعد از RPC فقط آینه محلی را به‌روزرسانی و نماها را رندر می‌کند؛ `pullAll`/رندر ژورنال ندارد. چون `finora_cheque_transition` می‌تواند سند موقت و آرتیکل دفترکل بسازد، گزارش‌های همان نشست ممکن است stale بمانند.
-- صف اجرایی: (۱) افزودن آزمون‌های قرمز CLQ-12/13 برای بازخوانی بعد از RPC و پیام درست هنگام شکست بازخوانی؛ (۲) اصلاح رندر صف در `jeTransitionUi` و readback چک در `changeChequeStatus`؛ (۳) اجرای دوباره Quality/Security روی exact SHA؛ (۴) ادامهٔ مرز کبیسه/منطقه زمانی و برخورد company/fiscal تکراری زیر مالک یکسان؛ (۵) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجهٔ #382؛ سپس #383.
+- HEAD مبنای red: `02244cf00d09ea803f561e9a950ade08dec9b355`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50791803069`: پنج job دیتابیس موفق؛ `static-quality` در گیت «Cheque client adapter» با شکست مورد انتظار CLQ-12 و CLQ-13 متوقف شد. لاگ دقیق نشان داد ترتیب فعلی فقط `rpc → save → refresh` است و هیچ `pullAll`/رندر ژورنال اجرا نمی‌شود.
+- Security run `50791803090` روی همان SHA: SUCCESS؛ Release/QA Safety و CodeQL موفق، Dependency Review به‌علت شرط opt-in skipped.
+- دو شکست مرورگری قبلی در `scripts/accounting-document-workflow.spec.js:1390` نیز به‌علت رندرنشدن صف پس از `jeSubmitUi` بودند؛ `jeTransitionUi` پس از `pullAll` باید `renderJournal` را هم فراخوانی کند.
+- گیت‌های دیتابیس روی head قبلی `84554ec6`: دفترکل ۲۸/۲۸ و PostgREST/JWT برابر ۱۸/۱۸؛ Migration و tracker برابر ۱۳۹/۱۳۹؛ concurrency دو اتصال موفق؛ rollback گارد منبع به allowlist قبلی برگشت.
+- شکاف‌های بعدی در بازبینی فقط‌خواندنی: `finora_jalali_key` صرفاً قالب را بررسی می‌کند و روز/ماه واقعی را اعتبارسنجی نمی‌کند؛ `finora_reopen_all_posted` گارد `FINORA_COUNTER_SCOPE_AMBIGUOUS` دارد، اما آزمون دو سازمان متعلق به یک مالک با company/fiscal یکسان پیدا نشد.
+- اصلاح جاری: پس از RPC چک، بازخوانی کامل tenant و رندر ژورنال؛ در صورت شکست readback، حفظ وضعیت تأییدشدهٔ RPC به‌عنوان آینهٔ محلی و هشدار «سرور ثبت کرده؛ تازه‌سازی کنید؛ تکرار نکنید». در انتقال سند نیز صف ژورنال پس از readback دوباره رندر می‌شود.
+- صف بعدی: (۱) exact-head Quality/Security برای اصلاح UI؛ (۲) آزمون‌های کبیسه/تاریخ نامعتبر/مرز نیمه‌شب Asia/Tehran؛ (۳) آزمون same-owner duplicate company/fiscal برای گارد scope؛ (۴) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجهٔ #382؛ سپس #383.
 - Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. Desktop Commander آفلاین است؛ هیچ اجرای محلی یا زیرایجنت موازی ادعا نشود.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
