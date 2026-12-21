@@ -8,7 +8,7 @@
 
 - درخواست مالک ۲۰۲۶-۱۲-۲۲: تحویل پنج‌مرحله‌ای مسیر خرید/چک تا دفتر، تفکیک سه شخص، تبدیل آزمایشی و انتشار مشروط؛ Production فقط خواندنی، ظهرنویسی باز.
 - مبنای کد 93379865003fffde5c134aec5e4694eadd0ac7ce، #382 باز/Draft؛ main 552816015e3fb76dc7420f92247cacebb2fd0460. Quality 50903034293: ۴/۶؛ Security 50903034305: PASS؛ Pages موفق 49866316433 روی main.
-- علت مشترک دو RED: بازتعریف ناخواسته return_to_draft از migration قدیمی در فایل رفت و برگشت 20261222020000. کپی ایزوله Aram ساخته شد، فرمان اصلاح محلی Timeout؛ نتیجه نامعلوم، بدون push.
+- علت مشترک دو RED: بازتعریف ناخواسته return_to_draft از migration قدیمی در فایل رفت و برگشت 20261222020000. نامزد جدا `9030e1061f6587c6b69198f239900c88e35f4570` محفوظ؛ آزمون محلی به علت Timeout Aram تأیید نشده؛ کد نامزد روی شاخه فعال push نشده. صف اجرایی §۲.۲.
 
 ## ۱. وضعیت مبنا
 
@@ -29,12 +29,12 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۲ (رفع بازتعریف ناخواسته)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۲ (نامزد محفوظ؛ اجرای محلی مسدود)
 
-- مبنای کد 93379865003fffde5c134aec5e4694eadd0ac7ce؛ Quality 50903034293: rollback mismatch و reopen cheque failed (FINORA_CHEQUE_SOURCE_LINKED در spec:602)، Security 50903034305 موفق؛ آخرین مبنای سبز e7c4d25.
-- اصلاح محدود: فایل رفت و برگشت 20261222020000 فقط guard/transition؛ حذف تعریف ناخواسته return_to_draft قدیمی، حفظ تعریف cheque-safe؛ گیت snapshot forward/rollback/reapply بدون تضعیف آزمون یا مجوز.
-- اولین کار قابل اجرا: بررسی وضعیت clone ایزوله Aram بدون بازنویسی فایل؛ اجرای آزمون‌های محلی شکست‌خورده/مرتبط روی محیط دورریختنی. سپس فقط با بازخوانی SHA، یک push منسجم و بررسی Quality/Security exact-head؛ هیچ merge تا بازبینی مستقل.
-- پس از گیت‌ها: reversal و تبدیل dry-run/apply/replay، فرم تا دفتر ۵۰۰/۱۰۰، ورود Pages و late response، تطبیق drift مهاجرت‌ها، داده واقعی فقط خواندنی و خصوصی. #370/#383 بندبه‌بند. Production migration و داده واقعی با مالک.
+- مبنای کد فعال `93379865003fffde5c134aec5e4694eadd0ac7ce`؛ Quality 50903034293 دو RED: rollback definition mismatch و PostgREST reopen cheque (FINORA_CHEQUE_SOURCE_LINKED)، Security 50903034305 موفق. آخرین مبنای کامل سبز e7c4d25. PR #382 Draft/HOLD؛ main/Production دست نخورده.
+- نامزد detached `9030e1061f6587c6b69198f239900c88e35f4570`، parent `5ea881be1bb23d96335454f4479914c525fa639b`: سه فایل، scope دقیق دو تابع در migration/rollback 20261222020000، حفظ return_to_draft مؤثر و cheque gate، snapshot forward/rollback/reapply. بازخوانی SHA/فایل‌ها و مقایسهٔ ایستا موفق؛ هیچ آزمون واقعی یا CI نامزد تأیید نشده. Aram clone ایزوله Documents/Finora-Delivery-20261222-9337986 دارد؛ فرمان بعدی Timeout، تغییرات محلی نامعلوم، بدون push. container فاقد PostgreSQL/Docker و شبکه clone است.
+- **اولین اقدام قابل اجرا:** در Aram همان clone را فقط با `git status --short --branch` و `git rev-parse HEAD` بررسی کن؛ فایل‌های محلی را حفظ کن. نامزد را از GitHub با `git fetch origin 9030e1061f6587c6b69198f239900c88e35f4570` در worktree تازه/ایزوله بازخوانی کن (اگر fetch SHA ناممکن بود، سه فایل را از API همین SHA بازسازی کن). پیش از هر push کد، syntax/diff checks و اجرای واقعی full migration chain، rollback/reapply و PostgREST/JWT spec را در PostgreSQL دورریختنی و مطابق workflow موجود انجام بده؛ گیت migration-apply-check.mjs مخصوص CI است، محافظ محیطش را دور نزن. سپس HEAD PR را بازخوانی، نامزد سه‌فایلی را بدون بازنویسی مستندات جدید روی HEAD جاری منتقل کن، یک push منسجم و CI exact-SHA. تا تأیید کامل و بازبینی مستقل merge ممنوع.
+- پس از دو گیت: reversal/سه‌نفره، تبدیل dry-run/apply/replay چندشرکتی، مسیر فرم تا دفتر/گزارش ۵۰۰/۱۰۰، ورود Pages و late response، تطبیق drift ۸۴ نسخه repo-only و ۲۶ نسخه production-only؛ بررسی حساب واقعی فقط خصوصی، هیچ اطلاعات مالی در مخزن. #370/#383 بندبه‌بند. Production migration و تبدیل فقط با مالک؛ سیاست ظهرنویسی باز.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 
