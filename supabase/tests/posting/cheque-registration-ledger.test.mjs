@@ -40,6 +40,7 @@ const MIGRATIONS = [
   '20261212140000_finora_voucher_lifecycle.sql',
   '20261213090000_finora_cheque_post_effect_phase3.sql',
   '20261213100000_finora_cheque_registration_draft.sql',
+  '20261213160000_finora_cheque_zero_sum.sql',
 ];
 
 let db = null;
