@@ -3,6 +3,17 @@
 > **مرجع اجرایی جاری برای AI و توسعه‌دهندگان** · مخزن `davoodmehraban89/Factor-easy` · شاخه محافظت‌شده `main` · تاریخ ۱۴۰۵/۰۷/۲۴.
 > **تاریخچه کامل بدون حذف یک بایت:** [`docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md`](docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md). Blob SHA پیش/پس از آرشیو: `4e8adb5c82b4c7e5d16f26c94cc904ba5774bca6`، ۲۹۰٬۹۱۳ کاراکتر، ۸۰۹ خط؛ برای جزئیات هر فاز/شناسه PR و تصمیم‌های قدیمی به همین سند رجوع شود. آرشیو را بدون درخواست مالک تغییر ندهید.
 
+
+### 2026-12-21 — مأموریت مالک: تکمیل موج صفر از آخرین HEAD واقعی #382
+
+- درخواست صریح مالک: ادامه از آخرین SHA واقعی #382؛ گزارش فارسی؛ اجرای کامل آزمون‌های ثبت چک، بازگشایی/شماره‌گذاری اسناد، تعدیل سال قبل، حذف tenant-scoped، و تطبیق حساب چک؛ CI دقیق، بازبینی مستقل و انتشار فقط پس از عبور گیت‌ها. برای کار عادی تأیید مجدد گرفته نشود.
+- مبنای زندهٔ آغاز مأموریت: PR #382 باز و Draft روی `fix/voucher-workflow-server-authoritative-main-20261216`، HEAD دقیق `a01131fb135dcc68c0e68a9cfd63d555eedb4641`، base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. #369 و #381 طبق مرجع زنده ادغام‌شده‌اند. #382 تنها PR اجرایی این مأموریت است؛ #370 و #383 فقط پس از تطبیق دقیق طبق دستور مالک.
+- CI روی HEAD آغاز: Quality run `50727105044`؛ jobهای migration apply، D1، identity و C8 موفق؛ job `sale-ledger-stock-integrity` شکست در step 8 «Verify voucher source gate and private helper over real PostgREST/JWT». Security run `50727105011` موفق. جزئیات اولین خطای مؤثر در لاگ job `156532439322`: assertion انتظار داشت `finora_cheque_transition` به علت RLS/INSERT رد شود، اما پاسخ واقعی `FINORA_CHEQUE_TRANSITION_INVALID: registered → deposited` بود؛ مسیر پیش از رسیدن به INSERT/RLS به‌خاطر جهت fixture `inbound` و گرافی که برای `deposited` مقدار `received` را می‌پذیرد، رد شده است. این شکست ابتدا یک خطای fixture/ترتیب اعتبارسنجی است و هنوز RLS را اثبات نمی‌کند.
+- اجرای PostgREST واقعی در CI از JWT آزمایشی `authenticated` روی PostgreSQL 17.12 دورریختنی استفاده می‌کند. مسیر مثبت `finora_post_sale` قبلاً موفق و دو درخواست هم‌زمان به یک سند/حرکت منجر شده؛ direct `finora_post_event(mode=posted)` با `FINORA_POST_SOURCE_EVENT_REQUIRED` رد و helper خصوصی از schema عمومی 404 داده است. پس از اصلاح fixture باید همان مسیر valid-cheque و منفی‌های مجوز دوباره اجرا شوند؛ هیچ دسترسی مدیر/تضعیف گیت مجاز نیست.
+- Supabase Production با اتصال read-only بازخوانی شد: project `hcsixhqbyuhpshfwqpjx`، `ACTIVE_HEALTHY`، PostgreSQL 17.11؛ تاریخچهٔ مهاجرت فعلی در آخرین رکورد `20261212120733` پایان می‌یابد. هیچ migration جدید موج صفر در این نشست روی Production اعمال نشده و هیچ DDL/DML/Auth/RLS/role/grant/financial write انجام نمی‌شود.
+- اجرای این مأموریت روی شاخه/CI دورریختنی است. هر تغییر SQL کاندید باید migration افزایشی + rollback + تست PostgreSQL واقعی داشته باشد؛ ادغام/Pages فقط بعد از exact-SHA Quality/Security، آزمون‌های هم‌زمانی و مرور مستقل. مرز Production read-only و تبدیل دادهٔ عملیاتی فقط با مالک.
+- اجرای تخصصی توسط هماهنگ‌کننده به‌صورت پیاپی است؛ در این محیط ابزار زیرایجنت موازی/دستگاه محلی متصل موجود نیست، پس ادعای اجرای موازی یا تست محلی نشود.
+
 ## ۱. اصول و اختیار
 - قبل از کار `AGENTS.md`، `README.md` و **همین فایل** را بخوان؛ از وضعیت زنده `main`، CI، نسخه استقرار و در کارهای مرتبط Supabase را مستقل اطمینان بگیر. آخرین درخواست مالک نسبت به تاریخچه اولویت دارد. تاریخچه پشتیبان، ادعای اجرای فعلی نیست.
 - هماهنگ‌کننده مسئول اجرا/QA/امنیت/مستندات است. بدون ابزار واقعی ادعای ایجنت موازی نکن. تغییرات کوچک و قابل بازگشت، شاخه و PR مستقل؛ نتیجه واقعی با SHA و لاگ تست. CI موفق ≠ تایید مرورگر مشتری.
