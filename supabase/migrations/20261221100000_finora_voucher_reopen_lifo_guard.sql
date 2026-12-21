@@ -9,8 +9,12 @@ as $fn$
 declare
   old_status text := old.data->>'status';
   new_status text;
+  v_reopen_token text := pg_catalog.current_setting('finora.voucher_reopen',true);
   v_trusted_reopen boolean := current_user in ('postgres','supabase_admin','supabase_migrations_admin')
-    and pg_catalog.current_setting('finora.voucher_reopen',true)='on';
+    and (
+      v_reopen_token = 'single:' || old.id || ':' || coalesce(auth.uid()::text,'')
+      or v_reopen_token = 'bulk:' || old.organization_id::text || ':' || coalesce(auth.uid()::text,'')
+    );
   v_reopen_keys text[] := array[
     'status','finalNumber','postedAt','postedBy','reviewedBy','finalizedBy',
     'returnedToDraftAt','returnedToDraftBy','reopenedAt','reopenedBy','statusChangedAt',
@@ -219,7 +223,7 @@ end $$;;
   if v_counter_rows<>1 then raise exception 'FINORA_COUNTER_VERSION_CONFLICT'; end if;
 
   v_prev_reopen := pg_catalog.current_setting('finora.voucher_reopen',true);
-  perform pg_catalog.set_config('finora.voucher_reopen','on',true);
+  perform pg_catalog.set_config('finora.voucher_reopen','single:' || p_voucher_id || ':' || v_uid::text,true);
 
   update public.records
      set data=(data-'finalNumber'-'postedAt'-'postedBy'-'reviewedBy'-'finalizedBy')
@@ -296,7 +300,7 @@ begin
   end if;
 
   v_prev_reopen := pg_catalog.current_setting('finora.voucher_reopen',true);
-  perform pg_catalog.set_config('finora.voucher_reopen','on',true);
+  perform pg_catalog.set_config('finora.voucher_reopen','bulk:' || p_organization::text || ':' || v_uid::text,true);
 
   for v_company, v_fiscal in
     select distinct coalesce(r.data->>'companyId',''), coalesce(r.data->>'fiscalYearId','')
