@@ -244,54 +244,54 @@ check('CL-LED-04', 'پس از قطعی‌سازی، ماندهٔ فقط‌قطع
   `final lines=${finalAfter.lineCount} balance=${finalAfter.balance}`);
 
 // ---------- ۵-الف) بدهی ۵۰۰ و چک پرداختنی ۱۰۰ از فرم تا گزارش ----------
-const s6 = makeSandbox();
-const payable100 = {...chqIn, id:'CHQ-PAY-100', direction:'outbound', amount:100, sayad_id:'SAYAD-PAY-100'};
-s6.datastore.cheques.push(payable100);
-const vPay = await s6.jeRegisterChequeDraft(payable100);
-const vPayRetry = await s6.jeRegisterChequeDraft(payable100);
+const biz500Sandbox = makeSandbox();
+const biz500Cheque = {...chqIn, id:'CHQ-PAY-100', direction:'outbound', amount:100, sayad_id:'SAYAD-PAY-100'};
+biz500Sandbox.datastore.cheques.push(biz500Cheque);
+const biz500Voucher = await biz500Sandbox.jeRegisterChequeDraft(biz500Cheque);
+const biz500Retry = await biz500Sandbox.jeRegisterChequeDraft(biz500Cheque);
 check('CL-BIZ-01', 'فرم چک پرداختنی ۱۰۰ را به یک سند موقت پیوند می‌دهد و retry سند دوم نمی‌سازد',
-  !!vPay && vPay.status==='draft' && vPay.sourceType==='cheque_event'
-    && vPayRetry.id===vPay.id && s6.datastore.journalVouchers.length===1,
-  `voucherCount=${s6.datastore.journalVouchers.length} status=${vPay?.status}`);
+  !!biz500Voucher && biz500Voucher.status==='draft' && biz500Voucher.sourceType==='cheque_event'
+    && biz500Retry.id===biz500Voucher.id && biz500Sandbox.datastore.journalVouchers.length===1,
+  `voucherCount=${biz500Sandbox.datastore.journalVouchers.length} status=${biz500Voucher?.status}`);
 
 // یک بدهی قطعی ۵۰۰ به همان شخص: بستانکار کنترل پرداختنی با بُعد طرف‌حساب.
-s6.datastore.journalVouchers.push({
+biz500Sandbox.datastore.journalVouchers.push({
   id:'DEBT-500',ownerUserId:U,companyId:CO,status:'posted',sourceType:'manual',
   date:'1405/01/01',totalDebit:500,totalCredit:500,description:'Posted payable debt 500'
 });
-s6.datastore.journalLines.push(
+biz500Sandbox.datastore.journalLines.push(
   {id:'DEBT-500-DR',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',accountId:'A-NP',debit:500,credit:0},
   {id:'DEBT-500-CR',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',accountId:'A-PC',debit:0,credit:500}
 );
-s6.datastore.journalLineDimensions.push({
+biz500Sandbox.datastore.journalLineDimensions.push({
   id:'DEBT-500-DIM',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',
   journalLineId:'DEBT-500-CR',dimensionTypeId:'DT-CP',dimensionValueId:'CT1'
 });
-const debtWithDraftCheque=s6.FinoraCounterpartyLedger.summary('CT1',true,CO);
-const debtFinalOnly=s6.FinoraCounterpartyLedger.summary('CT1',false,CO);
+const biz500WithDraft=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',true,CO);
+const biz500FinalOnly=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',false,CO);
 check('CL-BIZ-02', 'پیش از قطعی‌سازی: بدهی قطعی ۵۰۰ منهای چک موقت ۱۰۰ برابر ۴۰۰ است',
-  debtWithDraftCheque.lineCount===2 && debtWithDraftCheque.totalDebit===100
-    && debtWithDraftCheque.totalCredit===500 && debtWithDraftCheque.balance===-400,
-  JSON.stringify(debtWithDraftCheque));
+  biz500WithDraft.lineCount===2 && biz500WithDraft.totalDebit===100
+    && biz500WithDraft.totalCredit===500 && biz500WithDraft.balance===-400,
+  JSON.stringify(biz500WithDraft));
 check('CL-BIZ-03', 'پیش از قطعی‌سازی: گزارش فقط قطعی همچنان بدهی ۵۰۰ را نشان می‌دهد',
-  debtFinalOnly.lineCount===1 && debtFinalOnly.totalDebit===0
-    && debtFinalOnly.totalCredit===500 && debtFinalOnly.balance===-500,
-  JSON.stringify(debtFinalOnly));
+  biz500FinalOnly.lineCount===1 && biz500FinalOnly.totalDebit===0
+    && biz500FinalOnly.totalCredit===500 && biz500FinalOnly.balance===-500,
+  JSON.stringify(biz500FinalOnly));
 
-s6.datastore.journalVouchers.find(v=>v.id===vPay.id).status='posted';
-const debtAfterDrafts=s6.FinoraCounterpartyLedger.summary('CT1',true,CO);
-const debtAfterFinal=s6.FinoraCounterpartyLedger.summary('CT1',false,CO);
-const listedContact=s6.datastore.contacts.find(c=>c.id==='CT1');
-const listedDimension=s6.datastore.dimensionValues.find(v=>v.id==='CT1'&&v.dimensionTypeId==='DT-CP');
-const personLedgerRows=s6.FinoraCounterpartyLedger.lines('CT1',CO);
+biz500Sandbox.datastore.journalVouchers.find(v=>v.id===biz500Voucher.id).status='posted';
+const biz500AfterDrafts=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',true,CO);
+const biz500AfterFinal=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',false,CO);
+const biz500Contact=biz500Sandbox.datastore.contacts.find(c=>c.id==='CT1');
+const biz500Dimension=biz500Sandbox.datastore.dimensionValues.find(v=>v.id==='CT1'&&v.dimensionTypeId==='DT-CP');
+const biz500LedgerRows=biz500Sandbox.FinoraCounterpartyLedger.lines('CT1',CO);
 check('CL-BIZ-04', 'پس از قطعی‌سازی: هر دو گزارش ماندهٔ ۴۰۰ را نشان می‌دهند',
-  debtAfterDrafts.balance===-400 && debtAfterFinal.balance===-400
-    && debtAfterDrafts.lineCount===2 && debtAfterFinal.lineCount===2,
-  `withDrafts=${debtAfterDrafts.balance} final=${debtAfterFinal.balance}`);
+  biz500AfterDrafts.balance===-400 && biz500AfterFinal.balance===-400
+    && biz500AfterDrafts.lineCount===2 && biz500AfterFinal.lineCount===2,
+  `withDrafts=${biz500AfterDrafts.balance} final=${biz500AfterFinal.balance}`);
 check('CL-BIZ-05', 'فهرست اشخاص، بُعد دفتر و دو ردیف دفتر طرف‌حساب روی یک شناسه هم‌خوان‌اند',
-  !!listedContact && !!listedDimension && personLedgerRows.length===2
-    && s6.datastore.journalLineDimensions.filter(d=>d.dimensionValueId==='CT1'&&d.dimensionTypeId==='DT-CP').length===2,
-  JSON.stringify({contact:listedContact?.id,dimension:listedDimension?.id,ledgerRows:personLedgerRows.length}));
+  !!biz500Contact && !!biz500Dimension && biz500LedgerRows.length===2
+    && biz500Sandbox.datastore.journalLineDimensions.filter(d=>d.dimensionValueId==='CT1'&&d.dimensionTypeId==='DT-CP').length===2,
+  JSON.stringify({contact:biz500Contact?.id,dimension:biz500Dimension?.id,ledgerRows:biz500LedgerRows.length}));
 
 // ---------- ۶) صف سندهای منتظر ----------
 const s2 = makeSandbox();
