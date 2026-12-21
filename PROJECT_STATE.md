@@ -795,3 +795,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - CLQ-12/13/14 have not yet been reached in CI because this earlier unit gate stopped execution. The next run must reach them and confirm the expected red state before the final code adjustment.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Cheque client red tests confirmed; implementation correction
+
+- Exact-head Quality run `50793929136` on `c031f06f955105247c4ff318a91da45b82ef6d9d` passed the earlier queue contract after the VM harness stub, then failed CLQ-12/13/14 as intended. All five database jobs passed. Security run `50793929168` passed.
+- The observed call sequence was `rpc → pullAll → save → refresh → renderJournal`. This proves the missing pre-RPC flush and unsafe generic sync after server success.
+- Corrective implementation now requires `jeFlushPendingWrites()` to return true before invoking the cheque RPC. It does not call `saveDatastore` after the RPC. Successful readback renders authoritative state; failed readback keeps only an in-memory status/event mirror and warns the user to refresh and not repeat the operation.
+- If the user/organization context changes during the readback, the function does not mutate the new context's local cheque.
+- No Production writes, migration push, merge, or deploy.
+

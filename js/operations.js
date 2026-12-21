@@ -93,6 +93,10 @@ window.changeChequeStatus=async function(id,toStatus,reason){
   const orgId=currentUser.organizationId||null;
   let res;
   try{
+    if(typeof jeFlushPendingWrites!=='function')
+      throw new Error('دروازهٔ ذخیرهٔ تغییرات معلق در دسترس نیست؛ وضعیت چک تغییر نکرد.');
+    const flushed=await jeFlushPendingWrites();
+    if(flushed!==true)throw new Error('ذخیرهٔ تغییرات معلق تأیید نشد؛ وضعیت چک تغییر نکرد.');
     res=await adp.changeChequeStatus(id,toStatus,{from,direction:q.direction,reason,occurredAt:getJalaliNumeric()});
   }catch(e){
     alert('تغییر وضعیت انجام نشد: '+String(e.message||e));
@@ -116,21 +120,20 @@ window.changeChequeStatus=async function(id,toStatus,reason){
     if(!serverCheque||String(serverCheque.status||'')!==String(confirmedStatus))
       throw new Error('وضعیت تأییدشدهٔ چک در snapshot سرور دیده نشد.');
     appendLocalEvent();
-    saveDatastore();
     refreshAllSurfaces();
     if(typeof renderJournal==='function')renderJournal();
     return res;
   }catch(e){
     if(sameContext()&&!readbackSucceeded){
-      // RPC succeeded; retain its confirmed status locally, but do not claim the ledger is fresh.
+      // RPC succeeded; keep only an in-memory mirror. Never schedule a generic write.
       const localCheque=getMyCheques().find(x=>x.id===id)||q;
-      localCheque.status=confirmedStatus;
-      if(voucherId)localCheque.journalVoucherId=voucherId;
+      if(!localCheque.status||String(localCheque.status)===String(from))
+        localCheque.status=confirmedStatus;
+      if(voucherId&&!localCheque.journalVoucherId)localCheque.journalVoucherId=voucherId;
       appendLocalEvent();
-      try{saveDatastore();}catch(saveError){console.error('cheque local mirror save failed',saveError);}
       try{refreshAllSurfaces();}catch(refreshError){console.error('cheque surface refresh failed',refreshError);}
     }else if(sameContext()&&readbackSucceeded){
-      // The server snapshot is fresh but did not confirm the requested state; never overwrite it.
+      // A fresh server snapshot exists but did not confirm the requested state; never overwrite it.
       try{refreshAllSurfaces();}catch(refreshError){console.error('cheque surface refresh failed',refreshError);}
       try{if(typeof renderJournal==='function')renderJournal();}catch(renderError){console.error('journal refresh failed',renderError);}
     }
