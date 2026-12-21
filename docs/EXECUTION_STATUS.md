@@ -1089,3 +1089,14 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - بازبینی کد موارد review قبلی: sync success boolean/test؛ owner-only test-mode و return/delete حتی برای non-owner دارای configure/finalize؛ draft-only direct delete؛ owner-scoped linked-source reset؛ reversal draft counter single increment؛ organization-scoped queue RPC؛ migration rollback candidate `20261216210000`. کد bulk reopen در `20261221100000` برای `sourceType='reversal'` شاخهٔ مستقل دارد، ولی regression واقعی PostgreSQL برای ساخت reversal و bulk reopen هنوز اضافه نشده است.
 - هیچ Production write، merge یا deploy انجام نشده است.
 
+
+
+## ۲۰۲۶-۱۲-۲۱ — Real PostgreSQL reversal regression: fixture اصلاح شد، سپس نقص واقعی guard آشکار شد
+
+- Candidate: `863fca794cd2c6d16c6fb4c6adda73a8e0053471`; PR #382 Draft/HOLD.
+- اجرای اول run `50898849262`: خطای fixture به‌دلیل طول زیاد ID دو journalLine؛ شناسه‌ها به UUID مستقل تغییر یافتند.
+- اجرای بعدی run `50899351419`: fixture از مرحلهٔ insert عبور کرد و مسیر رسمی reverse به خطای واقعی `posted/reversed journal voucher is immutable` رسید.
+- علت: `finora_voucher_transition('reverse')` چهار فیلد status/reversalVoucherId/reversedAt/statusChangedAt را تغییر می‌دهد، ولی guard فعلی فقط سه فیلد اول را از diff خارج می‌کند. همچنین استثنای posted→reversed باید به مسیر SECURITY DEFINER و reversal row متناظر محدود شود؛ افزودن سادهٔ allowlist امن نیست.
+- تصمیم: migration `20261222020000` با GUC تراکنشی مقید به voucher+organization+actor، trusted current_user، تأیید reversal row متناظر، diff محدود و update مقید به org/owner؛ آزمون منفی direct UPDATE با GUC جعلی؛ rollback واقعی و snapshot test. `migration-apply-check.mjs` به دو rollback candidate گسترش یابد.
+- هیچ Production write، merge یا deploy انجام نشده است.
+

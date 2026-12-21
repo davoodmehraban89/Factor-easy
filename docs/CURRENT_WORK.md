@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین وضعیت PR #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: ادامهٔ کار از وضعیت واقعی؛ گزارش فارسی؛ برای اصلاحات عادی شاخه و CI تأیید مجدد گرفته نشود.
-- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate: `e7c4d258878edd4fcd4d9e497054b76a0fae8121`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50895690740`: هر ۶ Job موفق؛ Security run `50895690704`: موفق؛ migration tracker ۱۴۰/۱۴۰؛ PostgreSQL 17، PostgREST/JWT، HTTP replay، tenant negative tests و Real DOM smoke موفق.
+- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate: `863fca794cd2c6d16c6fb4c6adda73a8e0053471`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50895690740` و Security run `50895690704` روی SHA قبلی موفق بودند؛ run جدید `50899351419` در سناریوی real-PG reversal به guard تغییرناپذیری برخورد کرد. این شکست نقص واقعی مسیر reverse است، نه سبز محسوب می‌شود و نه به‌عنوان نقص fixture طبقه‌بندی می‌شود.
 - بازبینی موارد review قبلی: کد و آزمون‌های sync، owner-only destructive RPC، draft-only delete، owner-scoped source reset، reversal counter، organization-scoped queue و rollback موجودند. گیت باقیمانده: regression واقعی PostgreSQL برای reversal در bulk reopen.
 - هیچ Production write، merge یا deploy انجام نشده است. PR باید Draft/HOLD بماند.
 
@@ -18,7 +18,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ code/test candidate `e7c4d258878edd4fcd4d9e497054b76a0fae8121` |
+| #382 | باز، Draft/HOLD؛ candidate `863fca794cd2c6d16c6fb4c6adda73a8e0053471` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -31,13 +31,14 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (آزمون واقعی reversal و bulk reopen)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (اصلاح guard مسیر reverse)
 
-- آخرین code/test candidate: `e7c4d258878edd4fcd4d9e497054b76a0fae8121`؛ Quality `50895690740` هر ۶ Job SUCCESS؛ Security `50895690704` SUCCESS؛ tracker `140/140`.
-- موارد review قبلی در HEAD فعلی از نظر کد/آزمون پوشش داده شده‌اند: organization sync success؛ test-mode و direct-delete برای non-owner دارای configure/finalize؛ owner-scoped source reset؛ reversal draft counter تک‌افزایشی؛ queue با organization صریح؛ rollback candidate و PostgREST/JWT + HTTP replay.
-- **اولین اقدام قابل اجرا:** به `supabase/tests/voucher_fiscal_workflow_real_pg.sql` یا مجموعهٔ real-PG reopen یک سناریوی کامل اضافه کن: voucher اصلی را از workflow رسمی قطعی کن؛ با `finora_voucher_transition(...,'reverse',...)` برگشت بساز؛ قبل/بعد draft counter را ثبت و افزایش دقیقاً یک‌واحدی را اثبات کن؛ reversal را با submit/review/finalize و سه هویت مستقل قطعی کن؛ سپس `finora_reopen_all_posted` را روی company مستقل اجرا کن. Assert کن هر دو voucher به draft برگشته‌اند، `reversalVoucherId` و `reversalOf` پاک شده‌اند، `sourceType='reversal'` و `sourceId` معتبر باقی مانده، `linksCleared=2` و final counter صفر شده است.
-- این آزمون باید روی PostgreSQL واقعی اجرا شود؛ در صورت شکست، ابتدا علت را ردیابی کن و فقط اگر منطق production معیوب است migration اصلاحی بساز. پس از PASS، Quality/Security را روی SHA دقیق دوباره اجرا کن.
-- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy مجاز/انجام‌شده نیست. بازبینی مستقل و Pages served-readback همچنان باز هستند.
+- آخرین candidate: `863fca794cd2c6d16c6fb4c6adda73a8e0053471`. Quality قبلی `50895690740` و Security قبلی `50895690704` موفق بودند؛ Quality جدید `50899351419` در real-PG reversal شکست واقعی نشان داد.
+- علت: trigger `finora_guard_posted_journal` اجازهٔ تغییر کنترل‌شدهٔ posted→reversed را نمی‌دهد، چون `statusChangedAt` را در diff مجاز حذف نکرده؛ اما allowlist فعلی همچنین server-authoritative binding ندارد.
+- **اولین اقدام:** migration `20261222020000_finora_reverse_transition_guard.sql` بساز: GUC تراکنشی voucher+org+actor فقط از داخل SECURITY DEFINER transition؛ Trigger علاوه بر trusted current_user، وجود reversal row متناظر در همان org/owner/company/fiscal را تأیید کند و فقط چهار کلید status/reversalVoucherId/reversedAt/statusChangedAt تغییرپذیر باشند. Transition update را با org/owner محدود و row_count را دقیقاً یک کنترل کن.
+- در `voucher_fiscal_workflow_real_pg.sql` direct UPDATE با GUC جعلی توسط authenticated باید fail شود؛ مسیر رسمی reverse و سپس submit/review/finalize و bulk reopen باید PASS شود. Draft counter reversal دقیقاً +1؛ bulk result: converted=2, linksCleared=2, sourcesReset=0؛ هر دو draft، sourceType/sourceId معتبر، final counter صفر.
+- Rollback migration و snapshot test اضافه کن؛ `migration-apply-check.mjs` باید هر دو candidate `20261216210000` و `20261222020000` را rollback/reapply کند.
+- پس از PASS، Quality و Security روی SHA نهایی مجدداً اجرا شوند. Production فقط read-only؛ هیچ merge یا deploy انجام نشود. PR #382 Draft/HOLD باقی بماند.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 
