@@ -43,7 +43,7 @@ function makeWindow(opts = {}) {
   return { sandbox, calls };
 }
 
-function makeOperationsHarness({failPull=false,failFlush=false}={}) {
+function makeOperationsHarness({failPull=false,failFlush=false,switchOrgDuringFlush=false}={}) {
   const calls = [], alerts = [], snapshots = [];
   const store = {
     cheques: [{id:'CHQ-UI-1',ownerUserId:'OWNER-1',companyId:'CO-1',contactId:'CP-1',
@@ -54,10 +54,11 @@ function makeOperationsHarness({failPull=false,failFlush=false}={}) {
     stage, chequeStatus:store.cheques[0]?.status,
     vouchers:store.journalVouchers.length, lines:store.journalLines.length
   });
-  const sandbox = {
+  let sandbox;
+  sandbox = {
     console,
     document: {getElementById:()=>null,querySelectorAll:()=>[],addEventListener:()=>{}},
-    currentUser: {id:'OWNER-1'},
+    currentUser: {id:'OWNER-1',organizationId:'ORG-1'},
     datastore: store,
     requireWrite: ()=>true,
     getMyCheques: ()=>store.cheques,
@@ -66,7 +67,7 @@ function makeOperationsHarness({failPull=false,failFlush=false}={}) {
     alert: message=>alerts.push(String(message)),
     refreshAllSurfaces: ()=>{calls.push('refresh');snapshot('refresh');},
     renderJournal: ()=>{calls.push('renderJournal');snapshot('journal');},
-    jeFlushPendingWrites: async()=>{calls.push('flush');if(failFlush)throw new Error('pending writes not confirmed');return true;},
+    jeFlushPendingWrites: async()=>{calls.push('flush');if(failFlush)throw new Error('pending writes not confirmed');if(switchOrgDuringFlush)sandbox.currentUser.organizationId='ORG-2';return true;},
     pullAll: async()=>{
       calls.push('pullAll');
       if(failPull)throw new Error('read timed out');
@@ -337,6 +338,27 @@ async function main() {
       &&/تغییر وضعیت انجام نشد/.test(message);
     check('CLQ-14','تا ذخیرهٔ تغییرات معلق تأیید نشود، RPC چک اجرا نمی‌شود و snapshot جایگزین نمی‌گردد',
       ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
+  }
+
+  // CLQ-15: changing organizations while pending writes flush must abort before the cheque RPC.
+  {
+    const {sandbox,calls,alerts,store}=makeOperationsHarness({switchOrgDuringFlush:true});
+    await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const message=alerts.join(' ');
+    const ok=calls.includes('flush')&&!calls.includes('rpc')&&!calls.includes('pullAll')
+      &&store.cheques[0].status==='registered'&&store.chequeEvents.length===0
+      &&/تغییر وضعیت انجام نشد/.test(message)&&/سازمان فعال/.test(message);
+    check('CLQ-15','تغییر سازمان هنگام flush مانع اجرای RPC چک در سازمان جدید می‌شود',
+      ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
+  }
+
+  // CLQ-16: changed client files must have fresh static URLs so browsers do not keep stale code.
+  {
+    const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+    const operationsBusted=/js\/operations\.js\?v=20261221-cheque-context-flush-v1/.test(html);
+    const journalBusted=/js\/journal-ui\.js\?v=20261221-journal-context-flush-v1/.test(html);
+    check('CLQ-16','operations و journal-ui با query version جدید در index.html بارگذاری می‌شوند',
+      operationsBusted&&journalBusted,'operations='+operationsBusted+' journal='+journalBusted);
   }
 
   const failed = results.filter((r) => !r.ok);

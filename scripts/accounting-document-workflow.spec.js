@@ -639,6 +639,31 @@ test('journal lifecycle blocks transition when pending draft sync fails',async({
  expect(server.records.get('journalVouchers|JV-SYNC-FAIL').data.status).toBe('draft');
 });
 
+test('journal transition aborts when organization changes during pending-write flush',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-ORG-SWITCH',{collection:'journalVouchers',id:'JV-ORG-SWITCH',data:{
+  id:'JV-ORG-SWITCH',companyId:'QA_CO',fiscalYearId:'FY_QA',status:'draft',sourceType:'manual',sourceId:'',
+  ownerUserId:'FINORA_F0_FIXTURE_ONLY',createdBy:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ const observed=await page.evaluate(async()=>{
+  const oldFlush=window.jeFlushPendingWrites;
+  window.__contextAlert='';
+  window.alert=(message)=>{window.__contextAlert=String(message);};
+  currentUser.organizationId='QA_ORG';
+  window.jeFlushPendingWrites=async()=>{currentUser.organizationId='QA_OTHER';return true;};
+  try{
+   const result=await jeSubmitUi('JV-ORG-SWITCH');
+   return {result,org:currentUser.organizationId,alert:window.__contextAlert};
+  }finally{window.jeFlushPendingWrites=oldFlush;}
+ });
+ expect(observed.result).toBe(false);
+ expect(observed.org).toBe('QA_OTHER');
+ expect(observed.alert).toMatch(/سازمان فعال/);
+ expect(server.rpcCount).toBe(0);
+ expect(server.records.get('journalVouchers|JV-ORG-SWITCH').data.status).toBe('draft');
+});
+
 test('organization-scoped runSync reports success when server accepts pending writes',async({page})=>{
  const server=fakeServer();
  await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);

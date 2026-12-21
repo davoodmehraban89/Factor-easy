@@ -811,3 +811,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Next: rerun full Quality to verify the two browser cases. Then add pre-RPC organization-context guards to cheque and voucher transitions and bump the static script cache-busting URLs.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Full Quality green after cheque readback and real-DOM test repair
+
+- Exact-head Quality run `50796796321` on `29815582e93021910505d3a832a0d5eadc0278ce`: SUCCESS across all six jobs, including database, static-quality, real DOM smoke, login acceptance, and F02 access control. Security run `50796796293`: SUCCESS.
+- The previous two real-DOM failures were caused by the test leaving `finora-drill-modal` active after `openContactLedger`; the modal intercepted clicks on the cheque form. The test now explicitly closes the drilldown before changing views. Production modal behavior was not changed.
+- Next hardening: abort cheque and voucher transitions if the active organization changes during the pending-write flush; bump cache-busting query versions for the changed JS assets. Regression tests added for both.
+- Fiscal follow-up remains: strict Jalali calendar validation and same-owner duplicate company/fiscal counter-scope test.
+- No Production writes, migration push, merge, or deploy.
+
