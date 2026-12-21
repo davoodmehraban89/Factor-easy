@@ -319,9 +319,10 @@ async function registerCheque(direction,amount) {
   const sourceState=readSourceState();
   assert.ok(sourceState.startsWith(`${first.body.voucherId}|draft|draft|`),
     `cheque idempotent retry lost the source link: ${sourceState}`);
-  return chequeId;
+  return {chequeId,voucherId:first.body.voucherId};
 }
-const inboundChequeId = await registerCheque('inbound',1500);
+const inboundCheque = await registerCheque('inbound',1500);
+const inboundChequeId = inboundCheque.chequeId;
 const eventInsertGrant = dbScalar(`select has_table_privilege('authenticated','public.finora_cheque_events','INSERT')`);
 const eventInsertPolicyCount = Number(dbScalar(`select count(*) from pg_policies
   where schemaname='public' and tablename='finora_cheque_events' and cmd='INSERT'`));
@@ -362,7 +363,7 @@ const linkedChequeAmount = Number(dbScalar(`select data->>'amount' from public.r
 const linkedVoucherTotals = dbScalar(`select coalesce(sum(nullif(data->>'debit','')::numeric),0)::text||'|'||
   coalesce(sum(nullif(data->>'credit','')::numeric),0)::text
   from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
-    and collection='journalLines' and data->>'voucherId'='${voucherId}'`);
+    and collection='journalLines' and data->>'voucherId'='${inboundCheque.voucherId}'`);
 assert.equal(linkedChequeAmount,1501,'test update did not alter the linked cheque source');
 assert.equal(linkedVoucherTotals,'1500|1500','linked cheque edit unexpectedly changed its registration voucher');
 console.warn('KNOWN_BLOCKER PostgREST/JWT: three-argument sync can edit a cheque already linked to a draft voucher; source amount diverges from the posted accounting lines because the server write guard excludes cheques');
