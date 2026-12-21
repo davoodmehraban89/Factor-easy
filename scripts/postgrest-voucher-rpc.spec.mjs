@@ -370,4 +370,4 @@ console.warn('KNOWN_BLOCKER PostgREST/JWT: three-argument sync can edit a cheque
 
 await registerCheque('outbound',900);
 console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
-console.log('TOTAL 6 | PASS 6 | FAIL 0');
+console.log('TOTAL 9 | PASS 6 | KNOWN_BLOCKERS 3 | FAIL 0');
