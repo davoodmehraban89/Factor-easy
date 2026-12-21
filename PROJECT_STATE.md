@@ -926,3 +926,10 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - تابع مؤثر `finora_voucher_transition` آخرین بار در migration `20261221220000_finora_cheque_workflow_integrity.sql` بازتعریف شده است؛ این نسخه علاوه بر helper چهارآرگومانی و scope/row-count، GUC مستقل `finora.cheque_source_mutation` را برای به‌روزرسانی منبع چک تنظیم و بازیابی می‌کند.
 - اولین نسخهٔ migration جدید به‌اشتباه از تعریف قدیمی‌تر `20261216210000` کپی شده بود؛ در نتیجه rollback snapshot mismatch داد و تست cheque finalize نیز شکست خورد. این نسخه پذیرفته نیست.
 - اصلاح بعدی باید فقط روی تعریف مؤثر `20261221220000` patch شود: متغیر و GUC مستقل reverse اضافه شود و منطق cheque-source mutation بدون هیچ تغییری حفظ شود. Rollback نیز باید دقیقاً همان تعریف `20261221220000` را بازیابی کند.
+
+
+### تصحیح استخراج تابع SQL — ۲۰۲۶-۱۲-۲۱
+
+- ریشهٔ شکست دوم مشخص شد: تابع `finora_guard_posted_journal` از delimiter `$fn$` استفاده می‌کند، اما extractor نسخهٔ اول تا `end $$;` جلو رفت و تابع مجاور `finora_voucher_return_to_draft` را نیز ناخواسته وارد migration و rollback کرد.
+- این کار تعریف مؤثر cheque-reopen را با نسخهٔ قدیمی جایگزین کرد؛ در نتیجه rollback snapshot برای `finora_voucher_return_to_draft` mismatch داد و تست reopen cheque با `FINORA_CHEQUE_SOURCE_LINKED` شکست خورد.
+- اصلاح: extraction باید delimiter تابع را از `AS $tag$` تشخیص دهد و فقط همان function definition را بردارد. Migration جدید فقط دو تابع `finora_guard_posted_journal` و `finora_voucher_transition` را تغییر می‌دهد؛ `finora_voucher_return_to_draft` و `finora_reset_linked_source` نباید در فایل جدید ظاهر شوند. Rollback نیز فقط همان دو تابع را دقیقاً بازیابی کند.

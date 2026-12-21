@@ -1124,3 +1124,11 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - اولین migration candidate به‌اشتباه از تعریف قدیمی‌تر `20261216210000` استفاده کرد؛ همین باعث rollback snapshot mismatch و شکست cheque finalize شد. آن candidate پذیرفته نیست.
 - نسخهٔ اصلاحی باید روی تعریف مؤثر 20261221220000 patch شود و گیت cheque-source را بدون تغییر حفظ کند؛ rollback دقیقاً همان تابع مؤثر را بازگرداند.
 
+
+
+## ریشهٔ شکست دوم: delimiter-aware SQL extraction
+
+- `finora_guard_posted_journal` با delimiter `$fn$` تعریف شده است؛ extractor قبلی به‌اشتباه تا `end $$;` ادامه داد و تابع مجاور `finora_voucher_return_to_draft` را نیز در migration/rollback کپی کرد.
+- این جایگزینی ناخواسته cheque-reopen را خراب کرد و rollback snapshot برای `finora_voucher_return_to_draft` را mismatch داد.
+- نسخهٔ بعدی باید delimiter را از `AS $tag$` تشخیص دهد و فقط guard و transition را patch/restore کند؛ return_to_draft و reset_linked_source بدون تغییر باقی بمانند.
+
