@@ -229,22 +229,26 @@ async function registerCheque(direction,amount) {
     title:'PostgREST cheque contact '+direction,active:true,depth:1,postable:true});
   seedRecord('cheques',chequeId,{id:chequeId,companyId,fiscalYearId,direction,
     contactId,amount,date:'1405/02/01',status:'registered'});
-  const first=await rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'});
-  assert.equal(first.status,200,`cheque registration failed: ${JSON.stringify(first.body)}`);
-  assert.equal(first.body?.ok,true,`cheque registration unconfirmed: ${JSON.stringify(first.body)}`);
-  assert.equal(first.body?.status,'draft',`cheque voucher is not draft: ${JSON.stringify(first.body)}`);
-  assert.ok(first.body?.voucherId,'cheque registration returned no voucherId');
+  const [first,second]=await Promise.all([
+    rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'}),
+    rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'})
+  ]);
+  for (const [index,result] of [first,second].entries()) {
+    assert.equal(result.status,200,`concurrent cheque registration ${index+1} failed: ${JSON.stringify(result.body)}`);
+    assert.equal(result.body?.ok,true,`concurrent cheque registration ${index+1} was not confirmed: ${JSON.stringify(result.body)}`);
+    assert.equal(result.body?.status,'draft',`concurrent cheque voucher ${index+1} is not draft: ${JSON.stringify(result.body)}`);
+    assert.ok(result.body?.voucherId,`concurrent cheque registration ${index+1} returned no voucherId`);
+  }
+  assert.equal(second.body.voucherId,first.body.voucherId,'concurrent cheque requests returned different vouchers');
+  assert.equal([first,second].filter(result=>result.body?.idempotent===true).length,1,
+    `exactly one concurrent cheque request must report idempotent recovery: ${JSON.stringify([first.body,second.body])}`);
   const readSourceState=()=>dbScalar(`select coalesce(data->>'journalVoucherId','')||'|'||
     coalesce(data->>'accountingStatus','')||'|'||coalesce(data->>'documentStatus','')||'|'||data::text
     from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
       and collection='cheques' and id='${chequeId}'`);
   const afterFirst=readSourceState();
   assert.ok(afterFirst.startsWith(`${first.body.voucherId}|draft|draft|`),
-    `first RPC response did not leave its source linked: ${afterFirst}`);
-  const second=await rpc('finora_cheque_register_draft',{p_cheque_id:chequeId,p_date:'1405/02/01'});
-  assert.equal(second.status,200,`cheque idempotent retry failed: ${JSON.stringify(second.body)}`);
-  assert.equal(second.body?.voucherId,first.body.voucherId,'cheque retry returned a different voucher');
-  assert.equal(second.body?.idempotent,true,'cheque retry did not report idempotent recovery');
+    `concurrent RPCs did not leave their source linked: ${afterFirst}`);
   const voucherCount=Number(dbScalar(`select count(*) from public.records where owner_id='${ownerId}'
     and organization_id='${companyId}' and collection='journalVouchers'
     and data->>'sourceId'='${chequeId}:registration'`));
@@ -302,5 +306,5 @@ async function registerCheque(direction,amount) {
 }
 await registerCheque('inbound',1500);
 await registerCheque('outbound',900);
-console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and idempotent retry');
+console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
 console.log('TOTAL 6 | PASS 6 | FAIL 0');
