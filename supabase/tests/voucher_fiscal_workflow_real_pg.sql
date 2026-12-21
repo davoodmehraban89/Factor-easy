@@ -250,8 +250,8 @@ begin
   select data into strict reopen_data from public.records
    where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=candidate;
   if reopen_data->>'status' is distinct from 'draft'
-     or reopen_data->>'date' is distinct from issue_date
-     or reopen_data->>'issueDate' is distinct from issue_date
+     or reopen_data->>'date' is distinct from prior_year||'/10/15'
+     or reopen_data->>'issueDate' is distinct from prior_year||'/10/15'
      or nullif(reopen_data->>'finalNumber','') is not null
      or reopen_data->>'officialDate' is not null
      or reopen_data->>'refNumber' is distinct from reopen_ref_number
@@ -286,8 +286,8 @@ begin
      or reopen_data->>'finalNumber' is distinct from reopen_final_number
      or reopen_data->>'refNumber' is distinct from reopen_ref_number
      or reopen_data->>'draftNumber' is distinct from reopen_draft_number
-     or reopen_data->>'issueDate' is distinct from issue_date
-     or reopen_data->>'date' is distinct from issue_date
+     or reopen_data->>'issueDate' is distinct from prior_year||'/10/15'
+     or reopen_data->>'date' is distinct from period_end
      or reopen_data->>'officialDate' is distinct from period_end
      or reopen_data->>'adjustmentApprovedBy' is distinct from reviewer::text
      or reopen_counter_after is distinct from reopen_final_number::integer

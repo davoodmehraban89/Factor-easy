@@ -514,7 +514,8 @@ const debtDebitLineId=debtVoucherId+'-D';
 const debtCreditLineId=debtVoucherId+'-C';
 const debtDimensionId=debtVoucherId+'-DIM';
 const issueDate=dbScalar('select public.finora_jalali_date(current_date)');
-dbScalar(`insert into public.records(owner_id,organization_id,collection,id,data)
+dbScalar(`select set_config('request.jwt.claim.sub','${ownerId}',true);
+insert into public.records(owner_id,organization_id,collection,id,data)
  values('${ownerId}','${companyId}','journalVouchers','${debtVoucherId}',
  jsonb_build_object('id','${debtVoucherId}','companyId','${companyId}','fiscalYearId','${fiscalYearId}',
  'date','${issueDate}','issueDate','${issueDate}','status','draft','voucherType','manual',
@@ -529,7 +530,7 @@ insert into public.records(owner_id,organization_id,collection,id,data) values
     'accountId','${payableControlId}','debit',0,'credit',500,'description','Counterparty payable'));
 insert into public.records(owner_id,organization_id,collection,id,data)
  values('${ownerId}','${companyId}','journalLineDimensions','${debtDimensionId}',
-  jsonb_build_object('companyId','${companyId}','journalLineId','${debtCreditLineId}',
+  jsonb_build_object('companyId','${companyId}','journalLineId','${debtCreditLineId}','voucherId','${debtVoucherId}',
     'dimensionTypeId','${dimensionType}','dimensionValueId','${contactId100}','amount',500));
 select set_config('request.jwt.claim.sub','${ownerId}',true);
 select public.finora_voucher_assign_numbers('${debtVoucherId}');`);
