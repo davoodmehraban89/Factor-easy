@@ -1100,3 +1100,11 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - تصمیم: migration `20261222020000` با GUC تراکنشی مقید به voucher+organization+actor، trusted current_user، تأیید reversal row متناظر، diff محدود و update مقید به org/owner؛ آزمون منفی direct UPDATE با GUC جعلی؛ rollback واقعی و snapshot test. `migration-apply-check.mjs` به دو rollback candidate گسترش یابد.
 - هیچ Production write، merge یا deploy انجام نشده است.
 
+
+
+## تکمیل ممیزی مسیر reversal — helper قدیمی هنوز در مسیر اصلی فراخوانی می‌شد
+
+- `finora_voucher_transition` در HEAD قبلی هنوز `finora_post_reversal_event(text,text)` را صدا می‌زد؛ این helper draft allocator را دو بار اجرا می‌کند و sourceType/sourceId استاندارد را ثبت نمی‌کند.
+- helper چهارآرگومانیِ tenant-scoped در migration `20261216210000` موجود است، یک بار draft number می‌گیرد و sourceType/sourceId/voucherType را ثبت می‌کند، اما به transition متصل نشده بود.
+- migration بعدی باید transition را به helper چهارآرگومانی وصل کند، reversalVoucherId را در پاسخ برگرداند و helper قدیمی را از نقش‌های client revoke کند. این تغییر همراه با guard server-authoritative و آزمون منفی direct SQL انجام می‌شود.
+

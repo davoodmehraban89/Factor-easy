@@ -904,3 +904,10 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - آزمون واقعی باید دو سمت را اثبات کند: reverse رسمی با سه actor موفق شود؛ direct UPDATE توسط authenticated حتی با جعل GUC مسدود بماند. Bulk reopen باید هر دو سند را draft کند و پیوندها/شمارنده را درست پاک کند.
 - Rollback فایل و آزمون snapshot اضافه شود؛ `scripts/migration-apply-check.mjs` از یک rollback candidate به دو candidate گسترش یابد تا هم workflow-hardening قبلی و هم migration جدید بررسی شوند.
 - هیچ Production write، merge یا deploy انجام نشده است. PR #382 همچنان Draft/HOLD.
+
+
+### 2026-12-21 — اتصال transition به helper قدیمی reversal نیز اصلاح شود
+
+- بازبینی عمیق‌تر نشان داد `finora_voucher_transition` هنوز helper قدیمی `finora_post_reversal_event(text,text)` را صدا می‌زند. این helper draft allocator را دو بار فراخوانی می‌کند و metadata استاندارد `sourceType/sourceId/voucherType` را نمی‌سازد.
+- helper جدید `finora_post_reversal_event(text,uuid,uuid,text)` در migration `20261216210000` دقیقاً برای رفع همین موارد ساخته شده: `FOR UPDATE` و tenant scope، یک‌بار تخصیص `v_draft`، و ثبت sourceType/sourceId/voucherType؛ اما مسیر اصلی transition هنوز به آن متصل نشده است.
+- تصمیم تکمیلی در migration `20261222020000`: transition به helper چهارآرگومانی با `v_rec.org` و `v_rec.row_owner` وصل شود؛ نتیجهٔ reverse شامل `reversalVoucherId` باشد؛ helper دوآرگومانی قدیمی از PUBLIC/anon/authenticated revoke شود. آزمون real-PG افزایش دقیقاً یک‌واحدی draft counter و metadata استاندارد را assert می‌کند.
