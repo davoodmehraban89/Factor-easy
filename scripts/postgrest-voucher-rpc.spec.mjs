@@ -321,7 +321,30 @@ async function registerCheque(direction,amount) {
     `cheque idempotent retry lost the source link: ${sourceState}`);
   return chequeId;
 }
-await registerCheque('inbound',1500);
+const inboundChequeId = await registerCheque('inbound',1500);
+const eventInsertGrant = dbScalar(`select has_table_privilege('authenticated','public.finora_cheque_events','INSERT')`);
+const eventInsertPolicyCount = Number(dbScalar(`select count(*) from pg_policies
+  where schemaname='public' and tablename='finora_cheque_events' and cmd='INSERT'`));
+assert.equal(eventInsertGrant,'f','current cheque event table unexpectedly grants authenticated INSERT');
+assert.equal(eventInsertPolicyCount,0,'current cheque event table unexpectedly has an INSERT policy');
+const beforeTransitionStatus = dbScalar(`select data->>'status' from public.records
+  where owner_id='${ownerId}' and organization_id='${companyId}'
+    and collection='cheques' and id='${inboundChequeId}'`);
+const transitionAttempt = await rpc('finora_cheque_transition',{
+  p_cheque_id:inboundChequeId,p_to_status:'deposited',p_reason:null
+});
+assert.ok(transitionAttempt.status>=400
+  && /permission denied.*finora_cheque_events|row-level security.*finora_cheque_events/i.test(JSON.stringify(transitionAttempt.body)),
+  `expected the current cheque transition RLS blocker to be reproduced: ${JSON.stringify(transitionAttempt)}`);
+const afterTransitionStatus = dbScalar(`select data->>'status' from public.records
+  where owner_id='${ownerId}' and organization_id='${companyId}'
+    and collection='cheques' and id='${inboundChequeId}'`);
+const transitionEventCount = Number(dbScalar(`select count(*) from public.finora_cheque_events
+  where owner_id='${ownerId}' and cheque_id='${inboundChequeId}'`));
+assert.equal(beforeTransitionStatus,'registered','cheque status before blocked transition was unexpected');
+assert.equal(afterTransitionStatus,beforeTransitionStatus,'blocked transition changed cheque status');
+assert.equal(transitionEventCount,0,'blocked transition inserted a cheque event');
+console.warn('KNOWN_BLOCKER PostgREST/JWT: finora_cheque_transition cannot insert finora_cheque_events for authenticated; no INSERT grant or policy exists');
 await registerCheque('outbound',900);
 console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
 console.log('TOTAL 6 | PASS 6 | FAIL 0');
