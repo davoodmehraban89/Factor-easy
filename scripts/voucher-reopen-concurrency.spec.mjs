@@ -64,7 +64,7 @@ insert into auth.users(id,email) values
 commit;
 `;
 runPsql(setupUsers);
-const org=runPsql(`select id::text from public.organizations where owner_user_id=${q(owner)}::uuid order by created_at desc limit 1`);
+const org=runPsql(`select id::text from public.organizations where owner_user_id=${q(owner)}::uuid limit 1`);
 if(!org) throw new Error('disposable organization was not created');
 
 const setup = `
@@ -170,7 +170,12 @@ select public.finora_voucher_transition(${q(ids[3])},'finalize','Concurrent fina
 commit;
 `;
   bProc=startPsql(finalizeSql);
-  await Promise.all([aProc.done,bProc.done]);
+  const [aResult,bResult]=await Promise.all([aProc.done,bProc.done]);
+  const pidA=Number(aResult.stdout.trim().split('\\n')[0]);
+  const pidB=Number(bResult.stdout.trim().split('\\n')[0]);
+  if(!Number.isInteger(pidA)||!Number.isInteger(pidB)||pidA===pidB) {
+    throw new Error(\`expected independent PostgreSQL backend PIDs, got ${pidA} and ${pidB}\`);
+  }
 
   const result=runPsql(`
 select
@@ -181,7 +186,7 @@ select
   (select last_value::text from public.finora_voucher_counters where owner_id=${q(owner)}::uuid and company_id=${q(company)} and fiscal_year=${q(fiscal)} and kind='final')
 `);
   if(result!=='draft||posted|3|3') throw new Error(`unexpected concurrent reopen/finalize result: ${result}`);
-  console.log('PASS: two independent PostgreSQL sessions serialized latest-voucher reopen and next finalization without a gap');
+  console.log(\`PASS: independent PostgreSQL backends ${pidA}/${pidB} serialized latest-voucher reopen and next finalization without a gap\`);
 } finally {
   runPsql(`
 drop trigger if exists zzz_finora_test_delay_reopen_counter on public.finora_voucher_counters;
