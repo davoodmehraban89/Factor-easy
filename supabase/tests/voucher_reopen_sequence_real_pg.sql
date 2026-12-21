@@ -74,6 +74,9 @@ begin
         'voucherId',v_id,'lineNo',1,'accountId',v_debit,'debit',100,'credit',0)),
       (v_owner,v_org,'journalLines',v_id||'-C',jsonb_build_object('companyId',v_company,
         'voucherId',v_id,'lineNo',2,'accountId',v_credit,'debit',0,'credit',100));
+    -- Fixture numbering is seeded with the owner claim before switching to the
+    -- authenticated role; all state transitions below use the real RPC gates.
+    perform public.finora_voucher_assign_numbers(v_id);
     v_ids:=array_append(v_ids,v_id);
   end loop;
 
@@ -81,7 +84,6 @@ begin
   set local role authenticated;
   perform public.finora_test_mode_set(v_org,v_company,true,'Disposable reopen sequence acceptance test');
   for v_i in 1..3 loop
-    perform public.finora_voucher_assign_numbers(v_ids[v_i]);
     perform public.finora_voucher_transition(v_ids[v_i],'submit','Submit sequence fixture');
     perform set_config('request.jwt.claim.sub',v_reviewer::text,true);
     perform public.finora_voucher_transition(v_ids[v_i],'review','Review sequence fixture');
