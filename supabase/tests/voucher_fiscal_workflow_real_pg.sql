@@ -38,7 +38,12 @@ declare
   other_owner uuid;
   other_org uuid;
   other_member uuid;
+  other_reviewer_member uuid;
   other_voucher text;
+  other_issue_date text;
+  other_start_date text;
+  other_debit_account text := 'test-debit-other-' || gen_random_uuid();
+  other_credit_account text := 'test-credit-other-' || gen_random_uuid();
   scope_counter_before bigint;
   scope_counter_after bigint;
   scope_events_before bigint;
@@ -46,6 +51,7 @@ declare
   scope_posted_before bigint;
   scope_posted_after bigint;
   scope_status_after text;
+  scope_outside_status_after text;
   scope_guard_raised boolean := false;
 begin
   insert into auth.users(id,email)
@@ -362,11 +368,13 @@ begin
     end;
   end loop;
   -- A user may create owned vouchers while an active member of multiple
-  -- independently licensed organizations. The same owner/company/fiscal key
-  -- must not let reopening one organization reset a counter used by another.
+  -- independently licensed organizations. Seed the outside voucher through the
+  -- same draft -> submit -> review -> finalize server workflow as a real tenant.
   reset role;
   other_owner := gen_random_uuid();
   other_voucher := 'same-owner-outside-' || gen_random_uuid()::text;
+  other_issue_date := public.finora_jalali_date((statement_timestamp() at time zone 'Asia/Tehran')::date);
+  other_start_date := public.finora_jalali_date((statement_timestamp() at time zone 'Asia/Tehran')::date - 1);
   perform set_config('request.jwt.claim.sub',other_owner::text,true);
   -- Auth bootstrap creates the second organization's own license before its
   -- owner membership; never duplicate the preparer's user-keyed license.
@@ -375,24 +383,65 @@ begin
   select id into strict other_org
     from public.organizations where owner_user_id=other_owner;
   update public.licenses
-     set max_users=2,status='active',modules=array['full_suite']::text[],
+     set max_users=3,status='active',modules=array['full_suite']::text[],
          ends_at=current_date+365,updated_at=now()
    where user_id=other_owner and organization_id=other_org;
   if not found then
     raise exception 'FAIL: independent organization owner bootstrap did not create its license';
   end if;
 
-  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  -- The independent organization owner invites the same preparer and reviewer.
+  perform set_config('request.jwt.claim.sub',other_owner::text,true);
   insert into public.organization_members(organization_id,user_id,status,is_owner,position_title)
-    values(other_org,preparer,'active',false,'عضو حسابداری')
+    values(other_org,preparer,'active',false,'تهیه‌کننده')
     returning id into strict other_member;
+  insert into public.organization_members(organization_id,user_id,status,is_owner,position_title)
+    values(other_org,reviewer,'active',false,'بازبین')
+    returning id into strict other_reviewer_member;
   insert into public.member_module_permissions(organization_id,member_id,module_key,capabilities,scope_type)
-    values(other_org,other_member,'accounting',array['read','create','edit']::text[],'own');
+    values(other_org,other_member,'accounting',array['read','create','edit']::text[],'own'),
+          (other_org,other_reviewer_member,'accounting',array['read','review']::text[],'organization');
+
+  -- Same record owner, company and fiscal IDs; tenant data remains organization-scoped.
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  insert into public.records(owner_id,organization_id,collection,id,data)
+    values(preparer,other_org,'companies',company,
+      jsonb_build_object('name','Independent org duplicate-scope fixture','timezone','Asia/Tehran'));
+  insert into public.records(owner_id,organization_id,collection,id,data)
+    values(preparer,other_org,'fiscalYears',fiscal,
+      jsonb_build_object('companyId',company,'status','open',
+        'startDate',other_start_date,'endDate',other_issue_date));
+  insert into public.records(owner_id,organization_id,collection,id,data)
+    values(preparer,other_org,'accounts',other_debit_account,
+      jsonb_build_object('companyId',company,'code','3101','title','Other org debit','nature','debit')),
+      (preparer,other_org,'accounts',other_credit_account,
+      jsonb_build_object('companyId',company,'code','4101','title','Other org credit','nature','credit'));
   insert into public.records(owner_id,organization_id,collection,id,data)
     values(preparer,other_org,'journalVouchers',other_voucher,
-      jsonb_build_object('id',other_voucher,'companyId',company,'fiscalYearId',fiscal,
-        'status','posted','finalNumber','SCOPE-OUTSIDE-1','voucherType','manual',
-        'issueDate',issue_date,'date',issue_date,'totalDebit',137,'totalCredit',137));
+      jsonb_build_object('id',other_voucher,'companyId',company,'date',other_issue_date,
+        'issueDate',other_issue_date,'fiscalYearId',fiscal,'status','draft',
+        'voucherType','manual','createdBy',preparer,'totalDebit',137,'totalCredit',137,
+        'description','Cross-organization counter-scope fixture'));
+  insert into public.records(owner_id,organization_id,collection,id,data)
+    values(preparer,other_org,'journalLines',other_voucher || '-debit',
+      jsonb_build_object('companyId',company,'voucherId',other_voucher,'lineNo',1,
+        'accountId',other_debit_account,'debit',137,'credit',0)),
+      (preparer,other_org,'journalLines',other_voucher || '-credit',
+      jsonb_build_object('companyId',company,'voucherId',other_voucher,'lineNo',2,
+        'accountId',other_credit_account,'debit',0,'credit',137));
+
+  -- A separate reviewer and the second organization's owner finalize the voucher.
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  perform public.finora_voucher_transition(other_voucher,'submit','Submitted cross-organization scope fixture');
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  perform public.finora_voucher_transition(other_voucher,'review','Reviewed cross-organization scope fixture');
+  perform set_config('request.jwt.claim.sub',other_owner::text,true);
+  decision := public.finora_voucher_transition(other_voucher,'finalize','Finalized cross-organization scope fixture');
+  if decision->>'to' is distinct from 'posted' or nullif(decision->>'finalNumber','') is null then
+    raise exception 'FAIL: second-organization voucher did not finalize through the server workflow: %',decision;
+  end if;
+  reset role;
 
   select c.last_value into strict scope_counter_before
     from public.finora_voucher_counters c
@@ -435,14 +484,18 @@ begin
   select r.data->>'status' into strict scope_status_after
     from public.records r
    where r.owner_id=preparer and r.organization_id=org and r.collection='journalVouchers' and r.id=voucher;
+  select r.data->>'status' into strict scope_outside_status_after
+    from public.records r
+   where r.owner_id=preparer and r.organization_id=other_org and r.collection='journalVouchers' and r.id=other_voucher;
   if not scope_guard_raised
      or scope_counter_after is distinct from scope_counter_before
      or scope_events_after is distinct from scope_events_before
      or scope_posted_after is distinct from scope_posted_before
-     or scope_status_after is distinct from 'posted' then
-    raise exception 'FAIL: same-owner duplicate company/fiscal scope was not rejected atomically (guard %, counter %→%, events %→%, posted %→%, voucher %)',
+     or scope_status_after is distinct from 'posted'
+     or scope_outside_status_after is distinct from 'posted' then
+    raise exception 'FAIL: same-owner duplicate company/fiscal scope was not rejected atomically (guard %, counter %→%, events %→%, posted %→%, source voucher %, outside voucher %)',
       scope_guard_raised,scope_counter_before,scope_counter_after,scope_events_before,scope_events_after,
-      scope_posted_before,scope_posted_after,scope_status_after;
+      scope_posted_before,scope_posted_after,scope_status_after,scope_outside_status_after;
   end if;
   raise notice 'PASS: same-owner duplicate company/fiscal scope blocks reopen without changing vouchers, events, or counters';
   raise notice 'PASS: three actors, grace, approved adjustments, and mandatory independent adjustment review when requireReview=false';
