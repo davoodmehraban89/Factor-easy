@@ -919,3 +919,10 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - تعریف مؤثر `finora_voucher_transition` در `20261216210000` از قبل helper چهارآرگومانی tenant-scoped را فراخوانی می‌کند، update را به owner/org محدود می‌کند، row-count را کنترل می‌کند و `reversalVoucherId` را برمی‌گرداند. Helper دوآرگومانی legacy نیز از قبل از PUBLIC/anon/authenticated revoke شده است.
 - بنابراین هیچ تغییر جدیدی برای helper، شمارنده یا transition scope لازم نیست. نقص اثبات‌شده فقط تعارض guard است: transition تغییر `statusChangedAt` را نیز انجام می‌دهد، اما trigger exception آن را در diff مجاز نمی‌پذیرد و استثنا به GUC معتبر سرور مقید نیست.
 - برنامهٔ migration جدید فقط همین مسیر را اصلاح می‌کند: GUC تراکنشی دقیق voucher+org+actor در transition؛ Trigger با trusted current_user، تطبیق GUC، reversal row متناظر و diff محدود به چهار کلید؛ rollback دقیق. آزمون منفی با fake reversal row و UPDATE مستقیم از postgres بدون GUC باید نشان دهد خود guard هنوز مسیر transition را enforce می‌کند.
+
+
+### تصحیح منبع تابع مؤثر و حفظ گیت چک — ۲۰۲۶-۱۲-۲۱
+
+- تابع مؤثر `finora_voucher_transition` آخرین بار در migration `20261221220000_finora_cheque_workflow_integrity.sql` بازتعریف شده است؛ این نسخه علاوه بر helper چهارآرگومانی و scope/row-count، GUC مستقل `finora.cheque_source_mutation` را برای به‌روزرسانی منبع چک تنظیم و بازیابی می‌کند.
+- اولین نسخهٔ migration جدید به‌اشتباه از تعریف قدیمی‌تر `20261216210000` کپی شده بود؛ در نتیجه rollback snapshot mismatch داد و تست cheque finalize نیز شکست خورد. این نسخه پذیرفته نیست.
+- اصلاح بعدی باید فقط روی تعریف مؤثر `20261221220000` patch شود: متغیر و GUC مستقل reverse اضافه شود و منطق cheque-source mutation بدون هیچ تغییری حفظ شود. Rollback نیز باید دقیقاً همان تعریف `20261221220000` را بازیابی کند.

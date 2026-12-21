@@ -1116,3 +1116,11 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - یادداشت قبلی مبنی بر استفادهٔ transition از helper قدیمی، بر اساس migration قدیمی `20261213110000` بود و پس گرفته می‌شود. هیچ تغییر helper/counter لازم نیست.
 - دامنهٔ اصلاح جدید فقط guard است: server-authorized GUC، trusted current_user، اعتبارسنجی reversal row متناظر و diff چهارکلیدی؛ همراه با آزمون منفی trusted direct SQL بدون GUC و rollback واقعی.
 
+
+
+## منبع تابع مؤثر و حفظ cheque-source guard
+
+- تابع مؤثر transition از migration `20261221220000_finora_cheque_workflow_integrity.sql` می‌آید و GUC `finora.cheque_source_mutation` را برای حفاظت منبع چک تنظیم/بازیابی می‌کند.
+- اولین migration candidate به‌اشتباه از تعریف قدیمی‌تر `20261216210000` استفاده کرد؛ همین باعث rollback snapshot mismatch و شکست cheque finalize شد. آن candidate پذیرفته نیست.
+- نسخهٔ اصلاحی باید روی تعریف مؤثر 20261221220000 patch شود و گیت cheque-source را بدون تغییر حفظ کند؛ rollback دقیقاً همان تابع مؤثر را بازگرداند.
+
