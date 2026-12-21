@@ -230,11 +230,19 @@ const ensureAccount = (code) => {
     active:true,postingAllowed:true,accountType:'asset',systemRole:''});
   return id;
 };
-const chequeIds = {
-  arNote:ensureAccount('1114'),
-  arControl:ensureAccount('1102'),
-  apControl:ensureAccount('2101'),
-  apNote:ensureAccount('2111')
+// Ensure fallback chart accounts exist, but resolve the effective company mapping
+// (settings may intentionally override a role with a specific account ID).
+for (const code of ['1114','1102','2101','2111']) ensureAccount(code);
+const resolveChequeAccount = (role) => {
+  const mapped=dbScalar(`select public.finora_cheque_account_map('${ownerId}'::uuid,'${companyId}','${role}')`);
+  if(!mapped) throw new Error(`cheque role ${role} has no configured mapping`);
+  const escaped=mapped.replace(/'/g,"''");
+  const id=dbScalar(`select id from public.records where owner_id='${ownerId}'
+    and organization_id='${companyId}' and collection='accounts'
+    and (id='${escaped}' or data->>'code'='${escaped}')
+    order by (id='${escaped}') desc limit 1`);
+  if(!id) throw new Error(`cheque role ${role} maps to missing account ${mapped}`);
+  return id;
 };
 seedRecord('dimensionTypes',dimensionType,{id:dimensionType,companyId,code:'COUNTERPARTY',
   title:'PostgREST cheque counterparty',active:true,sourceEntity:'contact',maxDepth:1});
@@ -276,14 +284,15 @@ async function registerCheque(direction,amount) {
     from public.records l where l.owner_id='${ownerId}' and l.organization_id='${companyId}'
       and l.collection='journalLines' and l.data->>'voucherId'='${first.body.voucherId}'`));
   assert.equal(lines.length,2,`cheque voucher has ${lines.length} lines`);
-  const noteId=direction==='inbound'?chequeIds.arNote:chequeIds.apNote;
-  const controlId=direction==='inbound'?chequeIds.arControl:chequeIds.apControl;
+  const isInbound=['inbound','received'].includes(direction);
+  const noteId=resolveChequeAccount(isInbound?'receivable':'payable');
+  const controlId=resolveChequeAccount(isInbound?'counterpartyReceivable':'counterpartyPayable');
   const note=lines.find(x=>x.accountId===noteId),control=lines.find(x=>x.accountId===controlId);
-  assert.ok(note&&control,`cheque account roles mismatch: ${JSON.stringify(lines)}`);
-  assert.equal(note.debit,direction==='inbound'?amount:0,'notes account debit sign mismatch');
-  assert.equal(note.credit,direction==='outbound'?amount:0,'notes account credit sign mismatch');
-  assert.equal(control.debit,direction==='outbound'?amount:0,'counterparty control debit sign mismatch');
-  assert.equal(control.credit,direction==='inbound'?amount:0,'counterparty control credit sign mismatch');
+  assert.ok(note&&control,`cheque account roles mismatch: ${JSON.stringify({direction,noteId,controlId,lines})}`);
+  assert.equal(note.debit,isInbound?amount:0,'notes account debit sign mismatch');
+  assert.equal(note.credit,isInbound?0:amount,'notes account credit sign mismatch');
+  assert.equal(control.debit,isInbound?0:amount,'counterparty control debit sign mismatch');
+  assert.equal(control.credit,isInbound?amount:0,'counterparty control credit sign mismatch');
   const dims=JSON.parse(dbScalar(`select coalesce(jsonb_agg(jsonb_build_object(
     'journalLineId',d.data->>'journalLineId','dimensionValueId',d.data->>'dimensionValueId')), '[]'::jsonb)::text
     from public.records d where d.owner_id='${ownerId}' and d.organization_id='${companyId}'
@@ -314,7 +323,7 @@ async function registerCheque(direction,amount) {
   console.log('POSTGREST_CHEQUE_BALANCE '+JSON.stringify({balance,balanceDiagnostics}));
   assert.equal(Number(balance.line_count),1,
     `counterparty ledger did not include the draft control line: ${JSON.stringify({balance,balanceDiagnostics})}`);
-  assert.equal(Number(balance.balance),direction==='inbound'?-amount:amount,
+  assert.equal(Number(balance.balance),isInbound?-amount:amount,
     'counterparty ledger draft balance has wrong direction');
   const sourceState=readSourceState();
   assert.ok(sourceState.startsWith(`${first.body.voucherId}|draft|draft|`),
