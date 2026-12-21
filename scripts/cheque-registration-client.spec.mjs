@@ -344,6 +344,54 @@ try { await s4.jeRegisterChequeDraft({...chqIn}); } catch (e) { noAcct = String(
 check('CL-REG-06', 'نبود حساب اسناد دریافتنی صریح خطا می‌دهد',
   /حساب اسناد دریافتنی/.test(noAcct), noAcct);
 
+// ---------- ۱۳) آداپتر وضعیت دقیقاً با قرارداد واقعی موتور/RPC هم‌شکل است ----------
+const s6 = makeSandbox();
+const transitionRpcCalls = [];
+s6.sb = {rpc: async (fn, args) => {
+  transitionRpcCalls.push({fn, args});
+  return {data:{ok:true,from:'registered',to:'deposited',toStatus:'deposited'},error:null};
+}};
+vm.runInContext(SRC('posting-engine-client.js'), s6, {filename:'posting-engine-client.js'});
+vm.runInContext(SRC('cheque-server-adapter.js'), s6, {filename:'cheque-server-adapter.js'});
+const transitionResult = await s6.FinoraChequeAdapter.changeChequeStatus(
+  'CHQ-IN','deposited',{from:'registered',direction:'inbound'});
+check('CL-STATUS-01', 'تغییر وضعیت از آداپتر با from/to واقعی به RPC می‌رسد',
+  transitionResult?.ok===true && transitionRpcCalls.length===1
+    && transitionRpcCalls[0].fn==='finora_cheque_transition'
+    && transitionRpcCalls[0].args.p_cheque_id==='CHQ-IN'
+    && transitionRpcCalls[0].args.p_to_status==='deposited',
+  JSON.stringify(transitionRpcCalls));
+
+let wrongDirectionError='';
+try {
+  await s6.FinoraChequeAdapter.changeChequeStatus(
+    'CHQ-OUT','deposited',{from:'registered',direction:'outbound'});
+} catch(e) { wrongDirectionError=String(e.message||e); }
+check('CL-STATUS-02', 'جهت پرداختی برای خواباندن پیش از RPC رد می‌شود',
+  /FINORA_CHEQUE_TRANSITION_INVALID/.test(wrongDirectionError)
+    && transitionRpcCalls.length===1,
+  wrongDirectionError);
+
+let missingFromError='';
+try {
+  await s6.FinoraChequeAdapter.changeChequeStatus(
+    'CHQ-IN','deposited',{direction:'inbound'});
+} catch(e) { missingFromError=String(e.message||e); }
+check('CL-STATUS-03', 'بدون وضعیت مبدأ، تغییر وضعیت به RPC فرستاده نمی‌شود',
+  /FINORA_CHEQUE_STATUS_REQUIRED/.test(missingFromError)
+    && transitionRpcCalls.length===1,
+  missingFromError);
+
+let invalidDirectionError='', nullFormError='';
+try { s6.FinoraChequeAdapter.initialChequeRecord({direction:'typo',sayad_id:'SAYAD-X',amount:1}); }
+catch(e) { invalidDirectionError=String(e.message||e); }
+try { s6.FinoraChequeAdapter.initialChequeRecord(null); }
+catch(e) { nullFormError=String(e.message||e); }
+check('CL-INPUT-01', 'جهت ناشناخته و فرم خالی fail-closed هستند',
+  /FINORA_CHEQUE_INPUT_INVALID/.test(invalidDirectionError)
+    && /FINORA_CHEQUE_INPUT_INVALID/.test(nullFormError),
+  invalidDirectionError+' | '+nullFormError);
+
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(r => !r.ok);
 console.log(`TOTAL ${results.length} | PASS ${results.length - failed.length} | FAIL ${failed.length}`);
