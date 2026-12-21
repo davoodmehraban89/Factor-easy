@@ -4,6 +4,13 @@
 > **تاریخچه کامل بدون حذف یک بایت:** [`docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md`](docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md). Blob SHA پیش/پس از آرشیو: `4e8adb5c82b4c7e5d16f26c94cc904ba5774bca6`، ۲۹۰٬۹۱۳ کاراکتر، ۸۰۹ خط؛ برای جزئیات هر فاز/شناسه PR و تصمیم‌های قدیمی به همین سند رجوع شود. آرشیو را بدون درخواست مالک تغییر ندهید.
 
 
+### 2026-12-21 — نتیجهٔ CI روی `58903a1b911374632fc3386f0d481f11ec271bf3` و اصلاح teardown
+
+- Quality run `50789024197`: migrationها و tracker هر دو ۱۳۹/۱۳۹؛ Job فروش/دفتر/انبار موفق با PostgREST/JWT برابر ۱۸/۱۸؛ identity-wave5a، D1 و C8 نیز موفق. آزمون concurrency از نظر serialization موفق، اما teardown هنگام حذف auth کاربران فرعی به‌علت FK مالکیت سازمان bootstrap شکست خورد.
+- Security run `50789024214`: Release/QA Safety موفق؛ CodeQL هنوز در حال اجرا؛ Dependency Review شرطی Skip.
+- علت teardown: هر پروفایل آزمون ممکن است مالک سازمان bootstrap خودش باشد؛ حذف auth.users به‌تنهایی امن نیست. اصلاح محدود: نگه‌داشتن auth identities و tenant shell، حذف فقط permission/member مربوط به tenant آزمون، رکوردها، counters و test-mode؛ حفظ audit append-only. هیچ trigger/FK غیرفعال نمی‌شود.
+- اصلاح migration افزایشی `20261222000000` در PostgREST/JWT موفق شده است؛ فقط rollback کامل و گیت cleanup باید دوباره اجرا شوند. Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy عملیاتی انجام نشده است.
+
 ### 2026-12-21 — ادامهٔ موج صفر از HEAD زنده #382 (TDD red ثبت شد)
 
 - درخواست مالک: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی و بدون تأیید مجدد برای اقدامات عادی.

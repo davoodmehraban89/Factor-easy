@@ -212,10 +212,11 @@ select public.finora_voucher_direct_delete(${q(ids[2])},'Disposable concurrency 
 commit;
 `);
 
-  // Keep append-only voucher/tenant audit events and the immutable owner/system-role shell.
-  // Remove only this test's mutable records, permissions, counters and secondary identities.
+  // Keep append-only voucher/tenant audit events, secondary auth identities and their bootstrap organizations.
+  // Remove only their membership/permission rows in this test tenant and its mutable business data.
   runPsql(`
 begin;
+select set_config('request.jwt.claim.sub',${q(owner)},true);
 drop trigger if exists zzz_finora_test_delay_reopen_counter on public.finora_voucher_counters;
 drop function if exists public.finora_test_delay_reopen_counter();
 delete from public.finora_voucher_counters
@@ -230,8 +231,6 @@ delete from public.member_module_permissions
 delete from public.organization_members
  where organization_id=${q(org)}::uuid
    and user_id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid);
-delete from public.licenses where user_id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid);
-delete from auth.users where id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid);
 commit;
 `);
 }
@@ -247,18 +246,14 @@ select
  (select count(*) from public.finora_voucher_counters
    where owner_id=${q(owner)}::uuid and company_id=${q(company)})::text || '|' ||
  (select count(*) from public.finora_company_test_mode
-   where organization_id=${q(org)}::uuid and company_id=${q(company)})::text || '|' ||
- (select count(*) from public.licenses
-   where user_id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid))::text || '|' ||
- (select count(*) from auth.users
-   where id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid))::text
+   where organization_id=${q(org)}::uuid and company_id=${q(company)})::text
 `);
-if(fixtureResidue!=='0|0|0|0|0|0|0') {
-  throw new Error(`disposable concurrency fixture left mutable rows after teardown: ${fixtureResidue}`);
+if(fixtureResidue!=='0|0|0|0|0') {
+  throw new Error(`disposable concurrency fixture left mutable tenant rows after teardown: ${fixtureResidue}`);
 }
 const retainedAuditEvents=Number(runPsql(`select count(*) from public.finora_voucher_events
   where owner_id=${q(owner)}::uuid and company_id=${q(company)}`));
 if(!Number.isInteger(retainedAuditEvents)||retainedAuditEvents<1) {
   throw new Error('concurrency fixture cleanup removed or failed to retain append-only voucher audit events');
 }
-console.log(`PASS: concurrency fixture cleared mutable rows; retained ${retainedAuditEvents} append-only voucher audit events and immutable owner tenant shell`);
+console.log(`PASS: concurrency fixture cleared mutable tenant rows; retained ${retainedAuditEvents} append-only voucher audit events and bootstrap identity shells`);

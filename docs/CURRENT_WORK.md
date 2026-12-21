@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `fa31b783f1fd9d1f88678a2ed58b41a8aae2d26d` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50786902985` شکست در سه Job؛ آزمون رگرسیون نشت fixture در آن قرمز شد. Security run `50786902977` موفق؛ جزئیات و مرز اصلاح در §۲.۲ است.
+- HEAD زنده هنگام بازخوانی: `58903a1b911374632fc3386f0d481f11ec271bf3` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50789024197`: بازگشایی چک و پنج Job دیگر موفق؛ فقط cleanup تست هم‌زمانی شکست خورده و در حال اصلاح است. Security run `50789024214`: Release/QA Safety موفق؛ CodeQL در حال اجرا؛ Dependency Review شرطی Skip.
 - هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `fa31b783f1fd9d1f88678a2ed58b41a8aae2d26d` |
+| #382 | باز، Draft/HOLD؛ HEAD `58903a1b911374632fc3386f0d481f11ec271bf3` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -32,12 +32,12 @@
 
 ### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (جایگزین صف‌های قبلی)
 
-- HEAD بررسی‌شده: `fa31b783f1fd9d1f88678a2ed58b41a8aae2d26d`؛ #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. Quality `50786902985` شکست؛ Security `50786902977` موفق؛ هیچ PASS کلی ثبت نشده.
-- `sale-ledger-stock-integrity`: گام «Verify voucher source gate and private helper over real PostgREST/JWT» شکست؛ RPC بازگشایی چک 400 با پیام `source record linked to posted/reversed accounting history is immutable`. ریشه: helper حذف `accountingPostedAt` را در بازگشایی مجاز انجام می‌دهد، ولی allowlist `finora_guard_posted_source_records` آن را از مقایسهٔ immutable مستثنا نکرده است. گارد اختصاصی چک از حالت محدود `reopen` عبور می‌کند؛ نقص در گارد عمومی منبع است. اصلاح با migration افزایشی + rollback، نه ویرایش migration تاریخی.
-- `migration-apply-database`: ۱۳۸/۱۳۸ migration و tracker CLI موفق. آزمون قرمز جدید در teardown هم‌زمانی مقدار `2|3|16|14|2|1|1|1|3` را گزارش کرد: permission، membership، records، events، counters، test-mode، license، organization و users باقی مانده‌اند. این شاهد مستقیم نشت fixture است؛ rollback مالی به‌علت دو capability `review/finalize` نمی‌تواند CHECK قبلی را بازگرداند. پاک‌سازی فقط دادهٔ fixture مجاز است؛ audit append-only و tenant shell حفظ می‌شوند.
-- `static-quality`: Agent start path هنوز ۴۵۸۷ واژه در برابر سقف ۴۵۰۰ دارد؛ این بسته متن بخش‌های تاریخی ۶–۸ را فشرده می‌کند، R01–R19 و مسیر زنده دست‌نخورده می‌ماند.
-- Security: CodeQL و Release Safety موفق؛ Dependency Review شرطی Skip. دستگاه محلی آفلاین؛ آزمون DB فقط در CI دورریختنی.
-- §۲.۳ صف جاری: (۱) پاک‌سازی fixture از مسیر RPC مالک و LIFO معکوس؛ حذف فقط permission/member/record/counter/test-mode و کاربران فرعی، حفظ رویدادهای audit و tenant shell؛ (۲) migration افزایشی `20261222000000` برای افزودن `accountingPostedAt` به allowlist بازگشایی، rollback دقیق و تست PostgREST/JWT؛ (۳) اجرای تست مرز rollback و full Quality/Security روی SHA نهایی؛ (۴) ادامهٔ UI→RPC→ledger، مرز کبیسه/منطقه زمانی و برخورد company/fiscal تکراری زیر مالک یکسان؛ (۵) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجهٔ #382؛ #383 پس از تطبیق. #382 تا تکمیل همهٔ گیت‌ها Draft/HOLD می‌ماند.
+- HEAD بررسی‌شده: `58903a1b911374632fc3386f0d481f11ec271bf3`؛ #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. Quality `50789024197` در کل شکست؛ Security `50789024214` هنوز کامل نشده.
+- `sale-ledger-stock-integrity`: موفق؛ PostgREST/JWT با `TOTAL 18 | PASS 18 | FAIL 0`، شامل reset دقیق چک، حذف `accountingPostedAt`، حفظ وضعیت بانکی و metadata بازگشایی. migration جدید در زنجیرهٔ کامل اعمال شد.
+- `migration-apply-database`: ۱۳۹/۱۳۹ migration و tracker CLI موفق؛ آزمون توالی LIFO و دو اتصال نیز موفق. teardown در حذف پروفایل کاربران فرعی شکست خورد: هر پروفایل به سازمان bootstrap خودش از طریق `organizations_owner_user_id_fkey` متصل است. تصمیم اصلاح: حساب‌های آزمون و سازمان‌های bootstrap آن‌ها حفظ شوند؛ فقط membership/permission آن‌ها در tenant آزمون، رکوردها، شمارنده و test-mode حذف شوند. رویدادهای audit append-only حفظ می‌شوند؛ هیچ trigger یا FK غیرفعال نمی‌شود.
+- `static-quality`: در زمان ثبت این وضعیت هنوز در حال اجرا؛ بودجهٔ متن محاسبه‌شده ۴۳۰۳/۴۵۰۰ واژه است.
+- Security: Release/QA Safety موفق؛ CodeQL در حال اجرا؛ Dependency Review شرطی Skip.
+- §۲.۳ صف جاری: (۱) حذف پاک‌سازی auth.users/licenses از teardown و assert صفر برای داده‌های mutable tenant؛ (۲) اجرای مجدد concurrency و اطمینان از عبور rollback جدید و آزمون exact schema boundary؛ (۳) تکمیل Quality/Security روی SHA نهایی؛ (۴) ادامهٔ UI→RPC→ledger، مرز کبیسه/منطقه زمانی و برخورد company/fiscal تکراری زیر مالک یکسان؛ (۵) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجهٔ #382؛ #383 پس از تطبیق. #382 تا تکمیل همهٔ گیت‌ها Draft/HOLD می‌ماند.
 - Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. شمارش drift Production در این بسته بازخوانی نشده است.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
