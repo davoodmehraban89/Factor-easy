@@ -122,6 +122,8 @@ jobs:
         run: node supabase/tests/posting/manual-kardex-scope.test.mjs
       - name: Sync path guards (the client never writes records directly)
         run: node --test supabase/tests/posting/sync-path-guards.test.mjs
+      - name: Organization-scoped sync success contract
+        run: node scripts/organization-sync-success.spec.mjs
       - name: Source delete with dependents (F02 - server-side, audited, atomic)
         run: node supabase/tests/posting/source-delete-audit.test.mjs
 
