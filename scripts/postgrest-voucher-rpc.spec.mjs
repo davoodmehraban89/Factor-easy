@@ -600,6 +600,18 @@ const enableTest=await rpc('finora_test_mode_set',{p_organization:companyId,p_co
 assert.equal(enableTest.status,200,`test mode failed: ${JSON.stringify(enableTest.body)}`);
 const reopenCheque=await rpc('finora_voucher_return_to_draft',{p_voucher_id:cheque100.voucherId,p_reason:'Disposable reopen cheque for deletion'});
 assert.equal(reopenCheque.status,200,`reopen cheque failed: ${JSON.stringify(reopenCheque.body)}`);
+
+const reopenedChequeSourceState=dbScalar(`select coalesce(data->>'accountingStatus','')||'|'||
+  coalesce(data->>'documentStatus','')||'|'||coalesce(data->>'accountingPostedAt','')||'|'||
+  coalesce(data->>'journalVoucherId','')||'|'||coalesce(data->>'status','')||'|'||
+  coalesce(data->>'reopenedBy','') from public.records where owner_id='${ownerId}'
+  and organization_id='${companyId}' and collection='cheques' and id='${cheque100.chequeId}'`);
+assert.equal(reopenedChequeSourceState,`draft|draft||${cheque100.voucherId}|${chequeStatusBeforeDelete}|${ownerId}`,
+  `authorized reopen did not reset only accounting fields and preserve cheque state: ${reopenedChequeSourceState}`);
+const reopenedAtPresent=dbScalar(`select (nullif(data->>'reopenedAt','') is not null)::text from public.records
+  where owner_id='${ownerId}' and organization_id='${companyId}'
+    and collection='cheques' and id='${cheque100.chequeId}'`);
+assert.equal(reopenedAtPresent,'true','authorized reopen did not preserve its actor/time audit metadata');
 const deleteCheque=await rpc('finora_voucher_direct_delete',{p_voucher_id:cheque100.voucherId,p_reason:'Disposable delete of reopened cheque voucher'});
 assert.equal(deleteCheque.status,200,`delete cheque voucher failed: ${JSON.stringify(deleteCheque.body)}`);
 assert.equal(Number(balanceWithDraft().balance),-500,'deleting cheque voucher did not restore payable 500');

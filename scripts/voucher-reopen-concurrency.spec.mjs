@@ -191,25 +191,74 @@ select
   if(result!=='draft||posted|3|3') throw new Error(`unexpected concurrent reopen/finalize result: ${result}`);
   console.log(`PASS: independent PostgreSQL backends ${pidA}/${pidB} serialized latest-voucher reopen and next finalization without a gap`);
 } finally {
+  for (const proc of [aProc,bProc]) {
+    if(proc && proc.child.exitCode===null) proc.child.kill('SIGTERM');
+  }
+  await Promise.all([aProc?.done,bProc?.done].filter(Boolean).map(done=>done.catch(()=>{})));
+
+  // Reopen and delete posted vouchers through the owner-only workflow RPCs,
+  // in reverse final-number order so the LIFO counter guard remains active.
   runPsql(`
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub',${q(owner)},true);
+select public.finora_voucher_return_to_draft(${q(ids[3])},'Disposable concurrency fixture cleanup');
+select public.finora_voucher_direct_delete(${q(ids[3])},'Disposable concurrency fixture cleanup');
+select public.finora_voucher_return_to_draft(${q(ids[1])},'Disposable concurrency fixture cleanup');
+select public.finora_voucher_direct_delete(${q(ids[1])},'Disposable concurrency fixture cleanup');
+select public.finora_voucher_return_to_draft(${q(ids[0])},'Disposable concurrency fixture cleanup');
+select public.finora_voucher_direct_delete(${q(ids[0])},'Disposable concurrency fixture cleanup');
+select public.finora_voucher_direct_delete(${q(ids[2])},'Disposable concurrency fixture cleanup');
+commit;
+`);
+
+  // Keep append-only voucher/tenant audit events and the immutable owner/system-role shell.
+  // Remove only this test's mutable records, permissions, counters and secondary identities.
+  runPsql(`
+begin;
 drop trigger if exists zzz_finora_test_delay_reopen_counter on public.finora_voucher_counters;
 drop function if exists public.finora_test_delay_reopen_counter();
+delete from public.finora_voucher_counters
+ where owner_id=${q(owner)}::uuid and company_id=${q(company)};
+delete from public.finora_company_test_mode
+ where organization_id=${q(org)}::uuid and company_id=${q(company)};
+delete from public.records
+ where owner_id=${q(owner)}::uuid and organization_id=${q(org)}::uuid;
+delete from public.member_module_permissions
+ where organization_id=${q(org)}::uuid
+   and member_id in (${q(reviewerMember)}::uuid,${q(finalizerMember)}::uuid);
+delete from public.organization_members
+ where organization_id=${q(org)}::uuid
+   and user_id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid);
+delete from public.licenses where user_id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid);
+delete from auth.users where id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid);
+commit;
 `);
 }
 
 const fixtureResidue=runPsql(`
 select
- (select count(*) from public.member_module_permissions where organization_id=${q(org)}::uuid)::text || '|' ||
- (select count(*) from public.organization_members where organization_id=${q(org)}::uuid)::text || '|' ||
- (select count(*) from public.records where organization_id=${q(org)}::uuid)::text || '|' ||
- (select count(*) from public.finora_voucher_events where owner_id=${q(owner)}::uuid and company_id=${q(company)})::text || '|' ||
- (select count(*) from public.finora_voucher_counters where owner_id=${q(owner)}::uuid and company_id=${q(company)} and fiscal_year=${q(fiscal)})::text || '|' ||
- (select count(*) from public.finora_company_test_mode where organization_id=${q(org)}::uuid and company_id=${q(company)})::text || '|' ||
- (select count(*) from public.licenses where organization_id=${q(org)}::uuid)::text || '|' ||
- (select count(*) from public.organizations where id=${q(org)}::uuid)::text || '|' ||
- (select count(*) from auth.users where id in (${q(owner)}::uuid,${q(reviewer)}::uuid,${q(finalizer)}::uuid))::text
+ (select count(*) from public.member_module_permissions
+   where organization_id=${q(org)}::uuid and member_id in (${q(reviewerMember)}::uuid,${q(finalizerMember)}::uuid))::text || '|' ||
+ (select count(*) from public.organization_members
+   where organization_id=${q(org)}::uuid and user_id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid))::text || '|' ||
+ (select count(*) from public.records
+   where organization_id=${q(org)}::uuid and owner_id=${q(owner)}::uuid)::text || '|' ||
+ (select count(*) from public.finora_voucher_counters
+   where owner_id=${q(owner)}::uuid and company_id=${q(company)})::text || '|' ||
+ (select count(*) from public.finora_company_test_mode
+   where organization_id=${q(org)}::uuid and company_id=${q(company)})::text || '|' ||
+ (select count(*) from public.licenses
+   where user_id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid))::text || '|' ||
+ (select count(*) from auth.users
+   where id in (${q(reviewer)}::uuid,${q(finalizer)}::uuid))::text
 `);
-if(fixtureResidue!=='0|0|0|0|0|0|0|0|0') {
-  throw new Error(`disposable concurrency fixture leaked rows after teardown: ${fixtureResidue}`);
+if(fixtureResidue!=='0|0|0|0|0|0|0') {
+  throw new Error(`disposable concurrency fixture left mutable rows after teardown: ${fixtureResidue}`);
 }
-console.log('PASS: voucher reopen concurrency fixture leaves no organization, permission, ledger, counter, event or test-mode rows');
+const retainedAuditEvents=Number(runPsql(`select count(*) from public.finora_voucher_events
+  where owner_id=${q(owner)}::uuid and company_id=${q(company)}`));
+if(!Number.isInteger(retainedAuditEvents)||retainedAuditEvents<1) {
+  throw new Error('concurrency fixture cleanup removed or failed to retain append-only voucher audit events');
+}
+console.log(`PASS: concurrency fixture cleared mutable rows; retained ${retainedAuditEvents} append-only voucher audit events and immutable owner tenant shell`);
