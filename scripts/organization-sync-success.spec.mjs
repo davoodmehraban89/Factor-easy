@@ -16,7 +16,8 @@ const context = {
   },
   document: {
     getElementById: () => badge,
-    querySelectorAll: () => []
+    querySelectorAll: () => [],
+    addEventListener() {}
   },
   setTimeout: () => 1,
   clearTimeout: () => {},
@@ -24,7 +25,7 @@ const context = {
   alert() {},
   confirm: () => false,
   localStorage: { getItem: () => null, setItem() {} },
-  window: {}
+  window: { addEventListener() {} }
 };
 
 const source = readFileSync(new URL('../js/sync.js', import.meta.url), 'utf8');
