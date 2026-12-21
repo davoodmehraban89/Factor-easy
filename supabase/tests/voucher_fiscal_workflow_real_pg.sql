@@ -53,6 +53,24 @@ declare
   scope_status_after text;
   scope_outside_status_after text;
   scope_guard_raised boolean := false;
+  reversal_company text := 'test-reversal-company-' || gen_random_uuid();
+  reversal_fiscal text := gen_random_uuid()::text;
+  reversal_original text := 'test-reversal-original-' || gen_random_uuid();
+  reversal_debit_account text := 'test-reversal-debit-' || gen_random_uuid();
+  reversal_credit_account text := 'test-reversal-credit-' || gen_random_uuid();
+  reversal_id text;
+  reversal_issue_date text;
+  reversal_start_date text;
+  reversal_action jsonb;
+  reversal_reopen jsonb;
+  reversal_original_data jsonb;
+  reversal_data jsonb;
+  reversal_draft_before bigint := 0;
+  reversal_draft_after bigint := 0;
+  reversal_ref_before bigint := 0;
+  reversal_ref_after bigint := 0;
+  reversal_final_after bigint := 0;
+  reversal_reopen_events bigint := 0;
 begin
   insert into auth.users(id,email)
   select actor, actor || '@example.test' from unnest(array[preparer,reviewer,finalizer]) actor;
@@ -497,6 +515,153 @@ begin
       scope_guard_raised,scope_counter_before,scope_counter_after,scope_events_before,scope_events_after,
       scope_posted_before,scope_posted_after,scope_status_after,scope_outside_status_after;
   end if;
+  -- Real reversal lifecycle: create, reverse, finalize the reversal, then reopen both rows.
+  -- A separate company keeps the earlier cross-organization counter-scope fixture isolated.
+  reset role;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  reversal_issue_date := public.finora_jalali_date((statement_timestamp() at time zone 'Asia/Tehran')::date);
+  reversal_start_date := public.finora_jalali_date(((statement_timestamp() at time zone 'Asia/Tehran')::date - 1));
+
+  update public.member_module_permissions
+     set capabilities=array['read','create','finalize']::text[]
+   where organization_id=org and member_id=finalizer_member and module_key='accounting';
+  if not found then
+    raise exception 'FAIL: reversal fixture could not grant submit capability to the reversal preparer';
+  end if;
+
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (preparer,org,'companies',reversal_company,
+      jsonb_build_object('name','Reversal bulk-reopen fixture','timezone','Asia/Tehran')),
+    (preparer,org,'fiscalYears',reversal_fiscal,
+      jsonb_build_object('companyId',reversal_company,'status','open',
+        'startDate',reversal_start_date,'endDate',reversal_issue_date)),
+    (preparer,org,'accounts',reversal_debit_account,
+      jsonb_build_object('companyId',reversal_company,'code','7101','title','Reversal debit','nature','debit')),
+    (preparer,org,'accounts',reversal_credit_account,
+      jsonb_build_object('companyId',reversal_company,'code','8101','title','Reversal credit','nature','credit')),
+    (preparer,org,'journalVouchers',reversal_original,
+      jsonb_build_object('id',reversal_original,'companyId',reversal_company,
+        'date',reversal_issue_date,'issueDate',reversal_issue_date,'fiscalYearId',reversal_fiscal,
+        'status','draft','voucherType','manual','sourceType','manual','sourceId','',
+        'createdBy',preparer,'totalDebit',251,'totalCredit',251,
+        'description','Real reversal bulk-reopen regression')),
+    (preparer,org,'journalLines',reversal_original || '-debit',
+      jsonb_build_object('companyId',reversal_company,'voucherId',reversal_original,'lineNo',1,
+        'accountId',reversal_debit_account,'debit',251,'credit',0)),
+    (preparer,org,'journalLines',reversal_original || '-credit',
+      jsonb_build_object('companyId',reversal_company,'voucherId',reversal_original,'lineNo',2,
+        'accountId',reversal_credit_account,'debit',0,'credit',251));
+
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  perform public.finora_test_mode_set(org,reversal_company,true,'Enable real reversal bulk-reopen regression');
+
+  perform public.finora_voucher_transition(reversal_original,'submit','Submit original reversal fixture');
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  perform public.finora_voucher_transition(reversal_original,'review','Review original reversal fixture');
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  reversal_action := public.finora_voucher_transition(reversal_original,'finalize','Finalize original reversal fixture');
+  if reversal_action->>'to' is distinct from 'posted'
+     or nullif(reversal_action->>'finalNumber','') is null then
+    raise exception 'FAIL: original reversal fixture did not finalize: %',reversal_action;
+  end if;
+
+  reset role;
+  select coalesce((select c.last_value from public.finora_voucher_counters c
+    where c.owner_id=preparer and c.company_id=reversal_company
+      and c.fiscal_year=reversal_fiscal and c.kind='draft'),0)
+    into reversal_draft_before;
+  select coalesce((select c.last_value from public.finora_voucher_counters c
+    where c.owner_id=preparer and c.company_id=reversal_company
+      and c.fiscal_year='' and c.kind='ref'),0)
+    into reversal_ref_before;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  reversal_action := public.finora_voucher_transition(reversal_original,'reverse','Reverse original voucher');
+  reversal_id := reversal_action->>'reversalVoucherId';
+  if reversal_action->>'to' is distinct from 'reversed' or coalesce(reversal_id,'')='' then
+    raise exception 'FAIL: server reversal action did not create a linked reversal draft: %',reversal_action;
+  end if;
+
+  reset role;
+  select coalesce((select c.last_value from public.finora_voucher_counters c
+    where c.owner_id=preparer and c.company_id=reversal_company
+      and c.fiscal_year=reversal_fiscal and c.kind='draft'),0)
+    into reversal_draft_after;
+  select coalesce((select c.last_value from public.finora_voucher_counters c
+    where c.owner_id=preparer and c.company_id=reversal_company
+      and c.fiscal_year='' and c.kind='ref'),0)
+    into reversal_ref_after;
+  select r.data into strict reversal_data
+    from public.records r where r.owner_id=preparer and r.organization_id=org
+      and r.collection='journalVouchers' and r.id=reversal_id;
+  if reversal_draft_after is distinct from reversal_draft_before+1
+     or reversal_ref_after is distinct from reversal_ref_before+1
+     or reversal_data->>'draftNumber' is distinct from reversal_data->>'number'
+     or nullif(reversal_data->>'draftNumber','')::bigint is distinct from reversal_draft_after
+     or nullif(reversal_data->>'refNumber','')::bigint is distinct from reversal_ref_after
+     or reversal_data->>'sourceType' is distinct from 'reversal'
+     or reversal_data->>'sourceId' is distinct from reversal_original
+     or reversal_data->>'isReversal' is distinct from 'true' then
+    raise exception 'FAIL: reversal draft/reference allocation or source linkage is inconsistent (draft %→%, ref %→%, data %)',
+      reversal_draft_before,reversal_draft_after,reversal_ref_before,reversal_ref_after,reversal_data;
+  end if;
+
+  -- Reversal preparer=finalizer; reviewer is independent; organization owner finalizes.
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  perform public.finora_voucher_transition(reversal_id,'submit','Submit reversal voucher');
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  perform public.finora_voucher_transition(reversal_id,'review','Review reversal voucher');
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  reversal_action := public.finora_voucher_transition(reversal_id,'finalize','Owner finalizes reversal voucher');
+  if reversal_action->>'to' is distinct from 'posted'
+     or nullif(reversal_action->>'finalNumber','') is null then
+    raise exception 'FAIL: reversal voucher did not finalize through the three-actor workflow: %',reversal_action;
+  end if;
+
+  reversal_reopen := public.finora_reopen_all_posted(
+    org,false,reversal_company,'Real PostgreSQL reversal bulk-reopen regression');
+  reset role;
+
+  select r.data into strict reversal_original_data
+    from public.records r where r.owner_id=preparer and r.organization_id=org
+      and r.collection='journalVouchers' and r.id=reversal_original;
+  select r.data into strict reversal_data
+    from public.records r where r.owner_id=preparer and r.organization_id=org
+      and r.collection='journalVouchers' and r.id=reversal_id;
+  select coalesce((select c.last_value from public.finora_voucher_counters c
+    where c.owner_id=preparer and c.company_id=reversal_company
+      and c.fiscal_year=reversal_fiscal and c.kind='final'),0)
+    into reversal_final_after;
+  select count(*) into reversal_reopen_events
+    from public.finora_voucher_events e
+   where e.owner_id=preparer and e.company_id=reversal_company
+     and e.voucher_id in (reversal_original,reversal_id) and e.action='reopen';
+
+  if reversal_reopen->>'applied' is distinct from 'true'
+     or reversal_reopen->>'converted' is distinct from '2'
+     or reversal_reopen->>'linksCleared' is distinct from '2'
+     or reversal_reopen->>'sourcesReset' is distinct from '0'
+     or reversal_reopen->>'sourcesSkipped' is distinct from '0'
+     or reversal_reopen->>'chequesLeftAsIs' is distinct from '0'
+     or reversal_original_data->>'status' is distinct from 'draft'
+     or reversal_data->>'status' is distinct from 'draft'
+     or reversal_original_data ? 'reversalVoucherId'
+     or reversal_data ? 'reversalOf'
+     or reversal_data->>'sourceType' is distinct from 'reversal'
+     or reversal_data->>'sourceId' is distinct from reversal_original
+     or reversal_data->>'isReversal' is distinct from 'true'
+     or nullif(reversal_original_data->>'finalNumber','') is not null
+     or nullif(reversal_data->>'finalNumber','') is not null
+     or reversal_final_after is distinct from 0
+     or reversal_reopen_events < 4 then
+    raise exception 'FAIL: bulk reopen did not atomically reopen original and reversal rows without source mapping (result %, original %, reversal %, final counter %, reopen events %)',
+      reversal_reopen,reversal_original_data,reversal_data,reversal_final_after,reversal_reopen_events;
+  end if;
+
+  raise notice 'PASS: reversal creates exactly one draft number and bulk reopen handles reversal source without mapper';
   raise notice 'PASS: same-owner duplicate company/fiscal scope blocks reopen without changing vouchers, events, or counters';
   raise notice 'PASS: three actors, grace, approved adjustments, and mandatory independent adjustment review when requireReview=false';
 end $test$;
