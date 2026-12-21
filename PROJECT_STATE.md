@@ -911,3 +911,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - بازبینی عمیق‌تر نشان داد `finora_voucher_transition` هنوز helper قدیمی `finora_post_reversal_event(text,text)` را صدا می‌زند. این helper draft allocator را دو بار فراخوانی می‌کند و metadata استاندارد `sourceType/sourceId/voucherType` را نمی‌سازد.
 - helper جدید `finora_post_reversal_event(text,uuid,uuid,text)` در migration `20261216210000` دقیقاً برای رفع همین موارد ساخته شده: `FOR UPDATE` و tenant scope، یک‌بار تخصیص `v_draft`، و ثبت sourceType/sourceId/voucherType؛ اما مسیر اصلی transition هنوز به آن متصل نشده است.
 - تصمیم تکمیلی در migration `20261222020000`: transition به helper چهارآرگومانی با `v_rec.org` و `v_rec.row_owner` وصل شود؛ نتیجهٔ reverse شامل `reversalVoucherId` باشد؛ helper دوآرگومانی قدیمی از PUBLIC/anon/authenticated revoke شود. آزمون real-PG افزایش دقیقاً یک‌واحدی draft counter و metadata استاندارد را assert می‌کند.
+
+
+### تصحیح ممیزی reversal — ۲۰۲۶-۱۲-۲۱
+
+- یادداشت قبلی دربارهٔ باقی‌ماندن helper دوآرگومانی در مسیر اصلی بر پایهٔ خواندن migration قدیمی `20261213110000` بود و پس از بررسی migration مؤثر `20261216210000` اصلاح می‌شود.
+- تعریف مؤثر `finora_voucher_transition` در `20261216210000` از قبل helper چهارآرگومانی tenant-scoped را فراخوانی می‌کند، update را به owner/org محدود می‌کند، row-count را کنترل می‌کند و `reversalVoucherId` را برمی‌گرداند. Helper دوآرگومانی legacy نیز از قبل از PUBLIC/anon/authenticated revoke شده است.
+- بنابراین هیچ تغییر جدیدی برای helper، شمارنده یا transition scope لازم نیست. نقص اثبات‌شده فقط تعارض guard است: transition تغییر `statusChangedAt` را نیز انجام می‌دهد، اما trigger exception آن را در diff مجاز نمی‌پذیرد و استثنا به GUC معتبر سرور مقید نیست.
+- برنامهٔ migration جدید فقط همین مسیر را اصلاح می‌کند: GUC تراکنشی دقیق voucher+org+actor در transition؛ Trigger با trusted current_user، تطبیق GUC، reversal row متناظر و diff محدود به چهار کلید؛ rollback دقیق. آزمون منفی با fake reversal row و UPDATE مستقیم از postgres بدون GUC باید نشان دهد خود guard هنوز مسیر transition را enforce می‌کند.

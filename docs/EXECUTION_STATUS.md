@@ -1108,3 +1108,11 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - helper چهارآرگومانیِ tenant-scoped در migration `20261216210000` موجود است، یک بار draft number می‌گیرد و sourceType/sourceId/voucherType را ثبت می‌کند، اما به transition متصل نشده بود.
 - migration بعدی باید transition را به helper چهارآرگومانی وصل کند، reversalVoucherId را در پاسخ برگرداند و helper قدیمی را از نقش‌های client revoke کند. این تغییر همراه با guard server-authoritative و آزمون منفی direct SQL انجام می‌شود.
 
+
+
+## تصحیح ممیزی helper reversal
+
+- تعریف مؤثر transition در migration `20261216210000` از قبل helper چهارآرگومانی tenant-scoped را فراخوانی می‌کند، update را با owner/org محدود می‌کند، row-count را کنترل می‌کند و reversalVoucherId را برمی‌گرداند. Helper دوآرگومانی legacy نیز در همان migration از PUBLIC/anon/authenticated revoke شده است.
+- یادداشت قبلی مبنی بر استفادهٔ transition از helper قدیمی، بر اساس migration قدیمی `20261213110000` بود و پس گرفته می‌شود. هیچ تغییر helper/counter لازم نیست.
+- دامنهٔ اصلاح جدید فقط guard است: server-authorized GUC، trusted current_user، اعتبارسنجی reversal row متناظر و diff چهارکلیدی؛ همراه با آزمون منفی trusted direct SQL بدون GUC و rollback واقعی.
+
