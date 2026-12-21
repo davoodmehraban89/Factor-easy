@@ -596,7 +596,7 @@ console.log('PASS PostgREST/JWT: contact directory, dimension and counterparty l
 
 const chequeStatusBeforeDelete=dbScalar(`select data->>'status' from public.records
   where organization_id='${companyId}' and collection='cheques' and id='${cheque100.chequeId}'`);
-const enableTest=await rpc('finora_test_mode_set',{p_organization_id:companyId,p_company_id:companyId,p_enabled:true,p_reason:'Disposable cheque deletion test'});
+const enableTest=await rpc('finora_test_mode_set',{p_organization:companyId,p_company:companyId,p_enabled:true,p_note:'Disposable cheque deletion test'});
 assert.equal(enableTest.status,200,`test mode failed: ${JSON.stringify(enableTest.body)}`);
 const reopenCheque=await rpc('finora_voucher_return_to_draft',{p_voucher_id:cheque100.voucherId,p_reason:'Disposable reopen cheque for deletion'});
 assert.equal(reopenCheque.status,200,`reopen cheque failed: ${JSON.stringify(reopenCheque.body)}`);
