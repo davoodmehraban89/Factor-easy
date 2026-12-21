@@ -25,7 +25,7 @@ begin
     raise exception 'FAIL: authorized cheque-transition replacement remains after rollback';
   end if;
   select pg_get_functiondef('public.finora_reset_linked_source(text,text,uuid,uuid,text,uuid)'::regprocedure) into v_reset;
-  if position('accountingPostedAt' in v_reset)=0 then
+  if position('data = data || jsonb_build_object' in v_reset)=0 then
     raise exception 'FAIL: original linked-source reset function was not restored';
   end if;
   select pg_get_functiondef('public.finora_voucher_return_to_draft(text,text)'::regprocedure) into v_reopen;
