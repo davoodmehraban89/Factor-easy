@@ -2,7 +2,7 @@
 
 > تنها صف اجرا؛ تاریخچه در ادامه حفظ شده است.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۰
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۱
 
 ## ۱. وضعیت مبنا
 
@@ -10,29 +10,27 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` — #369 و #381 ادغام شده‌اند |
 
-- #382 Draft؛ head پیش از ثبت مأموریت `956bcfd435de4f0f54785aa3ed47bb5bc4e32b34`؛ Quality 50400532403 شش job موفق؛ Security 50400532357 دو موفق، dependency review skipped. ثبت مأموریت در 5b30bd58e0002a4eb726e3135410acd7d336ec30؛ CI تازه لازم.
-- #370 Draft 40f592a؛ #386 بسته و ادغام‌نشده c0bd7e5؛ تطبیق موردی لازم. #383 باز 26d58dd؛ حفظ شاهد مالک. #385 بسته و ادغام‌نشده.
-- Pages run 50402001622 skipped؛ آخرین انتشار موفق 49866316433 روی main فعلی؛ Quality 49864651346، Security 49864651244، Release gate 49866247434 موفق. فایل سروشده نیازمند readback تازه.
-- Production: وضعیت زنده نامعلوم؛ هیچ نوشتنی مجاز نیست.
-
+- #382 باز و Draft/HOLD؛ head زنده `a0f8d2b84414981413b4c61bb2fc613c3f6e9163` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. #369 و #381 ادغام‌شده‌اند. Quality run `50729775784` و Security run `50729775755` برای همین SHA در حال اجرا هستند؛ نتیجه هنوز PASS نیست.
+- #370 باز و Draft، head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ «Do not merge» تا تطبیق بندبه‌بند. #383 باز و غیر Draft، head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382.
+- Pages برای این candidate اجرا/تأیید نشده؛ ادغام و انتشار تا عبور exact-SHA Quality/Security و بازبینی مستقل ممنوع.
+- Supabase Production فقط‌خواندنی: `ACTIVE_HEALTHY`، PostgreSQL `17.11.0.003`، ۸۳ migration اعمال‌شده تا `20261212120733`. شاخه ۱۳۵ فایل migration دارد؛ اشتراک نسخه‌ها ۵۷ و ۷۸ نسخهٔ محلی ثبت‌نشده در Production است. هیچ‌یک در Production اعمال نمی‌شود.
 ## ۲. دستور «ادامه» — تنها صف اجرایی
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ ادامهٔ ثبت چک و گردش سه‌نقشی — ۲۰۲۶-۱۲-۲۰ (وضعیت واقعی)
+### ۲.۲ موج صفر — بازخوانی از HEAD زنده #382 (۲۰۲۶-۱۲-۲۱)
 
-- main/base: `552816015e3fb76dc7420f92247cacebb2fd0460`. #382 باز و Draft/HOLD؛ آخرین head کد `2e9c3935361cf823bac562af2e2ed8533974eeff`.
-- Quality run `50676891554`: در آخرین بررسی jobهای D1، C8، Identity و Migration Apply موفق؛ Static Quality هنوز در حال اجرا؛ Sale/Ledger/Stock به علت آزمون جدید PostgREST چک شکست. Security run `50676891406`: CodeQL و Release Safety موفق؛ Dependency Review skipped.
-- شکست دقیق PostgREST/JWT: RPC ثبت چک پاسخ draft و voucherId می‌دهد، اما بازخوانی واقعی همان ردیف `cheques` پس از RPC هنوز `journalVoucherId/accountingStatus/documentStatus` را خالی نشان می‌دهد؛ سند ساخته می‌شود ولی پیوند منبع در DB اثبات نشده است. این یک گیت مالی P0 است؛ تا یافتن علت و آزمون موفق، ثبت چک قابل پذیرش/ادغام نیست. آخرین آزمون، payload کامل ردیف منبع را در خطا چاپ می‌کند.
-- آزمون کلاینت fake-server روی آخرین CI قبلی موفق شد: ۲۱/۲۱؛ این فقط قرارداد async/readback شبیه‌سازی‌شده است و جایگزین آزمون PostgREST واقعی نیست.
-- Supabase Production با MCP فقط‌خواندنی بررسی شد: پروژه `hcsixhqbyuhpshfwqpjx`، وضعیت `ACTIVE_HEALTHY`، PostgreSQL 17.11؛ تاریخچهٔ مهاجرت ۸۳ مورد و آخرین نسخه `20261212120733`. مقایسه با ۱۳۵ فایل migration شاخه، ۷۸ نسخهٔ محلیِ ثبت‌نشده در Production نشان داد (شامل نسخه‌های قدیمی‌تر از آخرین نسخهٔ نصب‌شده). این فهرست نیازمند triage ترتیبی است؛ اجرای مستقیم همهٔ آن‌ها ممنوع.
-- در `supabase/rollback/` فقط دو فایل اجرایی مستقل موجود است: hardening `20261216210000` و fiscal guard `20261218211000`. سایر مهاجرت‌ها عمدتاً توضیح rollback inline یا دستور بازاعمال نسخهٔ قبلی دارند؛ این‌ها rollback اجرایی و آزموده‌شده محسوب نمی‌شوند. هیچ Production write انجام نشده است.
-- تطبیق PRها: #381 ادغام‌شده؛ #383 شاهد مالک برای ورود `PASS / OWNER-CONFIRMED` و stamp `763dd5f26471` را حفظ می‌کند؛ #386 بسته/ادغام‌نشده و منطق fiscal در migration `20261218211000` شاخه #382 پیاده‌سازی شده؛ #370 همچنان Draft و «Do not merge» است و wholesale منتقل نشود.
-- بازبینی مستقل کامنت‌های #382: گارد مالک فعال برای reopen/delete، draft-only delete، سازمان صریح در voucher queue، تخصیص یک‌باره شماره برگشت و rollback hardening در کد فعلی دیده شدند؛ مسیر sync فعلی `runSync()` موفقیت را `true` برمی‌گرداند. بازبینی مستقل دوم و رفع تمام گیت‌ها هنوز لازم است.
-- اقدام جاری: علت عدم پیوند منبع را با trigger/RLS/تابع واقعی روی disposable PostgreSQL پیدا و اصلاح کن؛ سپس PostgREST/JWT را روی exact SHA تکرار کن. هم‌زمان inventory ترتیبی ۷۸ migration ثبت‌نشده، precondition و rollback واقعی را تکمیل کن. #382 Draft/HOLD؛ Production فقط‌خواندنی؛ موج‌های ۱ تا ۱۰ خارج از دامنه.
-
+- مبنا: `a0f8d2b84414981413b4c61bb2fc613c3f6e9163`؛ PR باز و Draft؛ main/base `552816015e3fb76dc7420f92247cacebb2fd0460`. Quality `50729775784` و Security `50729775755` در حال اجرا؛ هنوز نتیجهٔ این SHA قطعی نیست.
+- شکست قدیمی `a01131f`: نخستین assertion مؤثر `FINORA_CHEQUE_TRANSITION_INVALID: registered → deposited` بود؛ fixture از alias `inbound` استفاده می‌کرد، در حالی‌که گراف انتقال برای `deposited` جهت canonical `received` می‌خواهد. پس آن شکست به‌تنهایی RLS را اثبات نمی‌کرد.
+- بازتولید معتبر پس از اصلاح fixture، روی PostgreSQL دورریختنی با PostgREST و JWT نقش `authenticated`: درخواست `finora_cheque_transition(received → deposited)` به `new row violates row-level security policy for table finora_cheque_events` می‌رسد. جدول برای authenticated فقط SELECT دارد؛ تابع فعلی SECURITY INVOKER نمی‌تواند رویداد append-only درج کند. helper خصوصی همچنان از public schema پنهان است؛ آن را عمومی نکن و INSERT مستقیم به authenticated نده.
+- آزمون `sale-ledger-stock-integrity` سه مانع را با برچسب `KNOWN_BLOCKER` گزارش می‌کند، ولی job را با FAIL=0 سبز می‌کند؛ این برای پذیرش کافی نیست: (۱) replay دادهٔ یکسان سند قطعی در RPC سه‌پارامتری sync به `FINORA_VOUCHER_BORN_POSTED` می‌رسد؛ (۲) تغییر مبلغ چک پیوندی از مسیر sync پذیرفته می‌شود؛ (۳) transition چک برای کاربر مجاز به RLS می‌خورد. این‌ها باید به PASS/FAIL واقعی تبدیل شوند.
+- `voucher_reopen_sequence_real_pg.sql` اکنون روی زنجیرهٔ کامل مهاجرت‌ها اسناد ۱،۲،۳ را می‌سازد و مسیر رد بازگشایی ۲ و سپس بازگشایی ۳→۲ و شماره‌گذاری مجدد ۲ را می‌سنجد. fixture اخیر برای seed کردن رکوردها به نقش DB owner و claim مالک اصلاح شده؛ CI این SHA هنوز در حال اجراست. در کد فعلی `finora_voucher_return_to_draft` فقط finalNumber را حذف می‌کند؛ قفل/بررسی آخرین شماره و کاهش شمارنده در همان تراکنش دیده نمی‌شود، بنابراین LIFO هنوز پیاده‌سازی نشده است. آزمون دو اتصال مستقل و سازمان/شرکت/سال دوم نیز باید افزوده شود.
+- `voucher_fiscal_workflow_real_pg.sql` سیاست سال مالی/مهلت و تفکیک تهیه‌کننده، بازبین و قطعی‌کننده را می‌سنجد؛ مسیر بازگشایی و قطعی‌سازی دوباره با حفظ issueDate و snapshot حسابرسی هنوز افزوده نشده است. `finora_voucher_transition` نسخهٔ نهایی fiscal guard فعلاً فقط manual/reversal را می‌پذیرد و cheque_event ثبت چک را برای قطعی‌سازی رد می‌کند؛ باید فقط با source link دقیق و کنترل سروری مجاز شود.
+- آزمون فرم چک در Playwright fake-server است و به‌تنهایی مسیر PostgREST→گزارش را اثبات نمی‌کند. سناریوی ۵۰۰ بدهی/۱۰۰ چک پرداختنی باید هم در فرم/گزارش و هم با RPC واقعی، قبل/بعد قطعی‌سازی و replay بی‌اثر، سنجیده شود. دادهٔ مجیدلو در PR یا log قرار نگیرد؛ فقط نتیجهٔ تطبیق مجاز گزارش شود.
+- مرز اجرا: هر migration جدید فقط روی همین PR و disposable CI، همراه rollback و آزمون PostgreSQL واقعی؛ Production فقط SELECT/catalog. در این نشست container فاقد `supabase` CLI و `psql` است؛ آزمون DB باید از GitHub Actions دورریختنی بیاید. اجرا پیاپی توسط هماهنگ‌کننده است؛ زیرایجنت موازی ادعا نشود.
+- اقدام جاری: نتیجهٔ CI همین SHA را بخوان؛ سپس آزمون‌های قرمز را کامل کن و migration افزایشی برای LIFO/counter lock، transition مجاز چک، جلوگیری از تغییر منبع پیوندی و idempotent sync بساز. بعد سناریوی تعدیل سال قبل، حذف tenant-scoped و concurrency دو اتصال را کامل کن. #382 تا بازبینی مستقل و تمام گیت‌های exact-SHA Draft/HOLD می‌ماند.
 ### ۲.۲ آخرین ادامه — ۲۰۲۶-۱۲-۲۰
 
 - آخرین #382 head: `73337c5e22b8759f9ec3d024dcc03ccec3fb70ed`؛ Draft باز؛ main همچنان `552816015e3fb76dc7420f92247cacebb2fd0460`.
@@ -47,13 +45,13 @@
 
 تطبیق اولیه #370/#386: migration افزایشی 20261218211000 خطوط 123–149 و 315–335 کنترل endDate/grace/adjustment؛ voucher_fiscal_workflow_real_pg.sql خطوط 63–274 آزمون مالک، انقضا، قفل و استقلال بازبین حتی requireReview=false. #386 در #382 جذب شده؛ انتقال wholesale #370 ممنوع. آزمون مستقل کبیسه/مرز timezone و سایر گیت‌های مرحله ۳ باز هستند.
 
-### ۲.۳ صف بعدی
+### ۲.۳ صف بعدی — ترتیب اجباری همین مأموریت
 
-1. مرحله ۲: Pages build، ورود و timeout/retry/late response با اجرای یک‌باره bundle؛ فرم واقعی چک پرداختنی ۵۰۰/۱۰۰، مانده موقت ۴۰۰ و قطعی ۵۰۰، سپس هر دو ۴۰۰؛ replay و چک دریافتی با علامت مستقل.
-2. مرحله ۳: همه مسیرهای منبع موقت؛ سه هویت سروری، تاریخ صدور/رسمی/زمان ثبت/شماره و audit؛ endDate و کبیسه، grace مالک، adjustment مستقل، قفل و تغییر بعد از review؛ دو سازمان، owner/member، reopen ۳ سپس ۲، concurrency PostgreSQL، snapshot حذف و حفظ عطف/شماره موقت و وضعیت بانکی چک.
-3. مرحله ۴: preflight فقط خواندنی یا نامعلوم؛ فهرست migration/rollback/dry-run/post-check؛ RPC missing fail-closed؛ conversion فقط disposable با شمارش شرکت، توازن، حفظ شماره و audit و idempotency.
-4. مرحله ۵: اصلاح کوچک با regression منفی، بازبینی مستقل، Playwright/PGlite/PostgreSQL و exact-head CI؛ ادغام محافظت‌شده، تطبیق شاخه وابسته، #383 فقط با مستند دقیق؛ CI main و Pages served readback. گزارش چهار وضعیت و اقدام واقعی مالک.
-
+1. خواندن نتیجهٔ Quality/Security روی `a0f8d2b84414981413b4c61bb2fc613c3f6e9163`؛ اصلاح fixtureهای واقعی و تثبیت اجرای disposable.
+2. پیاده‌سازی LIFO: lock مشترک شمارنده، رد بازگشایی سند غیرآخر، کاهش شمارنده در همان تراکنش، rollback و concurrency با دو اتصال مستقل؛ افزودن سازمان/شرکت/سال دوم.
+3. تکمیل مسیر چک: RPC مجاز با capability و event append-only، منع ویرایش منبع پیوندی، sync replay بی‌اثر، پذیرش sourceType=cheque_event با link دقیق و به‌روزرسانی وضعیت منبع هنگام finalize/reopen.
+4. تکمیل تعدیل سال قبل از صدور تا finalize→reopen→review→refinalize، حفظ issueDate و snapshot رسمی قبلی؛ حذف tenant-scoped با شناسه تکراری و رد non-owner؛ آزمون ۵۰۰/۱۰۰ تا گزارش.
+5. بازبینی مستقل، همهٔ گیت‌های exact-SHA، سپس فقط در صورت سبز بودن merge #382؛ CI روی main و Pages served readback. #370 بندبه‌بند با نسخه نهایی تطبیق شود؛ #383 تنها پس از تطبیق مستندات با نتیجه واقعی ادغام شود.
 ---
 
 ## ۳. انجام فنی / وضعیت Issue (نه صف اجرا)
