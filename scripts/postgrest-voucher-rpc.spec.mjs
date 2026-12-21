@@ -152,6 +152,29 @@ assert.equal(moveCount,1,`expected 1 stock movement, found ${moveCount}`);
 assert.equal(sourceState,'posted',`source accounting state is ${sourceState}`);
 assert.equal(balanced,'t','concurrent source-post journal is not balanced');
 console.log('PASS PostgREST/JWT: two concurrent authorized sale RPCs produce one posted voucher, one stock movement and one balanced ledger');
+
+const postedVoucherData = JSON.parse(dbScalar(`select data::text from public.records
+  where organization_id='${companyId}' and collection='journalVouchers' and id='${voucherId}'`));
+const sameDataSyncReplay = await rpc('finora_sync_records',{
+  p_upserts:[{collection:'journalVouchers',id:voucherId,data:postedVoucherData}],
+  p_deletes:[],
+  p_organization_id:companyId
+});
+assert.ok([200,204].includes(sameDataSyncReplay.status),
+  `real three-argument organization sync rejected an identical posted-voucher retry: HTTP ${sameDataSyncReplay.status} ${JSON.stringify(sameDataSyncReplay.body)}`);
+console.log('PASS PostgREST/JWT: actual three-argument organization sync accepts identical posted-voucher replay');
+const changedSyncReplay = await rpc('finora_sync_records',{
+  p_upserts:[{collection:'journalVouchers',id:voucherId,data:{...postedVoucherData,syncReplayProbe:'changed'}}],
+  p_deletes:[],
+  p_organization_id:companyId
+});
+assert.ok(changedSyncReplay.status>=400 && /FINORA_VOUCHER_STATE_IMMUTABLE/.test(JSON.stringify(changedSyncReplay.body)),
+  `actual three-argument sync accepted changed posted-voucher data: ${JSON.stringify(changedSyncReplay)}`);
+assert.equal(Number(dbScalar(`select count(*) from public.records where organization_id='${companyId}'
+  and collection='journalVouchers' and id='${voucherId}' and data ? 'syncReplayProbe'`)),0,
+  'rejected posted-voucher sync changed persisted data');
+console.log('PASS PostgREST/JWT: actual three-argument organization sync rejects changed posted-voucher data');
+
 // Concurrent outbound requests with different idempotency keys must not both
 // consume the same remaining stock. The prior successful sale leaves ITEM-B=5.
 const outIds = ['POSTGREST-OUT-A-' + randomUUID(),'POSTGREST-OUT-B-' + randomUUID()];
