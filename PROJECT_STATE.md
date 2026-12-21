@@ -838,3 +838,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Next: rerun full Quality, verify the voucher organization-switch browser regression, then continue Jalali calendar validation and same-owner counter-scope test.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Phase 3 asset invariant updated
+
+- Quality run `50801039641`: five database jobs succeeded; CLQ-15/16 and Application invariants passed; static-quality stopped at `scripts/phase3-check.mjs:26` because that check still required the old journal-ui query version. Security run `50801039568` succeeded; Real DOM was not reached.
+- Updated the Phase 3 invariant to require `journal-ui.js?v=20261221-journal-context-flush-v1`, matching the cache-busted URL in `index.html`. The repository-wide check/phase/quality/build script scan found no other remaining hard-coded old version reference.
+- The previous `quality-check.mjs` assertion had already been updated and passed.
+- Next: rerun full Quality and verify the voucher organization-switch browser regression.
+- No Production writes, migration push, merge, or deploy.
+
