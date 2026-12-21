@@ -803,3 +803,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - If the user/organization context changes during the readback, the function does not mutate the new context's local cheque.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Real DOM cheque test root cause
+
+- Exact-head Quality run `50794891276` on `f4f95200856e66a5f50b57f65589b0b82b638151`: all five database jobs passed; CLQ-12/13/14 passed; real DOM smoke reported 327 passed, 2 failed, 3 skipped.
+- Both failures were the same Sayad duplicate-registration scenario for outbound/inbound. Playwright resolved the save button as visible/enabled/stable, but `#finora-drill-modal.modal-backdrop.active` intercepted pointer events.
+- The test had opened `openContactLedger('QA_CONTACT')` to inspect balances and navigated to the cheque form without closing the modal. Updated the test to call `closeFinoraDrill()` before switching to journal and cheque views. No production modal behavior changed.
+- Next: rerun full Quality to verify the two browser cases. Then add pre-RPC organization-context guards to cheque and voucher transitions and bump the static script cache-busting URLs.
+- No Production writes, migration push, merge, or deploy.
+

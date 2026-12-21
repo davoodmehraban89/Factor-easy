@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `c031f06f955105247c4ff318a91da45b82ef6d9d` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50793929136` روی SHA دقیق: پنج job دیتابیس موفق؛ `static-quality` در گیت Cheque client adapter با red مورد انتظار CLQ-12/13/14 متوقف شد. Security run `50793929168` روی همان SHA موفق.
+- HEAD زنده هنگام بازخوانی: `f4f95200856e66a5f50b57f65589b0b82b638151` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50794891276` روی SHA دقیق: پنج job دیتابیس موفق؛ CLQ-12/13/14 همگی PASS؛ Real DOM smoke برابر 327 passed / 2 failed / 3 skipped. هر دو شکست در همان تست صیادی به‌علت بازماندن `finora-drill-modal` و intercept شدن کلیک بودند. Security روی همان SHA موفق.
 - هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `c031f06f955105247c4ff318a91da45b82ef6d9d` |
+| #382 | باز، Draft/HOLD؛ HEAD `f4f95200856e66a5f50b57f65589b0b82b638151` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -30,15 +30,15 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (red کامل cheque readback تأیید شد)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (رفع modal مانع آزمون صیادی)
 
-- HEAD مبنای red: `c031f06f955105247c4ff318a91da45b82ef6d9d`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50793929136`: پنج job دیتابیس موفق؛ `CL-QUEUE-05` با stub رندر موفق شد؛ سه آزمون CLQ-12/13/14 به‌صورت red و با علت روشن شکست خوردند. لاگ ترتیب را نشان می‌دهد: `rpc → pullAll → save → refresh → renderJournal`؛ هیچ flush پیش از RPC وجود ندارد و `saveDatastore` پس از RPC اجرا می‌شود.
-- Security run `50793929168`: SUCCESS.
-- اصلاح جاری در `operations.js`: flush معلق‌ها قبل از RPC؛ عدم اجرای RPC در صورت شکست flush؛ حذف کامل `saveDatastore` پس از RPC؛ readback authoritative؛ در شکست readback فقط آینهٔ حافظه‌ای، بدون generic sync، همراه هشدار «سرور ثبت کرده؛ تازه‌سازی کنید؛ تکرار نکنید».
-- اصلاح `journal-ui.js` در `8598e212`: پس از readback انتقال سند، ژورنال و صف‌ها دوباره رندر می‌شوند. آزمون واحد `CL-QUEUE-05` برای محیط VM stub رندر دارد؛ مرورگر واقعی همچنان DOM را می‌آزماید.
-- گیت‌های بعدی پس از سبزشدن UI: اعتبارسنجی Jalali برای leap-day/تاریخ نامعتبر و مرز Asia/Tehran؛ آزمون same-owner duplicate company/fiscal برای `FINORA_COUNTER_SCOPE_AMBIGUOUS`.
-- هیچ Production write، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. Desktop Commander آفلاین است.
+- HEAD مبنای بررسی: `f4f95200856e66a5f50b57f65589b0b82b638151`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50794891276`: پنج job دیتابیس موفق؛ CLQ-12/13/14 همگی PASS؛ Real DOM smoke برابر 327 passed / 2 failed / 3 skipped. هر دو شکست در سناریوی ثبت چک صیادی (ورودی و خروجی) به‌علت بازماندن `finora-drill-modal` پس از `openContactLedger` بود؛ overlay روی دکمهٔ ثبت چک pointer event را می‌گرفت.
+- اصلاح test-only: پیش از خروج از drill modal و رفتن به ژورنال/فرم چک، `closeFinoraDrill()` صریحاً فراخوانی می‌شود. هیچ تغییر production برای بستن خودکار modal انجام نشد؛ modal باید با رفتار صریح کاربر بسته شود.
+- اصلاح production cheque readback در `f4f9520085`: flush پیش از RPC، بدون generic save پس از RPC، readback authoritative و آینهٔ حافظه‌ای فقط در شکست readback. Security همان SHA موفق.
+- گیت بعدی: اجرای مجدد full Quality برای اثبات سبزشدن دو سناریوی صیادی؛ سپس tenant-context guard قبل از RPC و cache-bust نسخه‌های `operations.js` و `journal-ui.js`.
+- بعد از UI: اعتبارسنجی Jalali واقعی (leap-day/ماه و روز نامعتبر/مرز Asia/Tehran) و آزمون same-owner duplicate company/fiscal برای `FINORA_COUNTER_SCOPE_AMBIGUOUS`.
+- هیچ Production write، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 

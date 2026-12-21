@@ -1444,7 +1444,7 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
  expect(before.final).toBe(direction==='inbound'?500:-500);
  expect(before.draftCheques).toBe(1);
  expect(before.draftChequeEffect).toBe(direction==='inbound'?-100:100);
- await page.evaluate(()=>{switchView('view-journal');renderJournal()});
+ await page.evaluate(()=>{closeFinoraDrill();switchView('view-journal');renderJournal()});
  expect(await page.evaluate(id=>jeWorkflowManagedVoucher(getMyJournalVouchers().find(v=>v.id===id)),voucherId)).toBe(true);
  await expect(page.locator('#je-vouchers')).toContainText('ثبت چک');
  await page.evaluate(async id=>{if(!await jeSubmitUi(id))throw new Error('cheque submit UI failed')},voucherId);
@@ -1464,7 +1464,7 @@ for(const direction of ['outbound','inbound'])test('cheque form creates one bala
  expect(after.final).toBe(direction==='inbound'?400:-400);
  expect(after.draftCheques).toBe(0);
  expect(after.accountingStatus).toBe('posted');expect(after.documentStatus).toBe('posted');
- await page.evaluate(()=>switchView('view-cheques'));
+ await page.evaluate(()=>{closeFinoraDrill();switchView('view-cheques')});
  await fill();await page.locator('#cheque-save-btn').click();
  await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'posted',linked:true,debit:100,credit:100,error:''});
  expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
