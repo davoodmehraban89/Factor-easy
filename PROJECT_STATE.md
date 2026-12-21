@@ -865,3 +865,12 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - تصمیم صریح: برای سبز کردن آزمون، کلید/قیود `licenses`، seat trigger، RLS یا مجوزهای Production تغییر نمی‌کنند؛ مجوز دوم برای همان user درج نمی‌شود؛ هیچ migration عملیاتی، merge یا deploy انجام نمی‌شود. هر تغییر بعدی فقط در شاخه و PostgreSQL دورریختنی CI اعتبارسنجی می‌شود.
 - وضعیت Supabase Production در این بازخوانی فقط‌خواندنی بود: `ACTIVE_HEALTHY`، PostgreSQL `17.11.0.003`، ۸۳ migration تا `20261212120733`. هیچ DDL/DML/Auth/RLS/role/grant یا داده مالی نوشته/تغییر داده نشد.
 - اجرای این بسته پیاپی توسط هماهنگ‌کننده است؛ بازبینی مستقل نهایی همچنان باز و الزامی است.
+
+### 2026-12-21 — دور دوم بازخورد CI و تصمیم ساخت سند بیرونی از گردش رسمی (پیش از پیاده‌سازی)
+
+- Fixture اصلاح‌شده در commit `998df85984cf11d850902df7189537e24ea6192b` از خطای قبلی مجوز عبور کرد: Auth bootstrap سازمان دوم، ساخت license مستقل و افزودن عضو فعال با seat capacity معتبر موفق شدند.
+- Quality run `50891250775` روی همین SHA: Jobهای `c8-policy-database`، `d1-request-database` و `sale-ledger-stock-integrity` موفق؛ `migration-apply-database` در آزمون `voucher_fiscal_workflow_real_pg.sql:449` شکست خورد؛ `static-quality` و `identity-wave5a-database` هنگام ثبت این checkpoint هنوز در حال اجرا بودند. Security run `50891250860` موفق شد.
+- خطای جدید `FINORA_VOUCHER_BORN_POSTED` ناشی از درج مستقیم یک سند سازمان دوم با `status=posted` بود. Trigger درست عمل کرد و نشان داد Fixture هنوز از مسیر مجاز سرور عبور نمی‌کند.
+- تصمیم پیش از اصلاح بعدی: سند سازمان دوم ابتدا به‌صورت `draft` با مالک رکورد `preparer` و از مسیر عضو فعال ساخته شود؛ سپس با سه هویت مستقل از `finora_voucher_transition` از مسیر `submit → review → finalize` عبور کند. مالک مستقل سازمان دوم finalizer خواهد بود؛ preparer و reviewer اعضای سازمان دوم با مجوزهای محدود خواهند بود. شرکت، سال مالی و حساب‌های لازم نیز در tenant دوم با همان کلیدهای owner/company/fiscal ایجاد می‌شوند تا صدور شمارهٔ دوم واقعاً از workflow رسمی و counter مشترک عبور کند.
+- آزمون باید پس از ایجاد سند posted معتبر در سازمان دوم، بازگشایی سازمان اول را با `FINORA_COUNTER_SCOPE_AMBIGUOUS` رد کند و وضعیت هر دو سند، تعداد رویدادها و مقدار counter را بدون تغییر نگه دارد. درج مستقیم posted، تنظیم دستی GUC دورزننده، خاموش‌کردن trigger یا دست‌کاری counter ممنوع است.
+- Production همچنان فقط‌خواندنی است؛ این تصمیم فقط به Fixture و PostgreSQL دورریختنی CI مربوط است. هیچ Production write، merge یا deploy انجام نشده است.

@@ -4,13 +4,12 @@
 
 **آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۱
 
-## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
+## ۰. مأموریت فعال موج صفر — آخرین وضعیت PR #382
 
-- درخواست مالک در ۲۰۲۶-۱۲-۲۱: ادامهٔ کار از آخرین وضعیت واقعی؛ گزارش فارسی؛ برای اصلاحات عادی شاخه و CI تأیید مجدد گرفته نشود.
-- HEAD زنده: `32882d2d62c47b0aeffcc69c52f95ba602192255` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50803940691` روی SHA دقیق شکست خورد؛ Security run `50803940728` موفق بود. پنج Job کیفیت موفق شدند؛ Job مهاجرت پس از موفقیت apply/tracker و آزمون‌های LIFO/concurrency، در Fixture چندسازمانی سال مالی به‌علت نبود مجوز سازمان دوم متوقف شد. Rollbackهای بعدی همان Job Skip شدند.
-- شکست دقیق: `voucher_fiscal_workflow_real_pg.sql:429`، خطای `organization license not found` از seat guard هنگام درج عضویت فعال preparer در سازمانی که Fixture بدون license ساخته بود.
-- Production فقط‌خواندنی بازبینی شد: `ACTIVE_HEALTHY`، PostgreSQL `17.11.0.003`، ۸۳ migration تا `20261212120733`. `licenses.user_id` کلید اصلی و `organization_id` یکتا است؛ مجوز دوم برای همان user معتبر نیست.
+- درخواست مالک در ۲۰۲۶-۱۲-۲۱: ادامهٔ کار از وضعیت واقعی؛ گزارش فارسی؛ برای اصلاحات عادی شاخه و CI تأیید مجدد گرفته نشود.
+- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate ثبت‌شده: `998df85984cf11d850902df7189537e24ea6192b`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50891250775`: migration-apply-database شکست خورد؛ علت جدید `FINORA_VOUCHER_BORN_POSTED` در Fixture سازمان دوم، نه خطای مجوز. Security run `50891250860` موفق است. سه Job دیگر Quality موفق و دو Job هنوز در حال اجرا بودند.
+- اصلاح قبلی مجوز مؤثر بود: سازمان دوم از Auth bootstrap و license مستقل ساخته شد و افزودن عضو با seat guard معتبر عبور کرد.
 - هیچ Production write، merge یا deploy انجام نشده است. PR باید Draft/HOLD بماند.
 
 ## ۱. وضعیت مبنا
@@ -19,7 +18,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `32882d2d62c47b0aeffcc69c52f95ba602192255` |
+| #382 | باز، Draft/HOLD؛ code/test candidate `998df85984cf11d850902df7189537e24ea6192b` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -32,14 +31,14 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (اصلاح Fixture چندسازمانی؛ سپس گیت تقویم)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (ساخت سند دوم از workflow رسمی)
 
-- HEAD مبنا: `32882d2d62c47b0aeffcc69c52f95ba602192255`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality `50803940691`: شکست فقط در Job `migration-apply-database`، پس از موفقیت apply/tracker، LIFO و concurrency دو نشست؛ شکست در Fixture سازمان دومِ بدون مجوز. Security `50803940728`: SUCCESS. پنج Job دیگر Quality موفق‌اند؛ rollbackهای بعدی Job شکست‌خورده اجرا نشدند.
-- مدل Production مجوز حفظ می‌شود: `licenses.user_id` PK و `organization_id` unique است. Fixture نباید برای یک کاربر مجوز دوم بسازد یا seat trigger را دور بزند.
-- **اولین اقدام قابل اجرا:** Fixture در `supabase/tests/voucher_fiscal_workflow_real_pg.sql` را اصلاح کن: Auth user مستقل برای مالک سازمان دوم بساز تا bootstrap مجوز را پیش از membership انجام دهد؛ `max_users` را پیش از افزودن preparer افزایش بده؛ preparer را عضو غیرمالک با حداقل `accounting/read+create` کن؛ رکورد سازمان دوم را با همان `owner_id`، company و fiscal year بساز. سپس انتظار `FINORA_COUNTER_SCOPE_AMBIGUOUS` و عدم تغییر اتمیک voucher/events/counter را حفظ کن.
-- پس از اصلاح Fixture، Quality/Security را روی SHA جدید اجرا و نتیجهٔ آزمون واقعی Jalali (که در اجرای قبلی به آن نرسیدیم) را بخوان. فقط اگر RED تقویم تأیید شد، migration افزایشی + rollback + migration-apply-check طراحی شود؛ سپس همهٔ rollbackهای مرحله‌ای و گیت‌های exact-head دوباره اجرا شوند.
-- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy مجاز/انجام‌شده نیست. بازبینی مستقل و Pages served-readback همچنان باز هستند.
+- آخرین code/test candidate: `998df85984cf11d850902df7189537e24ea6192b`؛ PR #382 باز و Draft/HOLD.
+- Quality `50891250775`: migration apply و tracker موفق؛ LIFO/concurrency قبلی از این Job عبور کردند؛ Fixture از seat/license guard عبور کرد، اما در درج مستقیم سند دوم با وضعیت posted به `FINORA_VOUCHER_BORN_POSTED` برخورد کرد. سه Job دیگر Quality موفق و دو Job هنگام snapshot هنوز running بودند. Security `50891250860`: SUCCESS.
+- **اولین اقدام قابل اجرا:** Fixture در `supabase/tests/voucher_fiscal_workflow_real_pg.sql` را به گردش واقعی تبدیل کن: مالک مستقل سازمان دوم با license مستقل؛ preparer و reviewer عضو فعال؛ owner سازمان دوم finalizer؛ ظرفیت سه seat؛ company/fiscal/accounts tenant دوم با همان owner/company/fiscal؛ ساخت draft و lines از نقش authenticated؛ سپس `finora_voucher_transition` به ترتیب submit، review و finalize. شمارهٔ نهایی باید از counter مشترک صادر شود.
+- بعد از ساخت سند posted معتبر، آزمون `FINORA_COUNTER_SCOPE_AMBIGUOUS` را اجرا و عدم تغییر اتمیک دو سند، events و counter را اثبات کن. هیچ trigger/GUC/counter bypass مجاز نیست.
+- پس از عبور Fixture، Quality/Security را روی SHA جدید کامل کن؛ سپس نتیجهٔ آزمون واقعی Jalali را بخوان. فقط با RED اثبات‌شده، migration افزایشی و rollback تقویم طراحی شود.
+- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشده است. بازبینی مستقل و Pages served-readback همچنان باز هستند.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 
