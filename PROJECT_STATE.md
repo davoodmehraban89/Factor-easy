@@ -690,3 +690,16 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - بازبینی کامنت‌های مالی/دسترسی #382 در کد فعلی: active-owner guard برای reopen/delete، draft-only delete، org صریح برای queue، شماره برگشت یک‌بار allocate و hardening rollback file وجود دارند؛ `runSync()` در `js/sync.js` مقدار true در موفقیت برمی‌گرداند. بااین‌حال بازبینی مستقل دوم و PostgREST cheque link هنوز بازند.
 - اقدام بعدی: root cause عدم پیوند source را در disposable PostgreSQL پیدا و fix کن؛ test واقعی PostgREST/JWT برای inbound/outbound، مانده و idempotency را سبز کن؛ سپس inventory ۷۸ migration با ترتیب، پیش‌نیاز، rollback executable، dry-run و post-check تکمیل شود. Production فقط‌خواندنی؛ #382 Draft/HOLD.
 
+
+
+### 2026-12-21 — Owner request: deep review and continued execution in Work
+
+- درخواست مالک: «پروژه factor-easy رو خیلی عمیق بررسی و ادامه کار رو در وورک پیش ببر». این درخواست ادامهٔ مأموریت موج صفرِ صریح ۲۰۲۶-۱۲-۱۹ است؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریز‌شده خارج از دامنه می‌مانند.
+- مبنای زندهٔ GitHub در شروع این بسته: `main` / base `552816015e3fb76dc7420f92247cacebb2fd0460`؛ PR #382 باز و Draft روی شاخهٔ `fix/voucher-workflow-server-authoritative-main-20261216`، head دقیق `742308c14cac513841e7e3b58892eb23059955e0`؛ PR #383 باز و غیر Draft، مستندات-only، head `26d58ddd9de625e3dfcfad732914635caca8cdbb`. PR #219 بسته و ادغام‌نشده است و مسیر منتخب جاری نیست.
+- Quality exact-head run `50720568507` روی #382: پنج job دیتابیسی موفق؛ `static-quality` شکست. تنها شکست ثبت‌شده در آن job، ERR-01 است: سه کد تازهٔ چک `FINORA_CHEQUE_VOUCHER_LINK_INVALID`, `FINORA_CHEQUE_SOURCE_LINK_CONFLICT`, `FINORA_CHEQUE_SOURCE_LINK_INVALID` هنوز در آزمون سروری تحریک نشده‌اند. این گیت معتبر است و نباید با افزودن بدهی یا تضعیف checker سبز شود.
+- Security exact-head run `50720568500`: Release/QA safety و CodeQL موفق؛ Dependency Review به‌علت شرط opt-in skipped است، نه PASS.
+- لاگ job موفق `sale-ledger-stock-integrity` در همان SHA، PostgREST/JWT واقعی را برای ثبت چک دریافتی/پرداختنی، پیوند source↔voucher، علامت حساب‌ها، بُعد طرف‌حساب، مانده و retry تکرارپذیر تأیید می‌کند. این شاهد فقط محیط disposable است و Production را تأیید نمی‌کند.
+- بازبینی اولیه نشان داد تست‌های `cheque-registration-ledger.test.mjs` و `voucher-multiuser.test.mjs` هنوز Migration صفرجمع `20261213160000` را در ترتیب خود اجرا نمی‌کنند؛ پوشش منفی سه کد بالا باید با آزمون‌هایی که واقعاً شاخهٔ خطا را تحریک می‌کنند تکمیل شود. آزمون `FINORA_CHEQUE_SOURCE_LINK_INVALID` باید روی مسیر گردش سند چک در Migration hardening و با fixture معتبر سازمانی اجرا شود.
+- ابزار Remote Desktop این نشست دستگاه متصل ندارد (Aram آفلاین است)؛ بنابراین اجرای محلی/worktree در این نشست در دسترس نیست. هر آزمون اجراشده باید از GitHub Actions با SHA دقیق گزارش شود؛ ادعای اجرای محلی یا زیرایجنت موازی ممنوع است.
+- تصمیم اجرایی: روی همان PR #382 و همان شاخه ادامه بده؛ ابتدا پوشش واقعی سه خطا و اعمال Migration صفرجمع در تست‌های مرتبط، سپس اجرای exact-head Quality/Security و بررسی لاگ تک‌تک jobها. پس از آن ممیزی مستقل کل diff مالی/امنیتی/rollback، اصلاح صف زنده و تطبیق body PRها.
+- مرز توقف: Supabase Production فقط read-only؛ هیچ db push/repair، Production DDL/DML، تغییر Auth/RLS/role/grant، تغییر دادهٔ مالی، merge یا deploy انجام نشود. PR #382 تا تکمیل گیت‌ها Draft/HOLD بماند؛ PR #383 فقط پس از تطبیق دقیق مستندات با شواهد جدید بازبینی شود.
