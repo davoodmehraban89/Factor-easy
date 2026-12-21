@@ -8,6 +8,30 @@ declare
   v_owner uuid := gen_random_uuid();
   v_reviewer uuid := gen_random_uuid();
   v_finalizer uuid := gen_random_uuid();
+  v_owner2 uuid := gen_random_uuid();
+  v_org2 uuid;
+  v_company2 text := 'REOPEN2-' || replace(gen_random_uuid()::text,'-','');
+  v_fiscal2 text := 'FY2-' || replace(gen_random_uuid()::text,'-','');
+  v_year2 text;
+  v_issue_date2 text;
+  v_debit2 text := 'REOPEN2-DR-' || replace(gen_random_uuid()::text,'-','');
+  v_credit2 text := 'REOPEN2-CR-' || replace(gen_random_uuid()::text,'-','');
+  v_reviewer_member2 uuid;
+  v_finalizer_member2 uuid;
+  v_owner_member2 uuid;
+  v_ids2 text[] := array[]::text[];
+  v_id2 text;
+  v_ref2 text;
+  v_draft2 text;
+  v_data2 jsonb;
+  v_counter2_before integer;
+  v_counter2_after integer;
+  v_events2_before integer;
+  v_events2_after integer;
+  v_duplicate_id text := 'DUPLICATE-CROSS-ORG';
+  v_nonowner_delete_id text := 'NONOWNER-DIRECT-DELETE';
+  v_duplicate_count integer;
+  v_delete_count integer;
   v_org uuid;
   v_company text := 'REOPEN-' || replace(gen_random_uuid()::text,'-','');
   v_fiscal text := 'FY-' || replace(gen_random_uuid()::text,'-','');
@@ -36,7 +60,8 @@ begin
   insert into auth.users(id,email)
   values(v_owner,v_owner::text||'@example.test'),
         (v_reviewer,v_reviewer::text||'@example.test'),
-        (v_finalizer,v_finalizer::text||'@example.test');
+        (v_finalizer,v_finalizer::text||'@example.test'),
+        (v_owner2,v_owner2::text||'@example.test');
   select o.id into strict v_org from public.organizations o where o.owner_user_id=v_owner;
   update public.licenses set max_users=10,max_companies=5,status='active',
     modules=array['full_suite'],ends_at=current_date+365
@@ -172,7 +197,158 @@ begin
       and e.to_status='posted') then
     raise exception 'FAIL: finalization audit was not retained';
   end if;
+  -- Repeat the same LIFO sequence in a second organization, company and prior fiscal year.
+  select o.id into strict v_org2 from public.organizations o where o.owner_user_id=v_owner2;
+  update public.licenses set max_users=10,max_companies=5,status='active',
+    modules=array['full_suite'],ends_at=current_date+365
+   where organization_id=v_org2;
+  insert into public.organization_members(organization_id,user_id)
+    values(v_org2,v_reviewer) returning id into v_reviewer_member2;
+  insert into public.organization_members(organization_id,user_id)
+    values(v_org2,v_finalizer) returning id into v_finalizer_member2;
+  insert into public.organization_members(organization_id,user_id)
+    values(v_org2,v_owner) returning id into v_owner_member2;
+  insert into public.member_module_permissions(organization_id,member_id,module_key,capabilities,scope_type)
+    values(v_org2,v_reviewer_member2,'accounting',array['read','review'],'organization'),
+          (v_org2,v_finalizer_member2,'accounting',array['read','finalize'],'organization');
+  v_year2:=(v_year::integer-1)::text;
+  v_issue_date2:=v_year2||'/12/15';
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (v_owner2,v_org2,'companies',v_company2,jsonb_build_object('name','Second org reopen sequence','timezone','Asia/Tehran')),
+    (v_owner2,v_org2,'fiscalYears',v_fiscal2,jsonb_build_object('companyId',v_company2,'status','closed',
+      'startDate',v_year2||'/01/01','endDate',v_year2||'/12/29')),
+    (v_owner2,v_org2,'accounts',v_debit2,jsonb_build_object('companyId',v_company2,'code','1101',
+      'title','Debit 2','nature','debit','active',true,'postingAllowed',true)),
+    (v_owner2,v_org2,'accounts',v_credit2,jsonb_build_object('companyId',v_company2,'code','2101',
+      'title','Credit 2','nature','credit','active',true,'postingAllowed',true));
+
+  perform set_config('request.jwt.claim.sub',v_owner2::text,true);
+  for v_i in 1..3 loop
+    v_id2:='REOPEN2-V-'||v_i||'-'||replace(gen_random_uuid()::text,'-','');
+    insert into public.records(owner_id,organization_id,collection,id,data)
+    values(v_owner2,v_org2,'journalVouchers',v_id2,jsonb_build_object(
+      'id',v_id2,'companyId',v_company2,'fiscalYearId',v_fiscal2,'date',v_issue_date2,
+      'issueDate',v_issue_date2,'status','draft','voucherType','manual','sourceType','manual',
+      'sourceId','','createdBy',v_owner2,'isAdjustment',true,'adjustmentReason','Second org prior-year sequence',
+      'totalDebit',100,'totalCredit',100,'description','Second organization reopen voucher '||v_i));
+    insert into public.records(owner_id,organization_id,collection,id,data)
+    values
+      (v_owner2,v_org2,'journalLines',v_id2||'-D',jsonb_build_object('companyId',v_company2,
+        'voucherId',v_id2,'lineNo',1,'accountId',v_debit2,'debit',100,'credit',0)),
+      (v_owner2,v_org2,'journalLines',v_id2||'-C',jsonb_build_object('companyId',v_company2,
+        'voucherId',v_id2,'lineNo',2,'accountId',v_credit2,'debit',0,'credit',100));
+    perform public.finora_voucher_assign_numbers(v_id2);
+    v_ids2:=array_append(v_ids2,v_id2);
+  end loop;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',v_owner2::text,true);
+  perform public.finora_test_mode_set(v_org2,v_company2,true,'Second organization disposable prior-year reopen test');
+  perform public.finora_set_voucher_grace(v_org2,v_company2,v_fiscal2,current_date+2,'Second organization prior-year acceptance grace');
+  for v_i in 1..3 loop
+    perform public.finora_voucher_transition(v_ids2[v_i],'submit','Submit second-org adjustment');
+    perform set_config('request.jwt.claim.sub',v_reviewer::text,true);
+    perform public.finora_voucher_transition(v_ids2[v_i],'review','Review second-org adjustment');
+    perform set_config('request.jwt.claim.sub',v_finalizer::text,true);
+    perform public.finora_voucher_transition(v_ids2[v_i],'finalize','Finalize second-org adjustment');
+    perform set_config('request.jwt.claim.sub',v_owner2::text,true);
+  end loop;
+  reset role;
+
+  select r.data into strict v_data2 from public.records r where r.owner_id=v_owner2
+    and r.organization_id=v_org2 and r.collection='journalVouchers' and r.id=v_ids2[2];
+  v_ref2:=v_data2->>'refNumber';
+  v_draft2:=v_data2->>'draftNumber';
+  select c.last_value into strict v_counter2_before from public.finora_voucher_counters c
+   where c.owner_id=v_owner2 and c.company_id=v_company2 and c.fiscal_year=v_fiscal2 and c.kind='final';
+  select count(*) into v_events2_before from public.finora_voucher_events e
+   where e.owner_id=v_owner2 and e.company_id=v_company2 and e.voucher_id=v_ids2[2];
+
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',v_owner2::text,true);
+  begin
+    perform public.finora_voucher_return_to_draft(v_ids2[2],'Second-org out-of-order reopen must fail');
+    raise exception 'FAIL_EXPECTED: second-org voucher 2 reopened while voucher 3 remained posted';
+  exception when others then
+    if sqlerrm<>'FINORA_FINAL_NUMBER_NOT_LATEST' then raise; end if;
+  end;
+  reset role;
+  select c.last_value into strict v_counter2_after from public.finora_voucher_counters c
+   where c.owner_id=v_owner2 and c.company_id=v_company2 and c.fiscal_year=v_fiscal2 and c.kind='final';
+  select count(*) into v_events2_after from public.finora_voucher_events e
+   where e.owner_id=v_owner2 and e.company_id=v_company2 and e.voucher_id=v_ids2[2];
+  if v_counter2_after<>v_counter2_before or v_events2_after<>v_events2_before then
+    raise exception 'FAIL: second-org rejected reopen changed counter or audit';
+  end if;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',v_owner2::text,true);
+  perform public.finora_voucher_return_to_draft(v_ids2[3],'Second-org reopen 3');
+  perform public.finora_voucher_return_to_draft(v_ids2[2],'Second-org reopen 2');
+  perform public.finora_voucher_transition(v_ids2[2],'submit','Second-org resubmit 2');
+  perform set_config('request.jwt.claim.sub',v_reviewer::text,true);
+  perform public.finora_voucher_transition(v_ids2[2],'review','Second-org independent re-review 2');
+  perform set_config('request.jwt.claim.sub',v_finalizer::text,true);
+  perform public.finora_voucher_transition(v_ids2[2],'finalize','Second-org re-finalize 2');
+  reset role;
+  select r.data into strict v_data2 from public.records r where r.owner_id=v_owner2
+    and r.organization_id=v_org2 and r.collection='journalVouchers' and r.id=v_ids2[2];
+  select c.last_value into strict v_counter2_after from public.finora_voucher_counters c
+   where c.owner_id=v_owner2 and c.company_id=v_company2 and c.fiscal_year=v_fiscal2 and c.kind='final';
+  if v_data2->>'status' is distinct from 'posted'
+     or v_data2->>'finalNumber' is distinct from '2'
+     or v_data2->>'refNumber' is distinct from v_ref2
+     or v_data2->>'draftNumber' is distinct from v_draft2
+     or v_data2->>'issueDate' is distinct from v_issue_date2
+     or v_data2->>'officialDate' is distinct from v_year2||'/12/29'
+     or v_counter2_after<>2 then
+    raise exception 'FAIL: second-org prior-year sequence did not reuse number 2 or preserve fiscal evidence: %',v_data2;
+  end if;
+  if (select last_value from public.finora_voucher_counters where owner_id=v_owner
+       and company_id=v_company and fiscal_year=v_fiscal and kind='final')<>2 then
+    raise exception 'FAIL: second-org sequence modified the first organization counter';
+  end if;
+
+  -- Same voucher ID in two accessible organizations must fail closed as ambiguous.
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (v_owner,v_org,'journalVouchers',v_duplicate_id,jsonb_build_object(
+      'companyId',v_company,'fiscalYearId',v_fiscal,'status','draft','sourceType','manual','sourceId','')),
+    (v_owner2,v_org2,'journalVouchers',v_duplicate_id,jsonb_build_object(
+      'companyId',v_company2,'fiscalYearId',v_fiscal2,'status','draft','sourceType','manual','sourceId',''));
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  begin
+    perform public.finora_voucher_direct_delete(v_duplicate_id,'Ambiguous duplicate ID must be rejected');
+    raise exception 'FAIL_EXPECTED: duplicate voucher ID was deleted across organizations';
+  exception when others then
+    if sqlerrm<>'FINORA_VOUCHER_ID_AMBIGUOUS' then raise; end if;
+  end;
+  reset role;
+  select count(*) into v_duplicate_count from public.records r
+   where r.collection='journalVouchers' and r.id=v_duplicate_id;
+  if v_duplicate_count<>2 then raise exception 'FAIL: ambiguous duplicate-ID delete changed rows'; end if;
+
+  insert into public.records(owner_id,organization_id,collection,id,data)
+  values(v_owner,v_org,'journalVouchers',v_nonowner_delete_id,jsonb_build_object(
+    'companyId',v_company,'fiscalYearId',v_fiscal,'status','draft','sourceType','manual','sourceId','',
+    'createdBy',v_owner));
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',v_finalizer::text,true);
+  begin
+    perform public.finora_voucher_direct_delete(v_nonowner_delete_id,'Non-owner delete must be rejected');
+    raise exception 'FAIL_EXPECTED: non-owner directly deleted a draft voucher';
+  exception when others then
+    if sqlerrm<>'FINORA_OWNER_ONLY' then raise; end if;
+  end;
+  reset role;
+  select count(*) into v_delete_count from public.records r
+   where r.owner_id=v_owner and r.organization_id=v_org
+     and r.collection='journalVouchers' and r.id=v_nonowner_delete_id;
+  if v_delete_count<>1 then raise exception 'FAIL: non-owner delete changed the voucher row'; end if;
+
   raise notice 'PASS: LIFO reopen, counter lock, re-finalization number 2, immutable ref/draft and audit';
+  raise notice 'PASS: second organization/company/prior year LIFO and fiscal grace are isolated';
+  raise notice 'PASS: duplicate cross-organization voucher ID is ambiguous and non-owner delete is rejected';
 end
 $reopen_sequence$;
 rollback;
