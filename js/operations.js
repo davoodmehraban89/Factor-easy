@@ -90,9 +90,9 @@ window.changeChequeStatus=async function(id,toStatus,reason){
   if(!q)return;
   const from=q.status||'registered';
   try{
-    const res=await adp.changeChequeStatus(id,toStatus,{reason,direction:q.direction,occurredAt:getJalaliNumeric()});
+    const res=await adp.changeChequeStatus(id,toStatus,{from,direction:q.direction,reason,occurredAt:getJalaliNumeric()});
     // آینهٔ محلی فقط پس از تأیید سرور به‌روز می‌شود (نه پیش از آن)
-    q.status=(res&&res.toStatus)||toStatus;
+    q.status=(res&&(res.toStatus||res.to||res.status))||toStatus;
     // تاریخچهٔ محلی فقط بازتاب رویداد تأییدشده است، نه منبع حقیقت
     if(!Array.isArray(datastore.chequeEvents))datastore.chequeEvents=[];
     datastore.chequeEvents.push({id:'CHEV_'+Date.now(),ownerUserId:currentUser.id,chequeId:id,
