@@ -1079,3 +1079,13 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Security run [50893640433](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50893640433): SUCCESS. چهار Job دیگر Quality موفق؛ `static-quality` هنگام ثبت این snapshot هنوز running بود.
 - هیچ Production write، migration push، merge یا deploy انجام نشده است.
 
+
+
+## ۲۰۲۶-۱۲-۲۱ — Quality/Security سبز روی PR #382 و بازبینی موارد مستقل
+
+- Code/test candidate: `e7c4d258878edd4fcd4d9e497054b76a0fae8121`; PR #382 باز و Draft/HOLD.
+- [Quality run 50895690740](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50895690740): هر ۶ Job SUCCESS؛ [Security run 50895690704](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50895690704): SUCCESS؛ Supabase CLI migration tracker `140/140`.
+- شواهد: PostgreSQL 17 migration apply/rollback؛ Jalali validation و rollback؛ cross-org counter scope؛ دو-backend concurrency؛ PostgREST/JWT؛ HTTP replay؛ tenant/security negative tests؛ Real DOM smoke و login acceptance.
+- بازبینی کد موارد review قبلی: sync success boolean/test؛ owner-only test-mode و return/delete حتی برای non-owner دارای configure/finalize؛ draft-only direct delete؛ owner-scoped linked-source reset؛ reversal draft counter single increment؛ organization-scoped queue RPC؛ migration rollback candidate `20261216210000`. کد bulk reopen در `20261221100000` برای `sourceType='reversal'` شاخهٔ مستقل دارد، ولی regression واقعی PostgreSQL برای ساخت reversal و bulk reopen هنوز اضافه نشده است.
+- هیچ Production write، merge یا deploy انجام نشده است.
+

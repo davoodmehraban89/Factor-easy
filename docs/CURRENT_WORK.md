@@ -7,8 +7,9 @@
 ## ۰. مأموریت فعال موج صفر — آخرین وضعیت PR #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: ادامهٔ کار از وضعیت واقعی؛ گزارش فارسی؛ برای اصلاحات عادی شاخه و CI تأیید مجدد گرفته نشود.
-- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate: `92edc7961a45fb901df1ff4aa8d4e0b90f11c297`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50893640577`: migration apply/tracker، LIFO، concurrency و Fixture واقعی چندسازمانی موفق؛ تنها RED این Job در اعتبارسنجی تقویم جلالی است. Security run `50893640433` موفق. چهار Job دیگر Quality موفق و static-quality هنگام snapshot هنوز running بود.
+- شاخه: `fix/voucher-workflow-server-authoritative-main-20261216`؛ آخرین code/test candidate: `e7c4d258878edd4fcd4d9e497054b76a0fae8121`. PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50895690740`: هر ۶ Job موفق؛ Security run `50895690704`: موفق؛ migration tracker ۱۴۰/۱۴۰؛ PostgreSQL 17، PostgREST/JWT، HTTP replay، tenant negative tests و Real DOM smoke موفق.
+- بازبینی موارد review قبلی: کد و آزمون‌های sync، owner-only destructive RPC، draft-only delete، owner-scoped source reset، reversal counter، organization-scoped queue و rollback موجودند. گیت باقیمانده: regression واقعی PostgreSQL برای reversal در bulk reopen.
 - هیچ Production write، merge یا deploy انجام نشده است. PR باید Draft/HOLD بماند.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +18,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ code/test candidate `92edc7961a45fb901df1ff4aa8d4e0b90f11c297` |
+| #382 | باز، Draft/HOLD؛ code/test candidate `e7c4d258878edd4fcd4d9e497054b76a0fae8121` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -30,13 +31,13 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (پیاده‌سازی اعتبارسنجی واقعی تقویم جلالی)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (آزمون واقعی reversal و bulk reopen)
 
-- آخرین code/test candidate: `92edc7961a45fb901df1ff4aa8d4e0b90f11c297`؛ PR #382 باز و Draft/HOLD.
-- Quality `50893640577`: migration apply/tracker موفق؛ LIFO، concurrency و سناریوی cross-org واقعی PASS؛ آزمون سه actor/grace/adjustment PASS. تنها شکست عمدی/مورد انتظار در calendar block است: غیرکبیسهٔ `1404/12/30`، ماه ۱۳، روز ۳۲، ماه صفر و سال صفر پذیرفته شده‌اند و `finora_period_status` علت `FINORA_DATE_FORMAT` نمی‌دهد. تاریخ کبیسهٔ `1403/12/30` و normalization ورودی تک‌رقمی موفق‌اند. کنترل نیمه‌شب تهران و timestamp policy موفق‌اند. Security `50893640433`: SUCCESS؛ چهار Job Quality موفق و static-quality هنگام snapshot running بود.
-- **اولین اقدام قابل اجرا:** migration `20261222010000_finora_jalali_calendar_validation.sql` را برای جایگزینی فقط `public.finora_jalali_key(text)` بساز. با همان breakpointهای Jalali، شروع سال جاری و بعدی را محاسبه کن؛ طول سال ۳۶۵/۳۶۶ روز را تعیین کن؛ ماه‌های ۱–۶ را ۳۱روزه، ۷–۱۱ را ۳۰روزه و اسفند را ۲۹/۳۰روزه اعتبارسنجی کن. سال‌های ۱ تا ۳۱۷۶ و normalize ورودی unpadded حفظ شوند.
-- Snapshot تعریف قبلی با `pg_get_functiondef` در جدول خصوصی، rollback script، rollback real-PG test و step متناظر در `.github/workflows/quality.yml` (پیش از rollback نسخهٔ `20261222000000`) الزامی‌اند. به `finora_jalali_date` و منطق timezone دست نزن؛ گیت آن‌ها سبز است.
-- پس از migration، Quality و Security را روی SHA دقیق اجرا کن؛ باید تقویم، سال کبیسه، مرز نیمه‌شب تهران، migration apply، rollback و tracker همگی سبز شوند. Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy مجاز/انجام‌شده نیست. بازبینی مستقل و Pages served-readback همچنان باز هستند.
+- آخرین code/test candidate: `e7c4d258878edd4fcd4d9e497054b76a0fae8121`؛ Quality `50895690740` هر ۶ Job SUCCESS؛ Security `50895690704` SUCCESS؛ tracker `140/140`.
+- موارد review قبلی در HEAD فعلی از نظر کد/آزمون پوشش داده شده‌اند: organization sync success؛ test-mode و direct-delete برای non-owner دارای configure/finalize؛ owner-scoped source reset؛ reversal draft counter تک‌افزایشی؛ queue با organization صریح؛ rollback candidate و PostgREST/JWT + HTTP replay.
+- **اولین اقدام قابل اجرا:** به `supabase/tests/voucher_fiscal_workflow_real_pg.sql` یا مجموعهٔ real-PG reopen یک سناریوی کامل اضافه کن: voucher اصلی را از workflow رسمی قطعی کن؛ با `finora_voucher_transition(...,'reverse',...)` برگشت بساز؛ قبل/بعد draft counter را ثبت و افزایش دقیقاً یک‌واحدی را اثبات کن؛ reversal را با submit/review/finalize و سه هویت مستقل قطعی کن؛ سپس `finora_reopen_all_posted` را روی company مستقل اجرا کن. Assert کن هر دو voucher به draft برگشته‌اند، `reversalVoucherId` و `reversalOf` پاک شده‌اند، `sourceType='reversal'` و `sourceId` معتبر باقی مانده، `linksCleared=2` و final counter صفر شده است.
+- این آزمون باید روی PostgreSQL واقعی اجرا شود؛ در صورت شکست، ابتدا علت را ردیابی کن و فقط اگر منطق production معیوب است migration اصلاحی بساز. پس از PASS، Quality/Security را روی SHA دقیق دوباره اجرا کن.
+- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy مجاز/انجام‌شده نیست. بازبینی مستقل و Pages served-readback همچنان باز هستند.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 
