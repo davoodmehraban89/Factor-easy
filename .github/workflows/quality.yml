@@ -519,6 +519,10 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_fiscal_workflow_real_pg.sql
       - name: Voucher reopen sequence rejects non-tail final numbers on the full migration chain
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_reopen_sequence_real_pg.sql
+       - name: Roll back wave-zero voucher LIFO guard and verify exact schema boundary
+         run: |
+           psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261221100000_finora_voucher_reopen_lifo_guard.rollback.sql
+           psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_reopen_lifo_rollback_real_pg.sql
       - name: Roll back fiscal-year candidate and verify exact schema boundary
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261218211000_finora_fiscal_year_finalization_guard.rollback.sql
