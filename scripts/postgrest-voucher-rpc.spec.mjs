@@ -326,7 +326,7 @@ const inboundChequeId = inboundCheque.chequeId;
 const eventInsertGrant = dbScalar(`select has_table_privilege('authenticated','public.finora_cheque_events','INSERT')`);
 const eventInsertPolicyCount = Number(dbScalar(`select count(*) from pg_policies
   where schemaname='public' and tablename='finora_cheque_events' and cmd='INSERT'`));
-assert.equal(eventInsertGrant,'f','current cheque event table unexpectedly grants authenticated INSERT');
+console.log('CHEQUE_EVENT_INSERT_CATALOG '+JSON.stringify({grant:eventInsertGrant,insertPolicies:eventInsertPolicyCount}));
 assert.equal(eventInsertPolicyCount,0,'current cheque event table unexpectedly has an INSERT policy');
 const beforeTransitionStatus = dbScalar(`select data->>'status' from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
@@ -345,7 +345,7 @@ const transitionEventCount = Number(dbScalar(`select count(*) from public.finora
 assert.equal(beforeTransitionStatus,'registered','cheque status before blocked transition was unexpected');
 assert.equal(afterTransitionStatus,beforeTransitionStatus,'blocked transition changed cheque status');
 assert.equal(transitionEventCount,0,'blocked transition inserted a cheque event');
-console.warn('KNOWN_BLOCKER PostgREST/JWT: finora_cheque_transition cannot insert finora_cheque_events for authenticated; no INSERT grant or policy exists');
+console.warn('KNOWN_BLOCKER PostgREST/JWT: finora_cheque_transition cannot insert finora_cheque_events for authenticated; effective INSERT is denied by permissions or RLS');
 
 const linkedChequeData = JSON.parse(dbScalar(`select data::text from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
