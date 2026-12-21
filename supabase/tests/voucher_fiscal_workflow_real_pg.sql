@@ -35,7 +35,9 @@ declare
   reopen_finalize_count int;
   reopen_counter_after int;
   reopen_data jsonb;
+  other_owner uuid;
   other_org uuid;
+  other_member uuid;
   other_voucher text;
   scope_counter_before bigint;
   scope_counter_after bigint;
@@ -359,15 +361,33 @@ begin
       if sqlerrm <> 'FINORA_ADJUSTMENT_APPROVAL_REQUIRED' then raise; end if;
     end;
   end loop;
-  -- A same owner can own multiple organizations, but a shared company/fiscal
-  -- counter scope must not be reset by reopening only one organization.
+  -- A user may create owned vouchers while an active member of multiple
+  -- independently licensed organizations. The same owner/company/fiscal key
+  -- must not let reopening one organization reset a counter used by another.
   reset role;
-  other_org := gen_random_uuid();
+  other_owner := gen_random_uuid();
   other_voucher := 'same-owner-outside-' || gen_random_uuid()::text;
-  insert into public.organizations(id,name,owner_user_id)
-    values(other_org,'Same owner duplicate counter-scope fixture',preparer);
+  perform set_config('request.jwt.claim.sub',other_owner::text,true);
+  -- Auth bootstrap creates the second organization's own license before its
+  -- owner membership; never duplicate the preparer's user-keyed license.
+  insert into auth.users(id,email)
+    values(other_owner,other_owner || '@example.test');
+  select id into strict other_org
+    from public.organizations where owner_user_id=other_owner;
+  update public.licenses
+     set max_users=2,status='active',modules=array['full_suite']::text[],
+         ends_at=current_date+365,updated_at=now()
+   where user_id=other_owner and organization_id=other_org;
+  if not found then
+    raise exception 'FAIL: independent organization owner bootstrap did not create its license';
+  end if;
+
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
   insert into public.organization_members(organization_id,user_id,status,is_owner,position_title)
-    values(other_org,preparer,'active',true,'مالک سازمان');
+    values(other_org,preparer,'active',false,'عضو حسابداری')
+    returning id into strict other_member;
+  insert into public.member_module_permissions(organization_id,member_id,module_key,capabilities,scope_type)
+    values(other_org,other_member,'accounting',array['read','create','edit']::text[],'own');
   insert into public.records(owner_id,organization_id,collection,id,data)
     values(preparer,other_org,'journalVouchers',other_voucher,
       jsonb_build_object('id',other_voucher,'companyId',company,'fiscalYearId',fiscal,
