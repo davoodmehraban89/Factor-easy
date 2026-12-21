@@ -521,6 +521,10 @@ jobs:
         run: node scripts/voucher-reopen-concurrency.spec.mjs
       - name: Prior-year finalization with three actors and official ledger
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_fiscal_workflow_real_pg.sql
+      - name: Roll back cheque workflow integrity and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261221220000_finora_cheque_workflow_integrity.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/cheque_workflow_integrity_rollback_real_pg.sql
       - name: Roll back wave-zero voucher LIFO guard and verify exact schema boundary
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261221100000_finora_voucher_reopen_lifo_guard.rollback.sql
