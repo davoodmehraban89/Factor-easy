@@ -28,6 +28,13 @@ declare
   report_credit numeric;
   candidate text;
   variant int;
+  reopen_final_number text;
+  reopen_ref_number text;
+  reopen_draft_number text;
+  reopen_old_finalize_at text;
+  reopen_finalize_count int;
+  reopen_counter_after int;
+  reopen_data jsonb;
 begin
   insert into auth.users(id,email)
   select actor, actor || '@example.test' from unnest(array[preparer,reviewer,finalizer]) actor;
@@ -195,6 +202,7 @@ begin
       select owner_id,organization_id,collection,candidate||'-'||(data->>'lineNo'),
         jsonb_set(data,'{voucherId}',to_jsonb(candidate))
       from public.records where owner_id=preparer and organization_id=org and collection='journalLines' and data->>'voucherId'=voucher;
+    perform public.finora_voucher_assign_numbers(candidate);
     set local role authenticated;
     perform public.finora_voucher_transition(candidate,'submit',null);
     perform set_config('request.jwt.claim.sub',reviewer::text,true);
@@ -220,6 +228,76 @@ begin
     end if;
     reset role;
   end loop;
+
+  -- Reopen and re-finalize the approved prior-year adjustment. The old
+  -- issue date, ref number and temporary number remain; prior finalization
+  -- evidence stays immutable and a fresh independent review is mandatory.
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  perform public.finora_test_mode_set(org,company,true,'Disposable prior-year adjustment reopen test');
+  select data into strict reopen_data from public.records
+   where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=candidate;
+  reopen_final_number:=reopen_data->>'finalNumber';
+  reopen_ref_number:=reopen_data->>'refNumber';
+  reopen_draft_number:=reopen_data->>'draftNumber';
+  select e.fiscal_evidence->>'finalizedAt' into strict reopen_old_finalize_at
+   from public.finora_voucher_events e
+   where e.owner_id=preparer and e.company_id=company and e.voucher_id=candidate
+     and e.action='finalize' order by e.created_at limit 1;
+  select count(*) into reopen_finalize_count from public.finora_voucher_events e
+   where e.owner_id=preparer and e.company_id=company and e.voucher_id=candidate and e.action='finalize';
+  perform public.finora_voucher_return_to_draft(candidate,'Reopen prior-year adjustment for a fresh review');
+  select data into strict reopen_data from public.records
+   where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=candidate;
+  if reopen_data->>'status' is distinct from 'draft'
+     or reopen_data->>'date' is distinct from issue_date
+     or reopen_data->>'issueDate' is distinct from issue_date
+     or nullif(reopen_data->>'finalNumber','') is not null
+     or reopen_data->>'officialDate' is not null
+     or reopen_data->>'refNumber' is distinct from reopen_ref_number
+     or reopen_data->>'draftNumber' is distinct from reopen_draft_number
+     or reopen_data ? 'reviewedBy' or reopen_data ? 'adjustmentApprovedBy'
+     or reopen_finalize_count<>1 then
+    raise exception 'FAIL: reopened adjustment did not restore original issue state or preserved metadata: %',reopen_data;
+  end if;
+
+  perform public.finora_voucher_transition(candidate,'submit','Resubmit reopened prior-year adjustment');
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  begin
+    perform public.finora_voucher_transition(candidate,'finalize','Try finalize without a fresh review');
+    raise exception 'FAIL: reopened adjustment finalized without a fresh independent review';
+  exception when others then
+    if sqlerrm not in ('FINORA_VOUCHER_REVIEW_REQUIRED','FINORA_ADJUSTMENT_APPROVAL_REQUIRED') then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  perform public.finora_voucher_transition(candidate,'review','Fresh independent review after reopen');
+  perform set_config('request.jwt.claim.sub',finalizer::text,true);
+  decision:=public.finora_voucher_transition(candidate,'finalize','Re-finalize approved prior-year adjustment');
+  reset role;
+
+  select data into strict reopen_data from public.records
+   where owner_id=preparer and organization_id=org and collection='journalVouchers' and id=candidate;
+  select count(*) into reopen_finalize_count from public.finora_voucher_events e
+   where e.owner_id=preparer and e.company_id=company and e.voucher_id=candidate and e.action='finalize';
+  select c.last_value into strict reopen_counter_after from public.finora_voucher_counters c
+   where c.owner_id=preparer and c.company_id=company and c.fiscal_year=fiscal and c.kind='final';
+  if decision->>'to' is distinct from 'posted'
+     or reopen_data->>'status' is distinct from 'posted'
+     or reopen_data->>'finalNumber' is distinct from reopen_final_number
+     or reopen_data->>'refNumber' is distinct from reopen_ref_number
+     or reopen_data->>'draftNumber' is distinct from reopen_draft_number
+     or reopen_data->>'issueDate' is distinct from issue_date
+     or reopen_data->>'date' is distinct from issue_date
+     or reopen_data->>'officialDate' is distinct from period_end
+     or reopen_data->>'adjustmentApprovedBy' is distinct from reviewer::text
+     or reopen_counter_after is distinct from reopen_final_number::integer
+     or reopen_finalize_count<>2
+     or not exists(select from public.finora_voucher_events e where e.owner_id=preparer
+         and e.company_id=company and e.voucher_id=candidate and e.action='finalize'
+         and e.fiscal_evidence->>'finalizedAt'=reopen_old_finalize_at) then
+    raise exception 'FAIL: adjustment re-finalization did not reuse number/preserve old audit or apply current fiscal policy: %',reopen_data;
+  end if;
+
   -- Adjustment review is mandatory even when the company's ordinary review
   -- policy is disabled. Neither skipping review nor self-review may authorize
   -- an out-of-period adjustment.
