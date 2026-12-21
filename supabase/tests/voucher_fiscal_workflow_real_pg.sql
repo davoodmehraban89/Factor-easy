@@ -545,10 +545,10 @@ begin
         'status','draft','voucherType','manual','sourceType','manual','sourceId','',
         'createdBy',preparer,'totalDebit',251,'totalCredit',251,
         'description','Real reversal bulk-reopen regression')),
-    (preparer,org,'journalLines',reversal_original || '-debit',
+    (preparer,org,'journalLines',gen_random_uuid()::text,
       jsonb_build_object('companyId',reversal_company,'voucherId',reversal_original,'lineNo',1,
         'accountId',reversal_debit_account,'debit',251,'credit',0)),
-    (preparer,org,'journalLines',reversal_original || '-credit',
+    (preparer,org,'journalLines',gen_random_uuid()::text,
       jsonb_build_object('companyId',reversal_company,'voucherId',reversal_original,'lineNo',2,
         'accountId',reversal_credit_account,'debit',0,'credit',251));
 
@@ -653,8 +653,8 @@ begin
      or reversal_data->>'sourceType' is distinct from 'reversal'
      or reversal_data->>'sourceId' is distinct from reversal_original
      or reversal_data->>'isReversal' is distinct from 'true'
-     or nullif(reversal_original_data->>'finalNumber','') is not null
-     or nullif(reversal_data->>'finalNumber','') is not null
+     or reversal_original_data ? 'finalNumber'
+     or reversal_data ? 'finalNumber'
      or reversal_final_after is distinct from 0
      or reversal_reopen_events < 4 then
     raise exception 'FAIL: bulk reopen did not atomically reopen original and reversal rows without source mapping (result %, original %, reversal %, final counter %, reopen events %)',
