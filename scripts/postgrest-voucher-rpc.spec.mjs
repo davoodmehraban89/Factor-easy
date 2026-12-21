@@ -31,12 +31,27 @@ const token = signJwt({
   exp: now + 3600
 }, jwtSecret);
 
-async function rpc(name, args) {
+const readOnlyId = randomUUID();
+const readOnlyMemberId = randomUUID();
+dbScalar(`insert into auth.users(id,email) values('${readOnlyId}','${readOnlyId}@example.test');
+insert into public.organization_members(id,organization_id,user_id)
+ values('${readOnlyMemberId}','${companyId}','${readOnlyId}');
+insert into public.member_module_permissions(organization_id,member_id,module_key,capabilities,scope_type)
+ values('${companyId}','${readOnlyMemberId}','accounting',array['read'],'organization');`);
+const readOnlyToken = signJwt({
+  sub: readOnlyId,
+  role: 'authenticated',
+  aud: 'authenticated',
+  iat: now,
+  exp: now + 3600
+}, jwtSecret);
+
+async function rpc(name, args, authToken = token) {
   const response = await fetch(`${baseUrl}/rpc/${name}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: `Bearer ${token}`
+      authorization: `Bearer ${authToken}`
     },
     body: JSON.stringify(args)
   });
@@ -339,26 +354,54 @@ const receivedTransitionProbe = await registerCheque('received',1500);
 const eventInsertGrant = dbScalar(`select has_table_privilege('authenticated','public.finora_cheque_events','INSERT')`);
 const eventInsertPolicyCount = Number(dbScalar(`select count(*) from pg_policies
   where schemaname='public' and tablename='finora_cheque_events' and cmd='INSERT'`));
-console.log('CHEQUE_EVENT_INSERT_CATALOG '+JSON.stringify({grant:eventInsertGrant,insertPolicies:eventInsertPolicyCount}));
-assert.equal(eventInsertPolicyCount,0,'current cheque event table unexpectedly has an INSERT policy');
+assert.equal(eventInsertGrant,'t','authenticated must have table INSERT so the RPC can write under RLS');
+assert.equal(eventInsertPolicyCount,1,'cheque events must have exactly one RPC-gated INSERT policy');
+
+const directEventInsert = await fetch(`${baseUrl}/finora_cheque_events`,{
+  method:'POST',
+  headers:{'content-type':'application/json',authorization:`Bearer ${token}`,'Prefer':'return=representation'},
+  body:JSON.stringify({owner_id:ownerId,company_id:companyId,cheque_id:receivedTransitionProbe.chequeId,
+    from_status:'registered',to_status:'deposited',amount:1500,actor_id:ownerId})
+});
+const directEventBody=await directEventInsert.text();
+assert.ok(directEventInsert.status>=400 && /row-level security|policy|permission/i.test(directEventBody),
+  `direct cheque-event INSERT bypassed its RPC-only policy: HTTP ${directEventInsert.status} ${directEventBody}`);
+console.log('PASS PostgREST/JWT: direct authenticated cheque-event INSERT is rejected by RLS');
+
 const beforeTransitionStatus = dbScalar(`select data->>'status' from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
     and collection='cheques' and id='${receivedTransitionProbe.chequeId}'`);
 const transitionAttempt = await rpc('finora_cheque_transition',{
   p_cheque_id:receivedTransitionProbe.chequeId,p_to_status:'deposited',p_reason:null
 });
-assert.ok(transitionAttempt.status>=400
-  && /permission denied.*finora_cheque_events|row-level security.*finora_cheque_events/i.test(JSON.stringify(transitionAttempt.body)),
-  `expected the current cheque transition RLS blocker to be reproduced: ${JSON.stringify(transitionAttempt)}`);
+assert.equal(transitionAttempt.status,200,
+  `authorized cheque transition failed: ${JSON.stringify(transitionAttempt)}`);
+assert.equal(transitionAttempt.body?.ok,true,
+  `authorized cheque transition returned no success: ${JSON.stringify(transitionAttempt.body)}`);
 const afterTransitionStatus = dbScalar(`select data->>'status' from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
-    and collection='cheques' and id='${inboundChequeId}'`);
+    and collection='cheques' and id='${receivedTransitionProbe.chequeId}'`);
 const transitionEventCount = Number(dbScalar(`select count(*) from public.finora_cheque_events
-  where owner_id='${ownerId}' and cheque_id='${inboundChequeId}'`));
-assert.equal(beforeTransitionStatus,'registered','cheque status before blocked transition was unexpected');
-assert.equal(afterTransitionStatus,beforeTransitionStatus,'blocked transition changed cheque status');
-assert.equal(transitionEventCount,0,'blocked transition inserted a cheque event');
-console.warn('KNOWN_BLOCKER PostgREST/JWT: finora_cheque_transition cannot insert finora_cheque_events for authenticated; effective INSERT is denied by permissions or RLS');
+  where owner_id='${ownerId}' and cheque_id='${receivedTransitionProbe.chequeId}'`));
+assert.equal(beforeTransitionStatus,'registered','cheque status before authorized transition was unexpected');
+assert.equal(afterTransitionStatus,'deposited','authorized transition did not update cheque status');
+assert.equal(transitionEventCount,1,'authorized transition did not append exactly one event');
+console.log('PASS PostgREST/JWT: authorized cheque transition appends one event and updates the source');
+
+const unauthorizedTransition = await rpc('finora_cheque_transition',{
+  p_cheque_id:receivedTransitionProbe.chequeId,p_to_status:'cleared',p_reason:null
+},readOnlyToken);
+assert.ok(unauthorizedTransition.status>=400
+  && /FINORA_CAPABILITY_REQUIRED/.test(JSON.stringify(unauthorizedTransition.body)),
+  `read-only member unexpectedly transitioned a cheque: ${JSON.stringify(unauthorizedTransition)}`);
+const afterUnauthorizedStatus = dbScalar(`select data->>'status' from public.records
+  where owner_id='${ownerId}' and organization_id='${companyId}'
+    and collection='cheques' and id='${receivedTransitionProbe.chequeId}'`);
+const afterUnauthorizedEvents = Number(dbScalar(`select count(*) from public.finora_cheque_events
+  where owner_id='${ownerId}' and cheque_id='${receivedTransitionProbe.chequeId}'`));
+assert.equal(afterUnauthorizedStatus,'deposited','unauthorized transition changed cheque status');
+assert.equal(afterUnauthorizedEvents,1,'unauthorized transition appended a cheque event');
+console.log('PASS PostgREST/JWT: read-only organization member cannot transition a cheque');
 
 const linkedChequeData = JSON.parse(dbScalar(`select data::text from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
@@ -368,8 +411,9 @@ const linkedChequeSync = await rpc('finora_sync_records',{
   p_deletes:[],
   p_organization_id:companyId
 });
-assert.ok([200,204].includes(linkedChequeSync.status),
-  `expected current missing server-side linked-cheque guard to permit this test update: ${JSON.stringify(linkedChequeSync)}`);
+assert.ok(linkedChequeSync.status>=400
+  && /FINORA_CHEQUE_SOURCE_LINKED/.test(JSON.stringify(linkedChequeSync.body)),
+  `organization sync unexpectedly edited a cheque already linked to a voucher: ${JSON.stringify(linkedChequeSync)}`);
 const linkedChequeAmount = Number(dbScalar(`select data->>'amount' from public.records
   where owner_id='${ownerId}' and organization_id='${companyId}'
     and collection='cheques' and id='${inboundChequeId}'`));
@@ -377,10 +421,10 @@ const linkedVoucherTotals = dbScalar(`select coalesce(sum(nullif(data->>'debit',
   coalesce(sum(nullif(data->>'credit','')::numeric),0)::text
   from public.records where owner_id='${ownerId}' and organization_id='${companyId}'
     and collection='journalLines' and data->>'voucherId'='${inboundCheque.voucherId}'`);
-assert.equal(linkedChequeAmount,1501,'test update did not alter the linked cheque source');
-assert.equal(linkedVoucherTotals,'1500|1500','linked cheque edit unexpectedly changed its registration voucher');
-console.warn('KNOWN_BLOCKER PostgREST/JWT: three-argument sync can edit a cheque already linked to a draft voucher; source amount diverges from the posted accounting lines because the server write guard excludes cheques');
+assert.equal(linkedChequeAmount,1500,'rejected sync update changed the linked cheque source');
+assert.equal(linkedVoucherTotals,'1500|1500','rejected sync update changed the linked voucher lines');
+console.log('PASS PostgREST/JWT: organization sync cannot mutate a cheque after voucher linkage');
 
 await registerCheque('outbound',900);
 console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
-console.log('TOTAL 9 | PASS 6 | KNOWN_BLOCKERS 3 | FAIL 0');
+console.log('TOTAL 12 | PASS 11 | KNOWN_BLOCKERS 1 | FAIL 0');
