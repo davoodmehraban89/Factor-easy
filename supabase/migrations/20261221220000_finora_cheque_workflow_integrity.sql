@@ -351,7 +351,7 @@ end $$;
 
 create or replace function public.finora_cheque_transition(
   p_cheque_id text,p_to_status text,p_reason text default null)
-returns jsonb language plpgsql security definer set search_path='' as $
+returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   v_uid uuid:=auth.uid();
   v_owner uuid;
