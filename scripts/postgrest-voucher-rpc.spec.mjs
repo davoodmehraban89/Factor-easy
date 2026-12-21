@@ -593,6 +593,30 @@ assert.equal(chequeSourceVoucherCount,1,'idempotent cheque retry created more th
 console.log('PASS PostgREST/JWT: payable 500 + draft cheque 100 shows 400 provisional and 500 posted; after finalization both are 400');
 console.log('PASS PostgREST/JWT: contact directory, dimension and counterparty ledger agree; cheque retry remains idempotent');
 
+
+const chequeStatusBeforeDelete=dbScalar(`select data->>'status' from public.records
+  where organization_id='${companyId}' and collection='cheques' and id='${cheque100.chequeId}'`);
+const enableTest=await rpc('finora_test_mode_set',{p_organization_id:companyId,p_company_id:companyId,p_enabled:true,p_reason:'Disposable cheque deletion test'});
+assert.equal(enableTest.status,200,`test mode failed: ${JSON.stringify(enableTest.body)}`);
+const reopenCheque=await rpc('finora_voucher_return_to_draft',{p_voucher_id:cheque100.voucherId,p_reason:'Disposable reopen cheque for deletion'});
+assert.equal(reopenCheque.status,200,`reopen cheque failed: ${JSON.stringify(reopenCheque.body)}`);
+const deleteCheque=await rpc('finora_voucher_direct_delete',{p_voucher_id:cheque100.voucherId,p_reason:'Disposable delete of reopened cheque voucher'});
+assert.equal(deleteCheque.status,200,`delete cheque voucher failed: ${JSON.stringify(deleteCheque.body)}`);
+assert.equal(Number(balanceWithDraft().balance),-500,'deleting cheque voucher did not restore payable 500');
+assert.equal(Number(balanceFinalOnly().balance),-500,'official ledger changed incorrectly after cheque voucher deletion');
+const deletedChequeState=dbScalar(`select coalesce(data->>'accountingStatus','')||'|'||
+  coalesce(data->>'documentStatus','')||'|'||coalesce(data->>'journalVoucherId','')||'|'||coalesce(data->>'status','')
+  from public.records where organization_id='${companyId}' and collection='cheques' and id='${cheque100.chequeId}'`);
+assert.equal(deletedChequeState,`draft|draft||${chequeStatusBeforeDelete}`,'delete did not unlink source or preserved bank state incorrectly');
+assert.equal(Number(dbScalar(`select count(*) from public.records where organization_id='${companyId}'
+  and ((collection='journalVouchers' and id='${cheque100.voucherId}')
+    or (collection in ('journalLines','journalLineDimensions') and data->>'voucherId'='${cheque100.voucherId}'))`)),0,
+  'deleted cheque voucher left ledger rows');
+assert.equal(Number(dbScalar(`select count(*) from public.finora_voucher_events where owner_id='${ownerId}'
+  and company_id='${companyId}' and voucher_id='${cheque100.voucherId}' and action='delete'`)),1,
+  'cheque voucher deletion did not preserve audit');
+console.log('PASS PostgREST/JWT: latest posted cheque reopens and deletes atomically, bank state preserved, ledger restored, audit retained');
+
 await registerCheque('outbound',900);
 console.log('PASS PostgREST/JWT: inbound/outbound cheque registration, linked draft, signs, counterparty dimension, ledger balance and concurrent idempotent retry');
-console.log('TOTAL 17 | PASS 17 | FAIL 0');
+console.log('TOTAL 18 | PASS 18 | FAIL 0');

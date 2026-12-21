@@ -356,6 +356,25 @@ begin
   if v_delete_count<>1 then raise exception 'FAIL: non-owner delete changed the voucher row'; end if;
 
 
+
+  -- A sole owner of the second organization may delete only its own duplicate ID.
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (v_owner,v_org,'journalLines',v_duplicate_id||'-D',jsonb_build_object(
+      'companyId',v_company,'voucherId',v_duplicate_id,'lineNo',1,'accountId',v_debit,'debit',100,'credit',0)),
+    (v_owner2,v_org2,'journalLines',v_duplicate_id||'-D',jsonb_build_object(
+      'companyId',v_company2,'voucherId',v_duplicate_id,'lineNo',1,'accountId',v_debit2,'debit',100,'credit',0));
+  perform set_config('request.jwt.claim.sub',v_owner2::text,true);
+  set local role authenticated;
+  perform public.finora_voucher_direct_delete(v_duplicate_id,'Delete only the second organization draft');
+  reset role;
+  if (select count(*) from public.records where organization_id=v_org and
+      ((collection='journalVouchers' and id=v_duplicate_id) or (collection='journalLines' and id=v_duplicate_id||'-D')))<>2
+     or exists(select from public.records where organization_id=v_org2 and
+      ((collection='journalVouchers' and id=v_duplicate_id) or (collection='journalLines' and id=v_duplicate_id||'-D'))) then
+    raise exception 'FAIL: scoped deletion affected the wrong organization or left child rows';
+  end if;
+  raise notice 'PASS: sole accessible organization deletion preserves duplicate ID and child in other organization';
+
   -- Corrupt only disposable historical fixtures in rolled-back subtransactions.
   -- Each real RPC must report its exact domain error; the exception rolls back
   -- fixture edits and any attempted workflow writes.

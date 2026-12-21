@@ -40,7 +40,11 @@ begin
     return new;
   end if;
   if v_old_link<>v_new_link and v_mode<>'delete' then raise exception 'FINORA_CHEQUE_SOURCE_LINKED'; end if;
-  if v_mode='delete' and v_new_link<>'' then raise exception 'FINORA_CHEQUE_SOURCE_LINKED'; end if;
+  -- Deletion first resets accounting state on the same linked source, then unlinks it.
+  -- Never permit a reassignment to a different voucher, even in this trusted mode.
+  if v_mode='delete' and v_new_link<>'' and v_new_link<>v_old_link then
+    raise exception 'FINORA_CHEQUE_SOURCE_LINKED';
+  end if;
   case
     when v_mode='transition' then v_allowed:=array['status','statusChangedAt']::text[];
     when v_mode='voucher' then v_allowed:=array['accountingStatus','documentStatus','accountingPostedAt']::text[];

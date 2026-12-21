@@ -267,7 +267,7 @@ begin
     perform public.finora_voucher_transition(candidate,'finalize','Try finalize without a fresh review');
     raise exception 'FAIL: reopened adjustment finalized without a fresh independent review';
   exception when others then
-    if sqlerrm not in ('FINORA_VOUCHER_REVIEW_REQUIRED','FINORA_ADJUSTMENT_APPROVAL_REQUIRED') then raise; end if;
+    if split_part(sqlerrm,':',1) not in ('FINORA_VOUCHER_REVIEW_REQUIRED','FINORA_ADJUSTMENT_APPROVAL_REQUIRED') then raise; end if;
   end;
   perform set_config('request.jwt.claim.sub',reviewer::text,true);
   perform public.finora_voucher_transition(candidate,'review','Fresh independent review after reopen');
