@@ -90,9 +90,12 @@
     const record = value && typeof value === 'object' ? value : {status:value};
     // پس از ساخت سند موقت، مبلغ/طرف‌حساب/سررسید در سند ثبت‌شده نیز منعکس است؛
     // تا وقتی RPC ویرایش سند وجود ندارد، تغییر یا حذف منبع باید fail-closed باشد.
+    const linkedStatuses = ['draft','submitted','reviewed','posted','reversed'];
+    const accountingStatus = String(record.accountingStatus || record.accounting_status || '').toLowerCase();
+    const documentStatus = String(record.documentStatus || record.document_status || '').toLowerCase();
     if (record.journalVoucherId || record.journal_voucher_id
-        || record.accountingStatus || record.documentStatus
-        || record.accounting_status || record.document_status) return false;
+        || linkedStatuses.includes(accountingStatus)
+        || linkedStatuses.includes(documentStatus)) return false;
     return !record.status || record.status === 'registered';
   }
 
