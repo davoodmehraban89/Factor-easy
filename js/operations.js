@@ -91,20 +91,25 @@ window.changeChequeStatus=async function(id,toStatus,reason){
   const from=q.status||'registered';
   const actorId=currentUser.id;
   const orgId=currentUser.organizationId||null;
+  const sameContext=()=>!!currentUser&&currentUser.id===actorId&&(currentUser.organizationId||null)===orgId;
   let res;
   try{
     if(typeof jeFlushPendingWrites!=='function')
       throw new Error('دروازهٔ ذخیرهٔ تغییرات معلق در دسترس نیست؛ وضعیت چک تغییر نکرد.');
     const flushed=await jeFlushPendingWrites();
     if(flushed!==true)throw new Error('ذخیرهٔ تغییرات معلق تأیید نشد؛ وضعیت چک تغییر نکرد.');
+    if(!sameContext())throw new Error('سازمان فعال هنگام ذخیره تغییر کرد؛ انتقال چک اجرا نشد.');
     res=await adp.changeChequeStatus(id,toStatus,{from,direction:q.direction,reason,occurredAt:getJalaliNumeric()});
   }catch(e){
     alert('تغییر وضعیت انجام نشد: '+String(e.message||e));
     return false;
   }
+  if(!sameContext()){
+    alert('سرور انتقال چک را ثبت کرد، اما سازمان فعال تغییر کرده است. برای بررسی نتیجه به سازمان قبلی برگردید و صفحه را تازه‌سازی کنید؛ انتقال را دوباره اجرا نکنید.');
+    return res;
+  }
   const confirmedStatus=(res&&(res.toStatus||res.to||res.status))||toStatus;
   const voucherId=(res&&res.voucherId)||'';
-  const sameContext=()=>currentUser?.id===actorId&&(currentUser.organizationId||null)===orgId;
   const appendLocalEvent=()=>{
     if(!Array.isArray(datastore.chequeEvents))datastore.chequeEvents=[];
     datastore.chequeEvents.push({id:'CHEV_'+Date.now(),ownerUserId:actorId,chequeId:id,
@@ -112,6 +117,7 @@ window.changeChequeStatus=async function(id,toStatus,reason){
   };
   let readbackSucceeded=false;
   try{
+    if(!sameContext())throw new Error('سازمان فعال پس از ثبت انتقال تغییر کرد.');
     if(typeof pullAll!=='function')throw new Error('بازخوانی داده‌های سرور در دسترس نیست.');
     await pullAll();
     readbackSucceeded=true;

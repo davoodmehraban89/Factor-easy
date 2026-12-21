@@ -7,8 +7,8 @@
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
 - درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
-- HEAD زنده هنگام بازخوانی: `29815582e93021910505d3a832a0d5eadc0278ce` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50796796321` روی SHA دقیق: SUCCESS؛ هر شش Job موفق، شامل پنج Job دیتابیس، static-quality، Real DOM smoke، Login و F02. Security run `50796796293` نیز SUCCESS.
+- HEAD زنده هنگام بازخوانی: `2b95a064a021557396a8b4e777ea8a7d454e9e6e` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50799130892` روی SHA دقیق: شکست کنترل‌شدهٔ TDD در CLQ-15 و CLQ-16؛ 20/22 آزمون آداپتر چک موفق. CLQ-15 ثابت کرد تغییر سازمان بین flush و RPC می‌تواند درخواست را به سازمان جدید ببرد؛ CLQ-16 ثابت کرد query version فایل‌های operations/journal-ui قدیمی است. سایر گیت‌های پیشین روی HEAD `2981558` سبز بودند.
 - هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی فقط از GitHub Actions دورریختنی می‌آید.
 
 ## ۱. وضعیت مبنا
@@ -17,7 +17,7 @@
 |---|---|
 | `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
 | #369 و #381 | ادغام‌شده |
-| #382 | باز، Draft/HOLD؛ HEAD `29815582e93021910505d3a832a0d5eadc0278ce` |
+| #382 | باز، Draft/HOLD؛ HEAD `2b95a064a021557396a8b4e777ea8a7d454e9e6e` |
 | #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
 | #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
 | Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
@@ -30,14 +30,15 @@
 
 فقط موج صفر؛ موج‌های ۱ تا ۱۰ و ماژول‌های فریزشده خارج از دامنه. ادغام پس از تمام گیت‌های پذیرش مجاز؛ Production فقط خواندنی. تصمیم حسابداری داده واقعی جداگانه متوقف شود؛ کار مستقل ادامه یابد.
 
-### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (Quality سبز؛ سخت‌سازی tenant context)
+### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (اصلاح tenant-context و cache-bust)
 
-- HEAD مبنای سبز: `29815582e93021910505d3a832a0d5eadc0278ce`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
-- Quality run `50796796321`: SUCCESS؛ هر شش Job موفق. Real DOM smoke، Login و F02 روی خروجی واقعی Pages سبز شدند. Security run `50796796293`: SUCCESS.
-- علت دو شکست قبلی Real DOM، بازماندن `finora-drill-modal` پس از بررسی دفتر طرف حساب بود؛ آزمون با بستن صریح modal پیش از تغییر view اصلاح شد. هیچ تغییر production برای بستن خودکار modal لازم نبود.
-- اصلاح چک در `f4f9520085`: flush پیش از RPC، حذف generic save پس از RPC، readback authoritative و fallback صرفاً حافظه‌ای.
-- آزمون‌های جدید جاری (RED مورد انتظار): تغییر سازمان هنگام flush نباید RPC چک/سند را به سازمان جدید بفرستد؛ URL نسخهٔ فایل‌های `operations.js` و `journal-ui.js` باید cache-bust تازه داشته باشد.
-- پس از tenant-context: اعتبارسنجی Jalali واقعی (leap-day/ماه و روز نامعتبر/مرز Asia/Tehran) و آزمون same-owner duplicate company/fiscal برای `FINORA_COUNTER_SCOPE_AMBIGUOUS`.
+- HEAD مبنای TDD: `2b95a064a021557396a8b4e777ea8a7d454e9e6e`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- آخرین مبنای سبز کامل: Quality `50796796321` و Security `50796796293` روی `29815582e93021910505d3a832a0d5eadc0278ce`.
+- Quality run `50799130892` روی HEAD فعلی عمداً در TDD قرمز شد: CLQ-15 و CLQ-16 شکست؛ 20/22 آزمون آداپتر چک موفق. CLQ-15 ثابت کرد تغییر سازمان بعد از flush و قبل از RPC می‌تواند درخواست را به سازمان جدید بفرستد؛ CLQ-16 نسخهٔ query فایل‌های JS را قدیمی تشخیص داد.
+- اصلاح production: هر دو مسیر cheque و voucher اکنون پیش از RPC actor/org را capture می‌کنند و پس از flush همان context را الزام می‌کنند؛ پس از RPC نیز پیش از readback تغییر context را تشخیص می‌دهند. در صورت تغییر سازمان بعد از commit، پیام صریح می‌گوید به سازمان قبلی برگردید و عملیات را تکرار نکنید.
+- Cache-bust: نسخهٔ URL در `index.html` برای `operations.js` و `journal-ui.js` تازه شد.
+- آزمون مرورگر برای تغییر سازمان حین flush در گردش سند اضافه شد؛ CLQ-15 و CLQ-16 باید سبز شوند.
+- بعد از این گیت: اعتبارسنجی Jalali واقعی (leap-day/ماه و روز نامعتبر/مرز Asia/Tehran) و آزمون same-owner duplicate company/fiscal برای `FINORA_COUNTER_SCOPE_AMBIGUOUS`.
 - هیچ Production write، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)

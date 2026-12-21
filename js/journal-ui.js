@@ -219,22 +219,38 @@ async function jeTransitionUi(voucherId,action,reason){
   alert('دروازهٔ سرور گردش سند در دسترس نیست؛ وضعیت محلی تغییر داده نشد.');
   return false;
  }
+ const actorId=currentUser?.id||null;
+ const orgId=currentUser?.organizationId||null;
+ const sameContext=()=>!!currentUser&&currentUser.id===actorId&&(currentUser.organizationId||null)===orgId;
+ if(typeof pullAll!=='function'){
+  alert('بازخوانی داده‌های سرور در دسترس نیست؛ انتقال سند اجرا نشد.');
+  return false;
+ }
  let result;
  try{
   await jeFlushPendingWrites();
+  if(!sameContext())throw new Error('سازمان فعال هنگام ذخیره تغییر کرد؛ انتقال سند اجرا نشد.');
   result=await jeServerTransition(voucherId,action,reason);
   if(!result||result.ok!==true)throw new Error('سرور انتقال وضعیت را تأیید نکرد.');
  }catch(e){
-  alert('اقدام توسط سرور انجام نشد: '+String(e.persian||e.message||e));
+  const detail=sameContext()?String(e.persian||e.message||e):'سازمان فعال هنگام ذخیره تغییر کرد؛ انتقال سند اجرا نشد.';
+  alert('اقدام توسط سرور انجام نشد: '+detail);
   return false;
  }
+ if(!sameContext()){
+  alert('سرور انتقال سند را ثبت کرد، اما سازمان فعال تغییر کرده است. برای بررسی نتیجه به سازمان قبلی برگردید و صفحه را تازه‌سازی کنید؛ انتقال را دوباره اجرا نکنید.');
+  return true;
+ }
  try{
-  if(typeof pullAll==='function')await pullAll();
+  if(!sameContext())throw new Error('سازمان فعال پس از ثبت انتقال تغییر کرد.');
+  await pullAll();
+  if(!sameContext())throw new Error('سازمان فعال هنگام بازخوانی تغییر کرد.');
   refreshAllSurfaces();
   if(typeof renderJournal==='function')renderJournal();
   return true;
  }catch(e){
-  alert('سرور اقدام را تأیید کرد، اما تازه‌سازی داده‌ها ناموفق بود. پیش از تکرار، صفحه را تازه‌سازی کنید.');
+  const detail=sameContext()?String(e.message||e):'سازمان فعال هنگام بازخوانی تغییر کرد.';
+  alert('سرور اقدام را تأیید کرد، اما تازه‌سازی داده‌ها ناموفق بود. پیش از تکرار، صفحه را تازه‌سازی کنید. '+detail);
   return false;
  }
 }

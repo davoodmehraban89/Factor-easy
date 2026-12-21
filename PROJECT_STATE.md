@@ -819,3 +819,13 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - Fiscal follow-up remains: strict Jalali calendar validation and same-owner duplicate company/fiscal counter-scope test.
 - No Production writes, migration push, merge, or deploy.
 
+### 2026-12-21 — Tenant-context race and stale asset URL reproduced
+
+- Test-only commit `2b95a064a021557396a8b4e777ea8a7d454e9e6e` produced an intentional red in Quality run `50799130892`: CLQ-15 and CLQ-16 failed; 20/22 cheque adapter checks passed.
+- CLQ-15 reproduced a tenant-context race: after the pending-write flush changed the active organization, the cheque RPC still ran and readback happened against the new organization. Added the same regression for voucher submission in the real-DOM workflow test.
+- CLQ-16 confirmed `index.html` still referenced stale query versions for `operations.js` and `journal-ui.js`.
+- Production fix: both cheque and voucher transitions capture actor/organization before flush, abort before RPC if the context changed, and check again after RPC before readback. A post-commit context change now produces an explicit "return to previous organization; refresh; do not retry" warning.
+- Bumped asset query versions in `index.html` for both modified JS files.
+- Previous full Quality and Security remain green on parent `29815582e93021910505d3a832a0d5eadc0278ce`; next run must prove CLQ-15/16 and the voucher browser regression green.
+- No Production writes, migration push, merge, or deploy.
+
