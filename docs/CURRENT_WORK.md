@@ -6,22 +6,24 @@
 
 ## ۰. مأموریت فعال موج صفر — آخرین HEAD #382
 
-- آخرین checkpoint کد: `3735b3a1e4914b7a150ab102de43ba39addb2073`؛ برای SHA زنده و وضعیت نهایی به §۲.۲ جاری رجوع شود؛ #382 Draft/HOLD؛ Production بدون تغییر.
-- CI زنجیرهٔ کامل مهاجرت را با ۱۳۵/۱۳۵ اعمال کرد. آزمون واقعی بازگشایی تعدیل سال قبل با خطای قطعی trigger `finora_guard_posted_journal` شکست: تابع بازگشایی موجود مجوز محدود برای posted→draft ندارد. خطا پیش از آزمون توالی ۱،۲،۳ رخ داد؛ آزمون توالی مستقل اضافه شده و منتظر اجراست.
-- PostgREST/JWT: fixture جهت چک از inbound به received اصلاح و حل حساب‌ها به نگاشت واقعی شرکت متصل شد؛ نتیجهٔ exact-head هنوز در حال اجرا. سه blocker باقیمانده در run پیشین: replay سند قطعی در sync سه‌آرگومانی، INSERT رویداد چک تحت RLS، و امکان ویرایش مبلغ چک پیوندخورده از sync سازمانی.
-- آزمون‌های جدید: بازگشایی/بازقطعی‌سازی تعدیل سال قبل با حفظ audit/ref/draft/issue date؛ توالی ۱،۲،۳ و عدم تغییر ledger/counter/source در رد سند ۲؛ و سناریوی کلاینت بدهی ۵۰۰ + چک ۱۰۰. تا سبز شدن CI exact-head، هیچ‌کدام پذیرش‌شده محسوب نمی‌شوند.
-- گام بعد: migration افزایشی محدود برای بازگشایی تحت قفل شمارنده و GUC مقید به voucher+actor، سپس آزمون concurrency دو اتصال مستقل، جداسازی org/company/year، شناسهٔ تکراری بین سازمان‌ها، رد non-owner، و تکمیل چرخه چک در PostgREST/RLS. Production فقط read-only؛ هیچ merge/deploy تا پذیرش مستقل.
+- درخواست مالک در ۲۰۲۶-۱۲-۲۱: بررسی و ادامهٔ ERP فینورا از PR #382؛ گزارش فارسی؛ برای کارهای عادی تأیید مجدد گرفته نشود.
+- HEAD زنده هنگام بازخوانی: `a8d5ead55eed66f50ea7acf24ead8f8a99751c81` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ PR #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `50775819920` شکست در سه Job و Security run `50775819943` موفق (Dependency Review به‌علت شرط اجرا Skip)؛ ریشهٔ سه شکست در §۲.۲ ثبت شده است.
+- هیچ merge، deploy یا Production write انجام نشده است. دستگاه Desktop Commander «Aram» آفلاین است؛ آزمون PostgreSQL/PostgREST واقعی باید از GitHub Actions دورریختنی بیاید.
 
 ## ۱. وضعیت مبنا
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` — #369 و #381 ادغام شده‌اند |
+| `main` | `552816015e3fb76dc7420f92247cacebb2fd0460` |
+| #369 و #381 | ادغام‌شده |
+| #382 | باز، Draft/HOLD؛ HEAD `a8d5ead55eed66f50ea7acf24ead8f8a99751c81` |
+| #370 | باز، Draft؛ head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ merge wholesale ممنوع |
+| #383 | باز، غیر Draft؛ head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382 |
+| Pages | برای این candidate اجرا/تأیید نشده؛ انتشار تا عبور گیت‌ها و بازبینی مستقل ممنوع |
 
-- #382 باز و Draft/HOLD؛ آخرین checkpoint کد `3735b3a1e4914b7a150ab102de43ba39addb2073` روی `fix/voucher-workflow-server-authoritative-main-20261216`؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. وضعیت CI بر اساس HEAD زنده در §۲.۲.
-- #370 باز و Draft، head `40f592a34025681560b66d61b9c26fa11b0d6a48`؛ «Do not merge» تا تطبیق بندبه‌بند. #383 باز و غیر Draft، head `26d58ddd9de625e3dfcfad732914635caca8cdbb`؛ فقط پس از تطبیق مستندات با نتیجه واقعی #382.
-- Pages برای این candidate اجرا/تأیید نشده؛ ادغام و انتشار تا عبور exact-SHA Quality/Security و بازبینی مستقل ممنوع.
-- Supabase Production فقط‌خواندنی: `ACTIVE_HEALTHY`، PostgreSQL `17.11.0.003`، ۸۳ migration اعمال‌شده تا `20261212120733`. شاخه ۱۳۵ فایل migration دارد؛ اشتراک نسخه‌ها ۵۷ و ۷۸ نسخهٔ محلی ثبت‌نشده در Production است. هیچ‌یک در Production اعمال نمی‌شود.
+آخرین snapshot ثبت‌شدهٔ Supabase Production: فقط‌خواندنی، ۸۳ migration تا `20261212120733`. در این ادامه Production دوباره‌خوانی یا تغییر داده نشد؛ این عدد را وضعیت تازهٔ امروز تلقی نکن.
+
 ## ۲. دستور «ادامه» — تنها صف اجرایی
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
@@ -30,13 +32,13 @@
 
 ### ۲.۲ وضعیت اجرایی جاری — ۲۰۲۶-۱۲-۲۱ (جایگزین صف‌های قبلی)
 
-- آخرین SHA کد هنگام ثبت: `3735b3a1e4914b7a150ab102de43ba39addb2073`. #382 همچنان Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. SHA commit مستندات را از HEAD زنده بخوان؛ نتیجه یک SHA را به SHA دیگر تعمیم نده.
-- روی `66e081edf9580167adb4a917f631d3ff44ab581c`، Quality `50774099127`، نصب و tracker هر ۱۳۸ migration، LIFO دو سازمان/شرکت/سال متفاوت، حفظ عطف/موقت، رد حذف مبهم/non-owner، concurrency دو اتصال مستقل PostgreSQL و رد جعل GUC/درج مستقیم رویداد چک موفق شدند. اجرای overall به دلیل fixture تعدیل و fixture ردیف بُعد ناموفق بود.
-- روی `1e3d171a40de4b9b8d7fe6836f4236dcbba7a3ac`، Quality `50774907863`، job `156686472102` موفق: فروش/دفتر/انبار ۲۸/۲۸ و PostgREST/JWT ۱۷/۱۷، شامل ثبت و قطعی‌سازی بدهی ۵۰۰ + چک ۱۰۰ (موقت ۴۰۰/قطعی ۵۰۰، سپس هر دو ۴۰۰)، تطبیق contact/dimension، retry بی‌اثر، sync یکسان no-op و رد تغییر/تولد posted، انتقال مجاز چک و رد عضو فاقد مجوز. این شاهد server/report است؛ آزمون UI با fake-server جداست و نباید به‌عنوان browser→PostgREST واقعی گزارش شود.
-- روی `7c2849bda43d76b713b5453e450c47be582be1cb`، Quality `50775074537`، job `156687192838` هشت error contract جدید را با RPC/trigger واقعی و fault injection صرفاً disposable در زیرتراکنش rollback‌شونده اثبات کرد. LIFO، concurrency و tracker ۱۳۸/۱۳۸ دوباره موفق. شکست باقی‌مانده: آزمون منفی re-review پیام صحیح FINORA_VOUCHER_REVIEW_REQUIRED همراه توضیح فارسی برگرداند و assertion فقط رشته کوتاه را می‌پذیرفت. در `3735b3a1e4914b7a150ab102de43ba39addb2073` تطبیق کد خطا اصلاح شد؛ گیت تضعیف نشد.
-- اصلاح guard حذف چک: reset وضعیت دفتری با همان پیوند و سپس unlink مجاز است، نه تغییر به voucher دیگر. regression واقعی reopen/delete و حفظ وضعیت بانکی و مانده، و حذف مثبت فقط سازمان قابل دسترس با ID یکسان در سازمان دیگر، اضافه شد. نتیجه این تست‌های تازه و rollback همه migrations هنوز نیاز به exact-head CI دارد.
-- §۲.۳ صف جاری: (۱) خواندن HEAD واقعی و Quality/Security و رفع اولین خطای واقعی؛ (۲) تکمیل UI→RPC→ledger و آزمون مرز کبیسه/منطقه زمانی؛ بررسی برخورد شناسه company/fiscal تکراری زیر مالک یکسان (تست فعلی دو مالک/شناسه متفاوت است، اثبات برخورد نیست)؛ (۳) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجه نهایی #382؛ #370 نسخه قدیمی ۹۵۸ خطی، نه merge wholesale؛ #383 شواهد ورود مالک و stamp `763dd5f26471` را حفظ کند اما صف قدیمی overwrite نشود؛ (۴) فقط پس از همه گیت‌ها merge #382، CI main، Release/Pages served stamp، سپس #383. دادهٔ مجیدلو: تطبیق‌نشده، دسترسی scoped معتبر برای داده واقعی اثبات نشده؛ هیچ داده خصوصی در PR ثبت نشد.
-- Production فقط read-only؛ هیچ تبدیل، DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. شمارش قبلی: ۸۳ migration ثبت‌شده، ۵۷ مشترک با ۱۳۵ فایل و ۷۸ ثبت‌نشده؛ شاخه اکنون ۱۳۸ فایل، شمارش drift تازه Production در این بسته بازخوانی نشده. سه migration تازه صرفاً کاندید و rollback دارند.
+- HEAD بررسی‌شده: `a8d5ead55eed66f50ea7acf24ead8f8a99751c81`؛ #382 باز و Draft/HOLD؛ base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. Quality `50775819920` شکست و Security `50775819943` موفق است؛ هیچ PASS کلی ثبت نشده.
+- `sale-ledger-stock-integrity`: گام فروش/دفتر/انبار موفق؛ گام «Verify voucher source gate and private helper over real PostgREST/JWT» شکست. نخستین شکست واقعی در بازگشایی چک: RPC `finora_voucher_return_to_draft` پاسخ 400 با پیام `source record linked to posted/reversed accounting history is immutable` داد. علت ریشه‌ای: `finora_reset_linked_source` برای چک `accountingPostedAt` را حذف می‌کند، اما allowlist تابع `finora_guard_posted_source_records` آن را از مقایسهٔ immutable مستثنا نکرده است. گارد اختصاصی چک از حالت محدود `reopen` عبور می‌کند؛ نقص در گارد عمومی منبع است. اصلاح فقط با migration افزایشی + rollback، نه ویرایش تاریخچهٔ migration.
+- `migration-apply-database`: هر ۱۳۸ migration و tracker CLI با نسبت ۱۳۸/۱۳۸ موفق؛ توالی LIFO، concurrency دو اتصال و آزمون سه نقش سال مالی نیز موفق. شکست rollback مالی ناشی از نشت fixture است: `scripts/voucher-reopen-concurrency.spec.mjs` کاربر/سازمان/permission با قابلیت‌های `review/finalize` را commit می‌کند، اما `finally` فقط trigger و function آزمایشی را حذف می‌کند. در نتیجه rollback نمی‌تواند CHECK قبلی را بدون آن مقادیر بازگرداند. CHECK تضعیف یا دادهٔ محصولی حذف نمی‌شود؛ fixture باید کامل پاک شود.
+- `static-quality`: فقط گیت «Agent start path» شکست؛ ۴۷۹۹ واژه در برابر سقف ۴۵۰۰. خلاصهٔ شروع باید فشرده شود، بدون حذف R01–R19 یا تغییر تاریخچهٔ پروژه.
+- Security: CodeQL و Release Safety موفق؛ Dependency Review به‌دلیل شرط اجرا Skip. دستگاه محلی آفلاین است؛ اجرای DB واقعی فقط در CI دورریختنی.
+- §۲.۳ صف جاری: (۱) regression صریح برای نشت fixture اضافه و قرمز بودنش روی CI ثبت شود؛ (۲) cleanup کامل و assert صفر باقیمانده، سپس migration افزایشی allowlist با rollback و PostgREST/JWT؛ (۳) فشرده‌سازی نقطهٔ شروع و عبور گیت ۴۵۰۰ واژه؛ (۴) ادامهٔ UI→RPC→ledger، مرز کبیسه/منطقه زمانی و برخورد company/fiscal تکراری زیر مالک یکسان؛ (۵) بازبینی مستقل واقعی و تطبیق خط‌به‌خط #370 با نتیجهٔ نهایی #382؛ #383 پس از تطبیق. #382 تا تکمیل همهٔ گیت‌ها Draft/HOLD می‌ماند.
+- Production فقط read-only؛ هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy انجام نشد. شمارش drift Production در این بسته بازخوانی نشده است.
 
 ### ۲.۲ سابقهٔ شروع موج صفر — ۲۰۲۶-۱۲-۲۱ (تاریخی؛ نه صف جاری)
 

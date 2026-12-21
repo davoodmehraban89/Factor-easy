@@ -4,6 +4,14 @@
 > **تاریخچه کامل بدون حذف یک بایت:** [`docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md`](docs/archive/PROJECT_STATE_PRE_MASTER_PHASE0_2026-10-16.md). Blob SHA پیش/پس از آرشیو: `4e8adb5c82b4c7e5d16f26c94cc904ba5774bca6`، ۲۹۰٬۹۱۳ کاراکتر، ۸۰۹ خط؛ برای جزئیات هر فاز/شناسه PR و تصمیم‌های قدیمی به همین سند رجوع شود. آرشیو را بدون درخواست مالک تغییر ندهید.
 
 
+### 2026-12-21 — ادامهٔ موج صفر از HEAD زنده #382 (تشخیص قبل از اصلاح)
+
+- درخواست مالک: «پروژه factor-easy نرم افزار erp فینورا را بررسی و ادامه بده»؛ ادامهٔ کار موج صفر از PR #382، گزارش فارسی و بدون تأیید مجدد برای اقدامات عادی.
+- بازخوانی GitHub: #382 باز و Draft روی `fix/voucher-workflow-server-authoritative-main-20261216`، HEAD `a8d5ead55eed66f50ea7acf24ead8f8a99751c81`، base/main `552816015e3fb76dc7420f92247cacebb2fd0460`. #369 و #381 ادغام‌شده؛ #370 باز/Draft؛ #383 باز/غیر Draft.
+- Quality `50775819920` سه شکست مستقل دارد: بازگشایی چک در PostgREST/JWT به‌علت حذف `accountingPostedAt` در helper و نبود آن در allowlist گارد منبع؛ rollback مالی به‌علت باقی‌ماندن permissionهای `review/finalize` از fixture هم‌زمانی؛ و گیت شروع با ۴۷۹۹ واژه در برابر سقف ۴۵۰۰. Migration apply و tracker هر دو ۱۳۸/۱۳۸ موفق؛ Security `50775819943` موفق و Dependency Review شرطی Skip.
+- تصمیم فنی: گارد منبع فقط با migration افزایشی و rollback اصلاح شود؛ migration تاریخی دست‌کاری نشود. rollback constraint یا قابلیت‌ها تضعیف نشود؛ تست concurrency باید fixtureهای commit‌شده را در teardown حذف کند. متن شروع فشرده می‌شود، اما R01–R19 و سابقه حفظ می‌شوند.
+- مرز اجرا: دستگاه Desktop Commander آفلاین است؛ DB/PostgREST واقعی فقط در GitHub Actions دورریختنی. Production فقط read-only؛ در این بسته هیچ DDL/DML/Auth/RLS/role/grant، merge یا deploy عملیاتی انجام نشده است.
+
 ### 2026-12-21 — مأموریت مالک: تکمیل موج صفر از آخرین HEAD واقعی #382
 
 - درخواست صریح مالک: ادامه از آخرین SHA واقعی #382؛ گزارش فارسی؛ اجرای کامل آزمون‌های ثبت چک، بازگشایی/شماره‌گذاری اسناد، تعدیل سال قبل، حذف tenant-scoped، و تطبیق حساب چک؛ CI دقیق، بازبینی مستقل و انتشار فقط پس از عبور گیت‌ها. برای کار عادی تأیید مجدد گرفته نشود.

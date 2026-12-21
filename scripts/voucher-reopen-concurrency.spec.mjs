@@ -196,3 +196,20 @@ drop trigger if exists zzz_finora_test_delay_reopen_counter on public.finora_vou
 drop function if exists public.finora_test_delay_reopen_counter();
 `);
 }
+
+const fixtureResidue=runPsql(`
+select
+ (select count(*) from public.member_module_permissions where organization_id=${q(org)}::uuid)::text || '|' ||
+ (select count(*) from public.organization_members where organization_id=${q(org)}::uuid)::text || '|' ||
+ (select count(*) from public.records where organization_id=${q(org)}::uuid)::text || '|' ||
+ (select count(*) from public.finora_voucher_events where owner_id=${q(owner)}::uuid and company_id=${q(company)})::text || '|' ||
+ (select count(*) from public.finora_voucher_counters where owner_id=${q(owner)}::uuid and company_id=${q(company)} and fiscal_year=${q(fiscal)})::text || '|' ||
+ (select count(*) from public.finora_company_test_mode where organization_id=${q(org)}::uuid and company_id=${q(company)})::text || '|' ||
+ (select count(*) from public.licenses where organization_id=${q(org)}::uuid)::text || '|' ||
+ (select count(*) from public.organizations where id=${q(org)}::uuid)::text || '|' ||
+ (select count(*) from auth.users where id in (${q(owner)}::uuid,${q(reviewer)}::uuid,${q(finalizer)}::uuid))::text
+`);
+if(fixtureResidue!=='0|0|0|0|0|0|0|0|0') {
+  throw new Error(`disposable concurrency fixture leaked rows after teardown: ${fixtureResidue}`);
+}
+console.log('PASS: voucher reopen concurrency fixture leaves no organization, permission, ledger, counter, event or test-mode rows');
