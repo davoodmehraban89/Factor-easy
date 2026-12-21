@@ -761,7 +761,7 @@ try {
   await db.exec(`
     create or replace function public.finora_post_event(p_event jsonb)
     returns jsonb language sql security invoker set search_path = public
-    as $ select jsonb_build_object('ok',true,'voucherId','NO-SUCH-CHEQUE-VOUCHER') $;
+    as $test$ select jsonb_build_object('ok',true,'voucherId','NO-SUCH-CHEQUE-VOUCHER') $test$;
   `);
   invalidVoucherRegistration = await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
     'select public.finora_cheque_register_draft($1,$2) j',
@@ -786,13 +786,13 @@ check('MU-32','شناسهٔ سند ناموجود از ثبت چک عبور نم
 await putCheque('CHQ-MU-LINK-CONFLICT', 130);
 await db.exec(`
   create or replace function public.finora_test_cheque_source_link_conflict()
-  returns trigger language plpgsql as $
+  returns trigger language plpgsql as $test$
   begin
     if new.collection='cheques' and new.id='CHQ-MU-LINK-CONFLICT' then
       new.data := jsonb_set(new.data,'{journalVoucherId}',to_jsonb('FORGED-LINK'::text),true);
     end if;
     return new;
-  end $;
+  end $test$;
   drop trigger if exists zzzz_finora_test_cheque_source_link_conflict on public.records;
   create trigger zzzz_finora_test_cheque_source_link_conflict
     before update on public.records for each row
