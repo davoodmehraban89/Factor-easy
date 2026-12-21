@@ -17,7 +17,8 @@ begin
   end if;
   select pg_get_functiondef('public.finora_cheque_account_map(uuid,text,text)'::regprocedure) into v_map;
   if position('counterpartyReceivable' in v_map) > 0
-     or position('when ''receivable'' then ''1114''' in v_map) = 0 then
+     or position('1114' in v_map) = 0
+     or position('2111' in v_map) = 0 then
     raise exception 'rollback 131000 did not restore the 060400 account map';
   end if;
   raise notice 'ROLLBACK_OK 20261213100000';
