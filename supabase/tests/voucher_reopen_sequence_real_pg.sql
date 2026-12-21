@@ -60,7 +60,7 @@ begin
 
   perform set_config('request.jwt.claim.sub',v_owner::text,true);
   set local role authenticated;
-  perform public.finora_test_mode_set(v_company,true,'Disposable reopen sequence acceptance test');
+  perform public.finora_test_mode_set(v_org,v_company,true,'Disposable reopen sequence acceptance test');
 
   -- Three real draft->submitted->reviewed->posted vouchers; server assigns all numbers.
   for v_i in 1..3 loop
