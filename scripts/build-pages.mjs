@@ -63,7 +63,13 @@ const recoveryThenCore=/<script src="js\/password-recovery\.js\?v=[^"]+"><\/scri
 if(!recoveryThenCore.test(html))throw new Error('Missing ordered recovery/login entrypoints');
 // Ship the vendored SDK and its consumers atomically: a failed separate SDK
 // request must not leave core.js throwing before login readiness is initialized.
-const authSource=[fs.readFileSync(path.join(out,'vendor','supabase.js'),'utf8'),...['password-recovery','core'].map(name=>fs.readFileSync(path.join(out,'js',name+'.js'),'utf8'))].join('\n;\n');
+// The build stamp is already in the HTML; do not make its separate request
+// a parser barrier. Bundle incident handling with the already-preloaded Auth
+// entrypoint, preserving the original order and independent diagnostics.
+const stampFromMeta="window.FinoraBuildStamp=document.querySelector('meta[name=finora-build]')?.content||'';";
+const authSource=[stampFromMeta,fs.readFileSync(path.join(out,'js','login-incident.js'),'utf8'),fs.readFileSync(path.join(out,'vendor','supabase.js'),'utf8'),...['password-recovery','core'].map(name=>fs.readFileSync(path.join(out,'js',name+'.js'),'utf8'))].join('\n;\n');
+html=html.replace(/<script src="js\/build-stamp\.js"><\/script>\s*/i,'')
+  .replace(/<script src="js\/login-incident\.js\?v=[^"]+"><\/script>\s*/i,'');
 if(!html.includes('<script src="vendor/supabase.js"></script>'))throw new Error('Missing canonical self-hosted Auth SDK');
 html=html.replace('<script src="vendor/supabase.js"></script>','');
 new vm.Script(authSource,{filename:'core.js'});
@@ -83,6 +89,9 @@ const generated=`// Generated at build time from legacy static inline event attr
 // Static handler IDs follow DOM order, so a new page must not reuse old bindings.
 const handlersHash=createHash('sha256').update(generated).digest('hex').slice(0,16);
 html=html.replace('src="js/generated-event-handlers.js"','src="js/generated-event-handlers.js?v='+handlersHash+'"');
+// The CSP-safe handlers are required before core runs. Fetch them in parallel
+// with the core rather than discovering them behind unrelated requests.
+html=html.replace('</head>','<link rel="preload" as="script" fetchpriority="high" href="js/generated-event-handlers.js?v='+handlersHash+'" />\n</head>');
 
 const dynamic=`// CSP-safe dispatcher for simple handlers emitted by runtime renderers.\n(function(){\n  const events=['click','change','input','submit','blur','focus','keydown','keyup'];\n  function split(text,separator){\n    const out=[];let cur='',quote='',escape=false;\n    for(const ch of text){\n      if(escape){cur+=ch;escape=false;continue;}\n      if(ch==='\\\\'){cur+=ch;escape=true;continue;}\n      if(quote){cur+=ch;if(ch===quote)quote='';continue;}\n      if(ch==='\\"'||ch==="'"){quote=ch;cur+=ch;continue;}\n      if(ch===separator){if(cur.trim())out.push(cur.trim());cur='';continue;}\n      cur+=ch;\n    }\n    if(cur.trim())out.push(cur.trim());\n    return out;\n  }\n  function arg(token,el,event){\n    if(token==='')return undefined;\n    if((token[0]==="'"&&token.at(-1)==="'")||(token[0]==='\\"'&&token.at(-1)==='\\"'))return token.slice(1,-1).replace(/\\\\(['\\"\\\\])/g,'$1');\n    if(token==='this')return el;if(token==='event')return event;if(token==='this.value')return el.value;if(token==='this.checked')return el.checked;if(token==='event.target.value')return event.target?.value;\n    if(token==='true')return true;if(token==='false')return false;if(token==='null')return null;if(token==='undefined')return undefined;\n    if(/^-?\\d+(?:\\.\\d+)?$/.test(token))return Number(token);\n    throw new Error('Unsupported CSP-safe handler argument: '+token);\n  }\n  function invokeOne(statement,el,event){\n    const raw=String(statement||'').trim();if(raw==='return false')return false;if(raw==='return true')return true;\n    const text=raw.replace(/^return\\s+/,'');\n    const assign=text.match(/^([A-Za-z_$][\\w$]*)\\[(\\d+)\\]\\.([A-Za-z_$][\\w$]*)=(this\\.(?:value|checked))$/);\n    if(assign){const target=window[assign[1]]?.[Number(assign[2])];if(!target)throw new Error('Missing CSP-safe assignment target: '+assign[1]+'['+assign[2]+']');target[assign[3]]=assign[4]==='this.checked'?el.checked:el.value;return target[assign[3]];}\n    const m=text.match(/^((?:window\\.)?[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)\\s*\\((.*)\\)$/);\n    if(!m)throw new Error('Unsupported CSP-safe handler: '+text);\n    const parts=m[1].replace(/^window\\./,'').split('.');let owner=window;\n    for(let i=0;i<parts.length-1;i++)owner=owner?.[parts[i]];\n    const fn=owner?.[parts.at(-1)];if(typeof fn!=='function')throw new Error('Missing CSP-safe handler function: '+m[1]);\n    return fn.apply(el,split(m[2],',').map(x=>arg(x,el,event)));\n  }\n  function invoke(expression,el,event){let result;for(const statement of split(String(expression||''),';')){result=invokeOne(statement,el,event);if(result===false)break;}return result;}\n  for(const type of events){\n    document.addEventListener(type,function(event){\n      const el=event.target?.closest?.('[data-finora-dynamic-'+type+']');if(!el)return;\n      const result=invoke(el.getAttribute('data-finora-dynamic-'+type),el,event);\n      if(result===false){event.preventDefault();event.stopPropagation();}\n    },type==='blur'||type==='focus');\n  }\n})();\n`;
 
@@ -113,7 +122,7 @@ const bundleHash=createHash('sha256').update(bundle).digest('hex').slice(0,16);
 fs.writeFileSync(path.join(out,'js','finora-extension-bundle.js'),bundle);
 // Fetch while the parser loads core groups; bootstrap still executes the
 // extensions in dependency order after the workspace sources are available.
-html=html.replace('</head>','<link rel="preload" as="script" href="js/finora-extension-bundle.js?v='+bundleHash+'" />\n</head>');
+html=html.replace(authEntrypoint,tag=>tag+'\n<link rel="preload" as="script" fetchpriority="low" href="js/finora-extension-bundle.js?v='+bundleHash+'" />');
 const marker='const FINORA_EXTENSION_BUNDLE_URL=null;';
 if(!originalBootstrap.includes(marker))throw new Error('Missing bundle loader feature flag');
 fs.writeFileSync(bootstrapPath,originalBootstrap.replace(marker,
@@ -131,7 +140,7 @@ fs.writeFileSync(path.join(out,'js','generated-dynamic-handlers.js'),dynamic);
 // شناسهٔ ساخت: «گزارش ورود» باید بتواند بگوید کاربر کدام نسخه را دیده است.
 // از خود هش بایل‌های ساخته‌شده ساخته می‌شود و در دو جا می‌نشیند:
 //   • متاتگ finora-build در <head> (قابل خواندن از صفحهٔ منتشرشده)
-//   • فایل js/build-stamp.js که «گزارش ورود» می‌خواند.
+//   • فایل js/build-stamp.js برای سازگاری با ابزار بررسی؛ ورود از متاتگ می‌خواند.
 // مقدار پیش‌فرض صریح «نامشخص» است؛ اگر این جای‌گذاری انجام نشود، آزمون
 // گزارش ورود شکست می‌خورد (نه اینکه بی‌صدا «نامشخص» سبز شود).
 // متاتگ در سورس با مقدار «dev» هست؛ همین‌جا با هش واقعی جای‌گذاری می‌شود.

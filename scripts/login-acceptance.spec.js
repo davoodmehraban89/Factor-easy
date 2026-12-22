@@ -264,7 +264,18 @@ test('A6 — پاسخ دیررس تلاش اول هویت، شرکت و پیام
 });
 
 test('A7 — شکست دانلود login-incident.js + نشست معلق: مسیر پشتیبان پایان مشخص و تلاش دوباره دارد', async ({page}) => {
-  await page.route('**/js/login-incident.js*', r => r.abort('failed'));
+  // Pages ships the incident layer atomically inside core.js. Keep testing
+  // the legacy fallback by removing that exact module from the served bundle
+  // in this fixture only; never weaken the actual production bundle.
+  const incidentResponse=await page.request.get(new URL('js/login-incident.js',BASE).href);
+  expect(incidentResponse.ok()).toBe(true);
+  const incident=await incidentResponse.text();
+  await page.route('**/js/core.js*',async route=>{
+    const response=await route.fetch();
+    const body=await response.text();
+    expect(body.split(incident).length).toBe(2);
+    await route.fulfill({response,body:body.replace(incident,'')});
+  });
   const opts={tokenFailure:'invalid'};
   const state=await installSupabase(page,opts);
   page.on('dialog',d=>d.dismiss());

@@ -420,3 +420,25 @@ test('a stalled optional CDN cannot hold the public page load event',async({page
     await expect.poll(()=>requests.some(url=>url.includes('Vazirmatn-FD-font-face.css'))).toBe(true);
   }finally{release();}
 });
+
+
+test('Pages login is independent of standalone stamp and incident downloads',async({page})=>{
+  await syntheticLogin(page);
+  const legacy=[];
+  await page.route('**/js/{build-stamp,login-incident}.js*',async route=>{
+    legacy.push(route.request().url());
+    await route.abort('failed');
+  });
+  const asset=await holdBundle(page,'accounting');
+  await page.goto(BASE,{waitUntil:'commit'});
+  await asset.requested;
+  await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:2500});
+  expect(await page.evaluate(()=>({
+    incident:!!window.finoraLoginAttempts,
+    stamp:window.FinoraBuildStamp,
+    meta:document.querySelector('meta[name="finora-build"]').content
+  }))).toEqual({incident:true,stamp:expect.stringMatching(/^[a-f0-9]{12}$/),meta:expect.stringMatching(/^[a-f0-9]{12}$/)});
+  expect(await page.evaluate(()=>window.FinoraBuildStamp===document.querySelector('meta[name="finora-build"]').content)).toBe(true);
+  expect(legacy).toEqual([]);
+  asset.release();
+});

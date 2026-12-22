@@ -39,6 +39,9 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
+**P0 — 2026-12-22، نقص ورود واقعی روی آرام (شاخه مستقل hotfix/login-parser-barrier-20261222):** فرم پس از ۲۰ ثانیه غیرفعال؛ دریافت core موفق ولی parser منتظر build-stamp.js به مدت ۲۰٫۰۵ ثانیه؛ extension preload قطع اتصال. اصلاح build-only: حذف درخواست مستقل stamp و incident، stamp از meta، incident داخل core، preload اولویت‌دار handler و انتقال preload ERP پس از core. build c4fcdd6840a5، آزمون محلی ۵/۵ و ۸/۸، مجموعه ۴۰/۴۱ و بازآزمون A7 اصلاح‌شده ۱/۱. اولین اقدام: CI روی SHA دقیق شاخه، بازبینی و در صورت سبز انتشار مجاز و بازآزمون دامنه زنده در آرام؛ ورود حساب واقعی هنوز تأیید نشده. سایر صف‌ها و PR #382 حفظ شوند.
+
+
 | مورد | وضعیت | شرط بسته‌شدن |
 |---|---|---|
 | Phase 1 — Voucher RPC Security | 🔴 فعال و BLOCKED؛ کار باید ادامه یابد | بستن blockerهای گزارش ایجنت: CLI/tracker و duplicate version، rollback واقعی Migration، PostgREST/JWT با snapshot/cleanup، Browser، security caller/tenant/search_path، concurrency و بازبینی مستقل |

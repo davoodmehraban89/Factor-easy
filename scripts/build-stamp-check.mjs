@@ -27,9 +27,10 @@ check('BST-1', 'متاتگ finora-build در خروجی Pages وجود دارد 
   /^[0-9a-f]{12}$/.test(meta), 'meta=' + meta);
 check('BST-2', 'js/build-stamp.js همان شناسه را به صفحه می‌دهد',
   stamp.length === 12 && stamp === meta, 'stamp=' + stamp);
-check('BST-3', 'صفحه build-stamp.js را پیش از login-incident بارگذاری می‌کند',
-  indexHtml.indexOf('js/build-stamp.js') > -1 &&
-  indexHtml.indexOf('js/build-stamp.js') < indexHtml.indexOf('js/login-incident.js'));
+check('BST-3', 'Published login reads the HTML build stamp without a separate blocking script',
+  !/<script[^>]+src="js\/build-stamp\.js"/i.test(indexHtml) &&
+  !/<script[^>]+src="js\/login-incident\.js/i.test(indexHtml) &&
+  fs.readFileSync(path.join(site,'js','core.js'),'utf8').includes("window.FinoraBuildStamp=document.querySelector('meta[name=finora-build]')"));
 
 const h = createHash('sha256');
 let missing = 0;
