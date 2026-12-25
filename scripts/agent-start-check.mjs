@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {execSync} from 'node:child_process';
+import {AS05_MAX_BEHIND, evaluateAs05Behind} from './agent-start-check-policy.mjs';
 
 const root = process.cwd();
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -91,8 +92,9 @@ if (inHistory) {
     `claimed=${claimedSha} ancestor=${isAncestor}`);
   const behindRaw = tip ? git(`git rev-list --count ${claimedSha}..${tip}`) : null;
   const behind = behindRaw === null ? null : Number(behindRaw);
-  check('AS-05', 'مرجع کار جاری بیش از ۲ commit از main عقب نیست', behind !== null && behind <= 2,
-    `behind=${behindRaw === null ? 'نامعلوم' : behind}`);
+  const policy = evaluateAs05Behind(behind);
+  check('AS-05', `مرجع کار جاری بیش از ${AS05_MAX_BEHIND} commit از main عقب نیست (پنجرهٔ کنترل‌شده با refresh ثبت‌شده)`, policy.ok,
+    `behind=${behindRaw === null ? 'نامعلوم' : behind} limit=${AS05_MAX_BEHIND}`);
 } else {
   check('AS-04', 'SHA مرجع، جدِ origin/main است', false, 'SHA قابل بررسی نبود');
   check('AS-05', 'مرجع کار جاری بیش از ۲ commit از main عقب نیست', false, 'SHA قابل بررسی نبود');
