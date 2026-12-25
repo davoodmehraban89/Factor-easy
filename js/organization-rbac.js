@@ -290,6 +290,7 @@ function ensureOrgAccessButton(){
 window.refreshFinoraOrganizationAccessButton=ensureOrgAccessButton;
 const baseEnterAppOrg=enterApp;
 enterApp=async function(authUser,options){const r=await baseEnterAppOrg(authUser,options);ensureOrgAccessButton();return r};
+// FINORA_ORGANIZATION_CONTEXT_READY_V2: cache-bust the production bundle when this contract changes.
 // Signal only after the full organization module and its account wrapper exist.
 window.finoraMarkOrganizationContextReady?.();
 })();
