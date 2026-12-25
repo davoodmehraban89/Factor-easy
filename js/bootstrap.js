@@ -78,13 +78,18 @@ window.addEventListener('DOMContentLoaded',async()=>{
   const sources=FINORA_EXTENSION_BUNDLE_URL?[FINORA_EXTENSION_BUNDLE_URL]:FINORA_EXTENSION_SCRIPTS;
   const results=await Promise.allSettled(sources.map(finoraLoadScript));
   const failed=results.flatMap((r,i)=>r.status==='rejected'?[sources[i]]:[]);
+  // A downloaded bundle is not ready unless the organization adapter actually
+  // executed its final readiness marker. Script onload alone cannot prove this.
+  const organizationContextReady=window.FinoraOrganizationContextReadyState==='ready';
+  if(!organizationContextReady)failed.push('organization-context-readiness-marker');
   Object.assign(window.FinoraStartupStatus,{
     extensionCount:FINORA_EXTENSION_SCRIPTS.length,
     failedExtensionCount:FINORA_EXTENSION_BUNDLE_URL&&failed.length?FINORA_EXTENSION_SCRIPTS.length:failed.length,
     extensionBundle:!!FINORA_EXTENSION_BUNDLE_URL,
     extensionLoadMs:Math.round(performance.now()-started),
     extensionRetryEnabled:true,
-    extensionsReady:true
+    extensionsReady:true,
+    organizationContextReady
   });
   // سنجش تفکیکی: پایان بارگذاری اجزا، یک مرحلهٔ مسیر ورود است.
   if(typeof window.finoraRecordLoginStage==='function')

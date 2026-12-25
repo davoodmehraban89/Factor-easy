@@ -117,6 +117,12 @@ const bundleParts=extensionFiles.map(src=>{
   return '\n;\n'+fs.readFileSync(sourcePath,'utf8')+'\n;\n';
 });
 const bundle='// Bundled local Finora extensions, original dependency order.\n'+bundleParts.join('');
+// Fail the production build if the organization adapter's readiness contract
+// is absent or duplicated; otherwise login waits 45 seconds on a promise that
+// can never resolve even though the bundle request itself loaded successfully.
+const organizationReadyMarker='window.finoraMarkOrganizationContextReady?.();';
+if(bundle.split(organizationReadyMarker).length!==2)
+  throw new Error('Invalid organization readiness contract in extension bundle');
 new vm.Script(bundle,{filename:'finora-extension-bundle.js'});
 const bundleHash=createHash('sha256').update(bundle).digest('hex').slice(0,16);
 fs.writeFileSync(path.join(out,'js','finora-extension-bundle.js'),bundle);
