@@ -54,3 +54,25 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify the deployed login bundle, not just the artifact
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          site="${SITE_URL%/}"
+          expected_stamp="$(sed -n 's/.*FinoraBuildStamp="\([^"]*\)".*/\1/p' _site/js/build-stamp.js)"
+          test -n "$expected_stamp" || { echo '::error::Build stamp missing from artifact'; exit 1; }
+          live_stamp=""
+          for attempt in $(seq 1 12); do
+            live_stamp="$(curl -fsS "$site/js/build-stamp.js" | sed -n 's/.*FinoraBuildStamp="\([^"]*\)".*/\1/p' || true)"
+            [ "$live_stamp" = "$expected_stamp" ] && break
+            sleep 10
+          done
+          test "$live_stamp" = "$expected_stamp" || { echo "::error::Public build stamp mismatch: expected $expected_stamp, got $live_stamp"; exit 1; }
+          bootstrap="$(curl -fsS "$site/js/bootstrap.js")"
+          bundle_path="$(printf '%s' "$bootstrap" | sed -n 's/.*const FINORA_EXTENSION_BUNDLE_URL="\([^"]*\)";.*/\1/p')"
+          test -n "$bundle_path" || { echo '::error::Public bootstrap has no bundled extension URL'; exit 1; }
+          bundle="$(curl -fsS "$site/$bundle_path")"
+          printf '%s' "$bundle" | grep -Fq 'window.finoraMarkOrganizationContextReady();' || { echo '::error::Public extension bundle is missing the organization readiness marker'; exit 1; }
+          printf '%s' "$bundle" | grep -Fq 'FINORA_ORGANIZATION_CONTEXT_READY_V2' || { echo '::error::Public extension bundle has an unexpected organization module version'; exit 1; }
+          echo "Public Pages verified: build=$live_stamp bundle=$bundle_path organization-readiness=present"
