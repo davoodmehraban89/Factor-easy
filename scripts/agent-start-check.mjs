@@ -97,7 +97,7 @@ if (inHistory) {
     `behind=${behindRaw === null ? 'نامعلوم' : behind} limit=${AS05_MAX_BEHIND}`);
 } else {
   check('AS-04', 'SHA مرجع، جدِ origin/main است', false, 'SHA قابل بررسی نبود');
-  check('AS-05', 'مرجع کار جاری بیش از ۲ commit از main عقب نیست', false, 'SHA قابل بررسی نبود');
+  check('AS-05', `مرجع کار جاری بیش از ${AS05_MAX_BEHIND} commit از main عقب نیست`, false, 'SHA قابل بررسی نبود');
 }
 
 // AS-05 — شناسهٔ یکتای قواعد و سند پشتیبان موجود.
