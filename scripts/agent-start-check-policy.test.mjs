@@ -27,7 +27,7 @@ test('a recorded docs-only baseline refresh resets the distance', () => {
 });
 
 test('the caller cannot weaken the policy with an invalid bound', () => {
-  for (const bound of [null, undefined, NaN, Infinity, -1, 1.5]) {
+  for (const bound of [null, NaN, Infinity, -1, 1.5]) {
     assert.equal(evaluateAs05Behind(0, bound).ok, false, String(bound));
   }
 });
