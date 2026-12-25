@@ -71,8 +71,13 @@ window.FinoraAppAssetsReady.catch(()=>{});
 // The account entitlement lookup MUST NOT race the organization module's
 // fetchCurrentUser wrapper. Do not stall the separate interactive login form.
 let finoraOrganizationContextResolve;
+window.FinoraOrganizationContextReadyState='pending';
 window.FinoraOrganizationContextReady=new Promise(resolve=>{finoraOrganizationContextResolve=resolve;});
-window.finoraMarkOrganizationContextReady=()=>finoraOrganizationContextResolve();
+window.finoraMarkOrganizationContextReady=()=>{
+  if(window.FinoraOrganizationContextReadyState==='ready')return;
+  window.FinoraOrganizationContextReadyState='ready';
+  finoraOrganizationContextResolve();
+};
 window.finoraMarkAppAssetsReady=()=>finoraAppAssetsResolve();
 window.finoraMarkAppAssetsFailed=()=>finoraAppAssetsReject(new Error('FINORA_APP_ASSETS_UNAVAILABLE'));
 
