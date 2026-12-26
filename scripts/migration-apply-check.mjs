@@ -256,6 +256,18 @@ for (const file of files) {
   failures.push({ file, detail: (result.stderr || result.stdout || '').split('\\n').filter(Boolean).slice(0, 4).join(' | ') });
 }
 
+// Exercise the final post-migration SECURITY DEFINER surface, not only the
+// earlier PGlite workflow snapshot. The SQL test runs in this same disposable DB.
+const licenseGuard = psql(['-f', 'supabase/tests/voucher_workflow_license_guard_real_pg.sql']);
+if (licenseGuard.status !== 0) {
+  failures.push({
+    file: 'voucher workflow active-license RPC guard',
+    detail: (licenseGuard.stderr || licenseGuard.stdout || '').split('\\n').filter(Boolean).slice(0, 8).join(' | ')
+  });
+} else {
+  console.log('PASS: privileged accounting writes remain blocked after license expiry; read-only queue remains available.');
+}
+
 // شمارش واقعی اثر مهاجرت‌ها، نه ادعای فایل‌ها.
 const count = psql(['-tAc', `select count(*) from information_schema.tables where table_schema='public'`]);
 const funcs = psql(['-tAc', `select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private')`]);
