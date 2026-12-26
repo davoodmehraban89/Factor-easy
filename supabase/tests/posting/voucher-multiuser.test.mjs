@@ -99,7 +99,7 @@ async function boot() {
     `insert into public.member_module_permissions(id,organization_id,member_id,module_key,capabilities)
      values($1,$2,$3,'accounting',$4::text[]) on conflict do nothing`, [mid + '-acc', ORG, mid, caps]);
   // سه نقش با اختیارات اختصاصیِ فاز ۲ (نه approve/configure عمومی)
-  const mp = await member('bbbbbbbb-0000-4000-8000-000000000001', PREPARER);
+  const mp = await member('bbbbbbbb-0000-4000-8000-000000000001', PREPARER, true);
   const mr = await member('bbbbbbbb-0000-4000-8000-000000000002', REVIEWER);
   const mf = await member('bbbbbbbb-0000-4000-8000-000000000003', FINALIZER);
   const mo = await member('bbbbbbbb-0000-4000-8000-000000000004', OUTSIDER);
