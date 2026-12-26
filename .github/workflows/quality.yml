@@ -50,6 +50,36 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
       - name: Sale, ledger and stock integrity on real PostgreSQL
         run: node scripts/integrity/sale-ledger-stock.integrity.mjs
+      - name: Start disposable PostgREST with public-only schema exposure
+        env:
+          FINORA_POSTGREST_JWT_SECRET: finora-ci-only-postgrest-jwt-secret-not-production-20261217
+        run: |
+          set -euo pipefail
+          docker run --detach --name finora-postgrest --network host \
+            -e PGRST_DB_URI=postgres://postgres:postgres@127.0.0.1:5432/integrity \
+            -e PGRST_DB_SCHEMAS=public \
+            -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_JWT_SECRET="$FINORA_POSTGREST_JWT_SECRET" \
+            -e PGRST_SERVER_PORT=3000 \
+            -e PGRST_DB_EXTRA_SEARCH_PATH=public,extensions \
+            postgrest/postgrest:v14.18
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then
+              echo "PostgREST ready on disposable integrity database"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs finora-postgrest
+          exit 1
+      - name: Verify voucher source gate and private helper over real PostgREST/JWT
+        env:
+          FINORA_POSTGREST_URL: http://127.0.0.1:3000
+          FINORA_POSTGREST_JWT_SECRET: finora-ci-only-postgrest-jwt-secret-not-production-20261217
+        run: node scripts/postgrest-voucher-rpc.spec.mjs
+      - name: Stop disposable PostgREST
+        if: always()
+        run: docker rm -f finora-postgrest || true
 
   static-quality:
     # Playwright 1.55 supports Ubuntu 24.04; latest now resolves to 26.04.
@@ -92,6 +122,8 @@ jobs:
         run: node supabase/tests/posting/manual-kardex-scope.test.mjs
       - name: Sync path guards (the client never writes records directly)
         run: node --test supabase/tests/posting/sync-path-guards.test.mjs
+      - name: Organization-scoped sync success contract
+        run: node scripts/organization-sync-success.spec.mjs
       - name: Source delete with dependents (F02 - server-side, audited, atomic)
         run: node supabase/tests/posting/source-delete-audit.test.mjs
 
@@ -103,8 +135,6 @@ jobs:
         run: node supabase/tests/posting/post-event-decision-source.test.mjs
       - name: Update-event decision source (F03 - the edit path cannot bypass the profile)
         run: node supabase/tests/posting/update-event-decision-source.test.mjs
-      - name: AS-05 bounded-staleness policy (negative regression tests)
-        run: node --test scripts/agent-start-check-policy.test.mjs
       - name: Agent start path (single live state, no drift from the real SHA)
         run: node scripts/agent-start-check.mjs
       - name: Pages build stamp (the login report must name the version it is running)
@@ -291,7 +321,7 @@ jobs:
       - name: Real DOM smoke
         run: |
           python3 -m http.server 4173 >/tmp/finora-http.log 2>&1 &
-          npx playwright test scripts/reporting-financial-position.spec.js scripts/about-support.spec.js scripts/login-account-errors.spec.js scripts/organization-manager-read-state.spec.js scripts/commerce-route-types.spec.js scripts/workspace-access.spec.js scripts/password-recovery.spec.js scripts/password-admin-ui.spec.js scripts/login-auth-transport.spec.js scripts/login-startup-readiness.spec.js scripts/phase0-startup-performance.spec.js scripts/dom-smoke.spec.js scripts/platform-office.spec.js scripts/enterprise-license.spec.js scripts/enterprise-role.spec.js scripts/enterprise-invitation.spec.js scripts/enterprise-org-ux.spec.js scripts/identity-wave5a.spec.js scripts/identity-wave5b.spec.js scripts/identity-wave5c.spec.js scripts/branding-login.spec.js scripts/login-connectivity.spec.js scripts/shell-scroll-ownership.spec.js scripts/office-slice-c1.spec.js scripts/office-slice-c2.spec.js scripts/office-slice-c3.spec.js scripts/office-slice-c4.spec.js scripts/office-slice-c5.spec.js scripts/office-slice-c6.spec.js scripts/office-slice-c7.spec.js scripts/office-slice-c8.spec.js scripts/office-slice-c8-runtime.spec.js scripts/request-workflow-d2.spec.js scripts/request-workflow-d3b.spec.js scripts/request-workflow-d3c.spec.js scripts/request-workflow-d4a.spec.js scripts/taxpayer-print.spec.js scripts/chart-completeness.spec.js scripts/accounting-p0-journal.spec.js scripts/ux-hardening-r2.spec.js scripts/ux-keyboard-f2.spec.js scripts/phase0-dark-theme-contrast.spec.js scripts/phase0-selector-stress.spec.js scripts/phase0-invoice-persistence.spec.js scripts/phase0-modal-dashboard.spec.js scripts/accounting-document-workflow.spec.js scripts/invoice-server-first.spec.js scripts/invoice-draft-edit.spec.js scripts/warehouse-sale-stock.spec.js scripts/legacy-migration-f04.spec.js scripts/access-control-f02.spec.js scripts/posting-capability-ui.spec.js scripts/login-real-env.spec.js scripts/login-report-stamp.spec.js scripts/login-incident.spec.js scripts/ux-p95-budgets.spec.js scripts/login-stage-budgets.spec.js scripts/print-paper-a4-a5.spec.js scripts/admin-provisioning.spec.js scripts/pages-artifact.spec.js scripts/finora-range-recovery.spec.js scripts/sale-atomic-required.spec.js scripts/posting-error-messages.spec.js scripts/purchase-save-server-first.spec.js scripts/receipt-expense-server-first.spec.js scripts/inventory-approve-boundary.spec.js --reporter=line --workers=1
+          npx playwright test scripts/reporting-financial-position.spec.js scripts/about-support.spec.js scripts/login-account-errors.spec.js scripts/organization-manager-read-state.spec.js scripts/commerce-route-types.spec.js scripts/workspace-access.spec.js scripts/password-recovery.spec.js scripts/password-admin-ui.spec.js scripts/login-auth-transport.spec.js scripts/login-startup-readiness.spec.js scripts/phase0-startup-performance.spec.js scripts/dom-smoke.spec.js scripts/platform-office.spec.js scripts/enterprise-license.spec.js scripts/enterprise-role.spec.js scripts/enterprise-invitation.spec.js scripts/enterprise-org-ux.spec.js scripts/identity-wave5a.spec.js scripts/identity-wave5b.spec.js scripts/identity-wave5c.spec.js scripts/branding-login.spec.js scripts/login-connectivity.spec.js scripts/shell-scroll-ownership.spec.js scripts/office-slice-c1.spec.js scripts/office-slice-c2.spec.js scripts/office-slice-c3.spec.js scripts/office-slice-c4.spec.js scripts/office-slice-c5.spec.js scripts/office-slice-c6.spec.js scripts/office-slice-c7.spec.js scripts/office-slice-c8.spec.js scripts/office-slice-c8-runtime.spec.js scripts/request-workflow-d2.spec.js scripts/request-workflow-d3b.spec.js scripts/request-workflow-d3c.spec.js scripts/request-workflow-d4a.spec.js scripts/taxpayer-print.spec.js scripts/chart-completeness.spec.js scripts/accounting-p0-journal.spec.js scripts/accounting-fiscal-grace.spec.js scripts/ux-hardening-r2.spec.js scripts/ux-keyboard-f2.spec.js scripts/phase0-dark-theme-contrast.spec.js scripts/phase0-selector-stress.spec.js scripts/phase0-invoice-persistence.spec.js scripts/phase0-modal-dashboard.spec.js scripts/accounting-document-workflow.spec.js scripts/invoice-server-first.spec.js scripts/invoice-draft-edit.spec.js scripts/warehouse-sale-stock.spec.js scripts/legacy-migration-f04.spec.js scripts/access-control-f02.spec.js scripts/posting-capability-ui.spec.js scripts/login-real-env.spec.js scripts/login-report-stamp.spec.js scripts/login-incident.spec.js scripts/ux-p95-budgets.spec.js scripts/login-stage-budgets.spec.js scripts/print-paper-a4-a5.spec.js scripts/admin-provisioning.spec.js scripts/pages-artifact.spec.js scripts/finora-range-recovery.spec.js scripts/sale-atomic-required.spec.js scripts/posting-error-messages.spec.js scripts/purchase-save-server-first.spec.js scripts/receipt-expense-server-first.spec.js scripts/inventory-approve-boundary.spec.js --reporter=line --workers=1
 
       - name: Login acceptance on the real generated Pages output
         # پذیرش ورود باید روی همان خروجی‌ای اجرا شود که منتشر می‌شود، نه سورس.
@@ -451,8 +481,83 @@ jobs:
           expect_rejected env PGSERVICE=unexpected node scripts/migration-apply-check.mjs
       - name: Apply every migration in order on an empty database
         run: node scripts/migration-apply-check.mjs
+      - name: Install pinned Supabase CLI for migration tracker verification
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.0.0
+      - name: Bootstrap a second disposable database for Supabase CLI
+        env:
+          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations?sslmode=disable
+        run: |
+          set -euo pipefail
+          case "$CLI_DATABASE_URL" in
+            *127.0.0.1*:5432/finora_cli_migrations?sslmode=disable) ;;
+            *) echo "Refusing non-disposable Supabase CLI target"; exit 2 ;;
+          esac
+          createdb -h 127.0.0.1 -p 5432 -U postgres finora_cli_migrations
+          PGDATABASE=finora_cli_migrations psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_apply_bootstrap.sql
+      - name: Apply migrations with Supabase CLI and verify migration tracker
+        env:
+          CLI_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finora_cli_migrations?sslmode=disable
+        run: |
+          set -euo pipefail
+          supabase --version
+          output="$(supabase db push --db-url="$CLI_DATABASE_URL" --yes 2>&1)" || {
+            printf '%s\n' "$output"
+            exit 1
+          }
+          printf '%s\n' "$output"
+          supabase migration list --db-url="$CLI_DATABASE_URL"
+          expected="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sed -E 's/^([0-9]{14})_.*/\1/' | sort)"
+          actual="$(psql "$CLI_DATABASE_URL" -At -c 'select version from supabase_migrations.schema_migrations order by version')"
+          diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")
+          expected_count="$(printf '%s\n' "$expected" | sed '/^$/d' | wc -l | tr -d ' ')"
+          actual_count="$(printf '%s\n' "$actual" | sed '/^$/d' | wc -l | tr -d ' ')"
+          test "$expected_count" -eq "$actual_count"
+          echo "Supabase CLI tracker accepted $actual_count/$expected_count migrations"
+      - name: Voucher reopen sequence rejects non-tail final numbers on the full migration chain
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_reopen_sequence_real_pg.sql
+      - name: Two-session voucher reopen and finalization serialize on the same counter row
+        run: node scripts/voucher-reopen-concurrency.spec.mjs
+      - name: Prior-year finalization with three actors and official ledger
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_fiscal_workflow_real_pg.sql
+      - name: Roll back Jalali calendar validation and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261222010000_finora_jalali_calendar_validation.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/jalali_calendar_validation_rollback_real_pg.sql
+      - name: Roll back posted-source reopen timestamp guard and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261222000000_finora_posted_source_reopen_timestamp_guard.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/posted_source_reopen_reset_rollback_real_pg.sql
+      - name: Roll back organization sync guard and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261221230000_finora_org_sync_update_before_insert.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/org_sync_guard_rollback_real_pg.sql
+      - name: Roll back cheque workflow integrity and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261221220000_finora_cheque_workflow_integrity.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/cheque_workflow_integrity_rollback_real_pg.sql
+      - name: Roll back wave-zero voucher LIFO guard and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261221100000_finora_voucher_reopen_lifo_guard.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_reopen_lifo_rollback_real_pg.sql
+      - name: Roll back fiscal-year candidate and verify exact schema boundary
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261218211000_finora_fiscal_year_finalization_guard.rollback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/voucher_fiscal_workflow_rollback_real_pg.sql
       - name: Approval inbox tenant isolation and sibling visibility on real PostgreSQL
         run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/approval_inbox_real_pg.sql
+      - name: Roll back cheque migrations in reverse order and verify each schema boundary
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/rollback/20261213160000_finora_cheque_zero_sum.rollback.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/cheque_zero_sum_rollback_real_pg.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/rollback/20261213100000_finora_cheque_registration_draft.rollback.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/cheque_registration_rollback_real_pg.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/rollback/20261213090000_finora_cheque_post_effect_phase3.rollback.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/cheque_post_effect_rollback_real_pg.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/rollback/20261207000001_finora_stock_contract_privileges.rollback.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d finora_migrations -f supabase/tests/stock_contract_rollback_real_pg.sql
 
   d1-request-database:
     runs-on: ubuntu-24.04

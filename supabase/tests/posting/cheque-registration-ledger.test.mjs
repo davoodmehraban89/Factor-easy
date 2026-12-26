@@ -33,12 +33,14 @@ const MIGRATIONS = [
   '20261206000000_finora_atomic_posting_engine.sql',
   '20261206030000_finora_cheque_lifecycle.sql',
   '20261206040000_finora_cheque_ledger.sql',
+  '20261208000000_finora_posting_rls_organization.sql',
   '20261211110000_finora_post_event_draft_mode.sql',
   '20261212120000_finora_voucher_numbering.sql',
   '20261212130000_finora_voucher_number_backfill.sql',
   '20261212140000_finora_voucher_lifecycle.sql',
   '20261213090000_finora_cheque_post_effect_phase3.sql',
   '20261213100000_finora_cheque_registration_draft.sql',
+  '20261213160000_finora_cheque_zero_sum.sql',
 ];
 
 let db = null;
@@ -53,6 +55,10 @@ async function boot() {
   await installExistingRepoGuards(db);
   await installProfilesSchema(db);
   await installOrganizationSchema(db);
+  // Production has no zero-UUID default: its BEFORE INSERT trigger assigns the
+  // active organization. Drop the legacy-fixture default so this test exercises
+  // the real organization-assignment migration instead of a fake tenant.
+  await db.exec('alter table public.records alter column organization_id drop default;');
   for (const m of MIGRATIONS) await db.exec(M(m));
   for (const u of [U, REVIEWER, FINALIZER]) {
     await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [u]);
@@ -133,17 +139,18 @@ const balance = async (includeDrafts) => {
   return r.rows[0];
 };
 const vouchersFor = async (chequeId) => (await db.query(
-  `select id, data->>'status' s, data->>'totalDebit' d, data->>'totalCredit' c
+  `select id, organization_id, data->>'status' s, data->>'totalDebit' d, data->>'totalCredit' c
      from public.records where collection='journalVouchers' and data->>'sourceId' = $1`,
   [chequeId + ':registration'])).rows;
 
 const finalizeAll = async () => {
   const pending = (await db.query(
-    `select id from public.records where collection='journalVouchers'
+    `select id, organization_id from public.records where collection='journalVouchers'
        and data->>'status'='draft'`)).rows;
   for (const v of pending) {
-    await db.query(`update public.records set organization_id=$1
-                     where collection='journalVouchers' and id=$2 and organization_id is null`, [ORG, v.id]);
+    if (v.organization_id !== ORG) {
+      throw new Error('TEST_ORGANIZATION_FIXTURE_MISMATCH: ' + v.id + ' / ' + v.organization_id);
+    }
     await db.query('select public.finora_voucher_transition($1,$2,$3)', [v.id, 'submit', 'ثبت چک']);
   }
   await setSession(db, {uid: REVIEWER, license: 'on'});
@@ -168,6 +175,16 @@ const v1 = await vouchersFor('C-IN');
 check('REG-01', 'ثبت چک دریافتنی یک سند پیوندی می‌سازد و سند موقت است',
   !!r1.rows[0].j.ok && v1.length === 1 && v1[0].s === 'draft',
   `vouchers=${v1.length} status=${v1[0]?.s}`);
+check('REG-01b', 'سند ثبت چک در سازمان فعال کاربر ساخته می‌شود',
+  v1.length === 1 && v1[0].organization_id === ORG,
+  `organization=${v1[0]?.organization_id} expected=${ORG}`);
+const sourceAfterRegister=(await db.query(
+  `select data from public.records where collection='cheques' and id='C-IN'`)).rows[0]?.data;
+check('REG-01c','پیوند سند و وضعیت موقت منبع چک در همان RPC ثبت می‌شود',
+  sourceAfterRegister?.journalVoucherId===v1[0]?.id
+    &&sourceAfterRegister?.accountingStatus==='draft'
+    &&sourceAfterRegister?.documentStatus==='draft',
+  JSON.stringify({voucherId:sourceAfterRegister?.journalVoucherId,status:sourceAfterRegister?.accountingStatus}));
 
 // ---- REG-02: جهت سطرها درست است: بدهکار اسناد دریافتنی / بستانکار طرف‌حساب
 const rec = await lineOf(v1[0].id, '1114');
@@ -179,13 +196,15 @@ check('REG-02b', 'طرف‌حساب چک دریافتنی روی کنترل در
   Number(cpLineRec?.c) === 1000 && Number(cpLineRec?.d) === 0,
   `1102 debit=${cpLineRec?.d} credit=${cpLineRec?.c}`);
 const cpLine = (await db.query(
-  `select l.data->>'debit' d, l.data->>'credit' c
+  `select a.data->>'code' code,l.data->>'debit' d,l.data->>'credit' c
      from public.records l join public.records a on a.id = l.data->>'accountId' and a.collection='accounts'
     where l.collection='journalLines' and l.data->>'voucherId'=$1
       and exists (select 1 from public.records d2 where d2.collection='journalLineDimensions'
                     and d2.data->>'journalLineId'=l.id)`, [v1[0].id])).rows;
-check('REG-03', 'هر دو سطر سند ثبت چک بُعد طرف‌حساب دارند',
-  cpLine.length === 2, `dimensioned lines=${cpLine.length}`);
+check('REG-03', 'بُعد طرف‌حساب فقط روی سطر کنترل دریافتنی قرار می‌گیرد',
+  cpLine.length === 1 && cpLine[0].code === '1102'
+    && Number(cpLine[0].d) === 0 && Number(cpLine[0].c) === 1000,
+  `dimensioned=${JSON.stringify(cpLine)}`);
 
 // ---- REG-04: idempotent — ثبت دوباره سند دوم نمی‌سازد
 const r1b = await register('C-IN');
@@ -208,23 +227,30 @@ const payCredit = (await db.query(
      from public.records l join public.records a on a.id=l.data->>'accountId' and a.collection='accounts'
     where l.collection='journalLines' and l.data->>'voucherId'=$1 and a.data->>'code'='2111'`,
   [v2[0]?.id])).rows[0];
-check('REG-05', 'پرداختنی: طرف‌حساب بدهکار و اسناد پرداختنی بستانکار می‌شود',
+const outboundDims = (await db.query(
+  `select a.data->>'code' code from public.records l
+     join public.records a on a.id=l.data->>'accountId' and a.collection='accounts'
+    where l.collection='journalLines' and l.data->>'voucherId'=$1
+      and exists(select 1 from public.records d where d.collection='journalLineDimensions'
+        and d.data->>'journalLineId'=l.id)`,[v2[0]?.id])).rows;
+check('REG-05', 'پرداختنی: طرف‌حساب بدهکار و اسناد پرداختنی بستانکار می‌شود؛ بُعد فقط روی 2101 است',
   !!r2.rows[0].j.ok && Number(cpDebit?.d) === 2500 && Number(cpDebit?.c) === 0
-    && Number(payCredit?.c) === 2500 && Number(payCredit?.d) === 0,
-  `counterparty d=${cpDebit?.d}/c=${cpDebit?.c} payable d=${payCredit?.d}/c=${payCredit?.c}`);
+    && Number(payCredit?.c) === 2500 && Number(payCredit?.d) === 0
+    && outboundDims.length === 1 && outboundDims[0].code === '2101',
+  `counterparty d=${cpDebit?.d}/c=${cpDebit?.c} payable d=${payCredit?.d}/c=${payCredit?.c} dimensions=${JSON.stringify(outboundDims)}`);
 
 // ---- REG-06/07/08: ماندهٔ طرف‌حساب — شامل موقت، فقط قطعی، و اختلاف
 const withDrafts = await balance(true);
 const finalOnly = await balance(false);
 check('REG-06', 'ماندهٔ «شامل موقت» اسناد ثبت را می‌بیند',
-  Number(withDrafts.balance) === 0 && Number(withDrafts.total_debit) === 3500,
+  Number(withDrafts.balance) === 1500 && Number(withDrafts.total_debit) === 2500 && Number(withDrafts.total_credit) === 1000,
   `debit=${withDrafts.total_debit} credit=${withDrafts.total_credit} balance=${withDrafts.balance}`);
 check('REG-07', 'ماندهٔ «فقط قطعی» تا قطعی‌سازی صفر است',
   Number(finalOnly.total_debit) === 0 && Number(finalOnly.line_count) === 0,
   `debit=${finalOnly.total_debit} lines=${finalOnly.line_count}`);
 check('REG-08', 'اختلاف دو مانده با مجموع سطرهای موقت می‌خواند',
-  Number(withDrafts.total_debit) - Number(finalOnly.total_debit) === 3500,
-  `diff=${Number(withDrafts.total_debit) - Number(finalOnly.total_debit)}`);
+  Number(withDrafts.balance) - Number(finalOnly.balance) === 1500,
+  `balanceDiff=${Number(withDrafts.balance) - Number(finalOnly.balance)}`);
 
 // ---- REG-09: شمارش سندهای منتظر
 const pendingBefore = (await db.query('select public.finora_pending_draft_count($1,$2) n', [U, CO])).rows[0].n;
@@ -236,7 +262,8 @@ await finalizeAll();
 const afterFinal = await balance(false);
 const pendingAfter = (await db.query('select public.finora_pending_draft_count($1,$2) n', [U, CO])).rows[0].n;
 check('REG-10', 'پس از قطعی‌سازی، ماندهٔ رسمی حرکت می‌کند و صف خالی می‌شود',
-  Number(afterFinal.total_debit) === 3500 && Number(pendingAfter) === 0,
+  Number(afterFinal.balance) === 1500 && Number(afterFinal.total_debit) === 2500
+    && Number(afterFinal.total_credit) === 1000 && Number(pendingAfter) === 0,
   `debit=${afterFinal.total_debit} pending=${pendingAfter}`);
 
 // ---- REG-11: جهت ناشناخته صریحاً رد می‌شود، نه بی‌صدا
