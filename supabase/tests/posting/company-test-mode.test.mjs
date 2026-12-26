@@ -57,6 +57,7 @@ async function boot() {
     '20261213110000_finora_voucher_review_finalize.sql',
     '20261213120000_finora_reopen_posted_to_draft.sql',
     '20261213130000_finora_company_test_mode.sql',
+    '20261213140000_finora_company_boundary.sql',
     // اصلاح این دور: سازمان صریح، snapshot کامل در ممیزی، reset سند منبع
     '20261213170000_finora_reopen_org_scope.sql',
     '20261213180000_finora_delete_snapshot.sql',

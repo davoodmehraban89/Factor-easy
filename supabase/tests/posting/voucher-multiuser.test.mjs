@@ -79,6 +79,7 @@ async function boot() {
     '20261213110000_finora_voucher_review_finalize.sql',
     '20261213130000_finora_company_test_mode.sql',
     '20261213140000_finora_company_boundary.sql',
+    '20261213140000_finora_company_boundary.sql',
     '20261213160000_finora_cheque_zero_sum.sql',
     '20261213170000_finora_reopen_org_scope.sql',
     '20261213180000_finora_delete_snapshot.sql',
