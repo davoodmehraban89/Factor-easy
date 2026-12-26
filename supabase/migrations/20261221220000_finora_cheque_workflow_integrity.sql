@@ -433,7 +433,7 @@ begin
   if v_rows<>1 then raise exception 'FINORA_CHEQUE_VERSION_CONFLICT'; end if;
 
   return jsonb_build_object('ok',true,'chequeId',p_cheque_id,'from',v_from,'to',p_to_status,'amount',v_amount);
-end $;
+end $$;
 
 -- This RPC was changed from SECURITY INVOKER to SECURITY DEFINER.
 -- Do not inherit the historical PUBLIC/anon execute grants.
