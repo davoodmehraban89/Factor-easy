@@ -301,7 +301,11 @@ const identityChange=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
 )));
 // RLS may reject the authenticated attempt first because the target tenant is
 // outside the actor's memberships. Exercise the immutable-identity trigger
-// separately as the database owner (RLS bypass) so the guard itself is proven.
+// separately as the database owner (RLS bypass). Clear the simulated JWT actor:
+// the earlier company-boundary trigger intentionally returns early for a
+// maintenance/migration session with no auth.uid(), allowing the independent
+// identity-immutability guard in finora_voucher_write_guard to be exercised.
+await setSession(db, {uid: null, license: 'on'});
 const identityChangeTenantPrivileged=await attempt(()=>db.query(
   `update public.records set organization_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
   ['cccccccc-0000-4000-8000-000000000001',ORG]
@@ -310,6 +314,7 @@ const identityChangeOwnerPrivileged=await attempt(()=>db.query(
   `update public.records set owner_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
   [REVIEWER,ORG]
 ));
+await setSession(db, {uid: PREPARER, license: 'on'});
 const identityAfter=(await db.query(
   `select organization_id::text organization_id,owner_id::text owner_id from public.records
     where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
