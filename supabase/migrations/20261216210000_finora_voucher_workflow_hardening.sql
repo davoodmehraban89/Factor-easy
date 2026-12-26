@@ -975,6 +975,9 @@ begin
   -- مالکیتِ **همان** سازمان. پیش‌تر «اولین عضویت مالک» انتخاب می‌شد، یعنی
   -- برای مالک دو سازمان، پرچم ممکن بود در سازمان اشتباه بنشیند.
   perform public.finora_require_org_owner(p_organization, 'تغییر حالت آزمون');
+  if p_enabled is null then
+    raise exception 'FINORA_OPERATION_INVALID: enabled must be boolean';
+  end if;
   -- Enabling test mode can unlock destructive maintenance RPCs; disabling it
   -- remains available after expiry so an owner can close the test window.
   if p_enabled and private.organization_has_module_entitlement(p_organization,'accounting',true) is distinct from true then
@@ -1110,6 +1113,9 @@ declare
 begin
   perform public.finora_assert_numbering_installed();
   perform public.finora_require_org_owner(p_organization, 'بازگشایی همهٔ اسناد قطعی');
+  if p_dry_run is null then
+    raise exception 'FINORA_OPERATION_INVALID: dry_run must be boolean';
+  end if;
   if not p_dry_run
      and private.organization_has_module_entitlement(p_organization,'accounting',true) is distinct from true then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';

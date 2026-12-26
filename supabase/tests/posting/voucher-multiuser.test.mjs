@@ -666,6 +666,11 @@ check('MU-20D','لایسنس منقضی اجازه فعال‌کردن حالت 
   !expiredModeEnable.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredModeEnable.error)&&modeAfterDenied===false,
   `${expiredModeEnable.error||'unexpected success'} enabled=${modeAfterDenied}`);
 
+const nullModeEnable=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `select public.finora_test_mode_set($1,$2,$3,'null must be rejected')`,[ORG,CO,null])));
+check('MU-20D1','حالت آزمون مقدار null را نمی‌پذیرد',
+  !nullModeEnable.ok&&/FINORA_OPERATION_INVALID/.test(nullModeEnable.error),
+  nullModeEnable.error||'unexpected success');
 await asAuthenticated(PREPARER,()=>db.query(
   `select public.finora_test_mode_set($1,$2,true,'active-license test window')`,[ORG,CO]));
 await as(PREPARER);
@@ -714,6 +719,11 @@ const expiredBulkReopen=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
 check('MU-20I','لایسنس منقضی بازگشایی گروهی را متوقف می‌کند',
   !expiredBulkReopen.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredBulkReopen.error),
   expiredBulkReopen.error||'unexpected success');
+const nullBulkReopen=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `select public.finora_reopen_all_posted($1,$2,$3,$4)`,[ORG,null,CO,'null must be rejected'])));
+check('MU-20I1','بازگشایی گروهی مقدار null برای dry_run را نمی‌پذیرد',
+  !nullBulkReopen.ok&&/FINORA_OPERATION_INVALID/.test(nullBulkReopen.error),
+  nullBulkReopen.error||'unexpected success');
 await asAuthenticated(PREPARER,()=>db.query(
   `select public.finora_test_mode_set($1,$2,false,'close test window')`,[ORG,CO]));
 await as(PREPARER);
