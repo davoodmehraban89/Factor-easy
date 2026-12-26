@@ -17,9 +17,9 @@
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | Quality و Security موفق؛ Release Gate و Deploy exact SHA موفق؛ verifier عمومی ۶/۶ |
 | PR #374 | بسته و ادغام‌نشده؛ جایگزین #380 بسته شد و #381 با موفقیت ادغام شد (`5528160`) |
-| PR #376 | بسته و ادغام‌نشده؛ مسیر ادامه در PR #382 (Draft/HOLD) پیگیری می‌شود |
-| PR #382 | باز و Draft/HOLD؛ head اصلاحی `d6130d06e44890997cae624f31997b015cf3f528`، base قدیمی `5528160`، mergeable=false؛ exact-head CI جدید هنوز لازم است |
-| PR #383 | باز، docs-only و مبتنی بر base قدیمی `5528160`؛ پس از همگام‌سازی اسناد در branch جایگزین، superseded و نیازمند بستن با شاهد |
+| PR #376 | بسته و ادغام‌نشده؛ مسیر ادامه در PR #382 و جایگزین #393 (Draft/HOLD) پیگیری می‌شود |
+| PR #382 | باز و Draft/HOLD روی base قدیمی؛ جایگزین بازپایه‌سازی‌شده #393 ساخته شده؛ تا عبور گیت‌های #393 باز بماند و سپس با شاهد بسته شود |
+| PR #383 | باز، docs-only روی base قدیمی؛ محتوای مرجع در #393 بازپایه‌سازی و به‌روز شده؛ پس از تثبیت #393 superseded شود |
 | PR #377 | branch قدیمی بعد از ادغام #378 از main عقب است؛ جایگزین مستندات روی branch جدید ساخته می‌شود |
 | PR #373 | باز، base قدیمی و Quality قبلی قرمز؛ rebase و تشخیص شکست لازم |
 | PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
@@ -44,7 +44,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-26:** main=`a23618da3131d490f1261a2a5df113475381e1da`؛ #392 ادغام و Pages مستقر؛ Quality/Security/Release/Deploy موفق و SHA-256 شش فایل عمومی ۶/۶. cold Chrome/ورود مالک روی آرام هنوز اثبات نشده؛ Remote Commander دستگاه را Online نشان می‌دهد اما فرمان‌ها timeout می‌شوند. PR #382 Draft/HOLD؛ head اصلاحی `d6130d06e44890997cae624f31997b015cf3f528`، base قدیمی `5528160` و mergeable=false. دو blocker exact-head قبلی شناسایی و اصلاح candidate شدند: GUC بازگشایی چک و rollback دقیق تعریف قبلی؛ CI جدید هنوز روی head اصلاح‌شده اجرا نشده. Production بدون تغییر.
+**P0 — 2026-12-26:** main=`a23618da3131d490f1261a2a5df113475381e1da`؛ #392 ادغام و Pages مستقر؛ Quality/Security/Release/Deploy موفق و SHA-256 شش فایل عمومی ۶/۶. cold Chrome/ورود مالک روی آرام هنوز اثبات نشده؛ Remote Commander دستگاه را Online نشان می‌دهد اما فرمان‌ها timeout می‌شوند. PR #393 Draft/HOLD و روی main فعلی بازپایه‌سازی شده؛ head=`64e01cdf77f89980fd53e3b3ff5cbbbdb2eba095`، ۱ commit ahead و ۰ behind، ۷۸ فایل/۱۲ Migration/۱۲ rollback. دو blocker exact-head #382 اصلاح شده‌اند؛ exact-head CI روی #393 هنوز اجرا نشده. Production بدون تغییر.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -57,11 +57,11 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت P0 — PR #382:** بازپایه‌سازی candidate روی main زنده، حفظ اصلاحات GUC و rollback، اجرای exact-head Quality/Security و تمام تست‌های PostgreSQL/PostgREST/JWT؛ سپس بازبینی مستقل. تا عبور همهٔ گیت‌ها Draft/HOLD و بدون merge/deploy. پذیرش cold Chrome روی آرام نیز مستقل و باز است.
+**اولویت P0 — PR #393:** اجرای exact-head Quality/Security و full PostgreSQL/PostgREST/JWT/migration/rollback روی branch بازپایه‌سازی‌شده؛ سپس بازبینی مستقل. تا عبور همهٔ گیت‌ها Draft/HOLD و بدون merge/deploy. پذیرش cold Chrome روی آرام نیز مستقل و باز است.
 
-- PRهای قدیمی #374/#376 دیگر باز نیستند: #374 با جایگزین #381 ادغام شد؛ #376 بسته و مسیر server-authoritative آن در #382 ادامه یافت. هیچ branch قدیمی بدون بازپایه‌سازی و exact-head CI مبنای ادغام نیست.
+- PRهای قدیمی #374/#376 دیگر باز نیستند: #374 با جایگزین #381 ادغام شد؛ #376 بسته و مسیر server-authoritative آن در #382 ادامه یافت. #393 جایگزین بازپایه‌سازی‌شدهٔ #382 است؛ #382 تا تکمیل گیت‌های #393 باز می‌ماند.
 - نتیجهٔ #381: تغییرات ماندهٔ چک/طرف‌حساب ادغام شده‌اند؛ #374 و #380 بسته و ادغام‌نشده‌اند. برای ادامهٔ چرخهٔ سند، candidate اصلی #382 است.
-- PR #382 هنوز base قدیمی دارد و mergeable نیست؛ branch باید از main فعلی بازسازی شود. هیچ migration یا RPC candidate به Supabase Production اعمال نمی‌شود.
+- PR #382 روی base قدیمی و mergeable=false باقی مانده؛ PR #393 با یک commit روی main فعلی و ۰ behind ساخته شد. #393 هنوز Draft/HOLD است و CI exact-head آن مشاهده نشده است.
 
 **PR #382 — چرخهٔ server-authoritative سند:**
 
@@ -85,11 +85,11 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | بازپایه‌سازی PR #382 روی main فعلی و اجرای exact-head Quality/Security، PostgREST/JWT و full migration/rollback | اولین اقدام P0 |
+| ۱ | اجرای exact-head Quality/Security و PostgreSQL/PostgREST/JWT/migration/rollback روی PR #393 | اولین اقدام P0 |
 | ۲ | بازبینی مستقل SQL/RPC، RLS/ACL، tenant/company scope و concurrency در #382 | بعد از CI |
 | ۳ | cold Chrome روی آرام: Service Worker، فرم ورود، ۱۴ افزونه، ورود مجاز و شرکت صحیح | باز؛ نیازمند اتصال دستگاه |
 | ۴ | Supabase Production فقط read-only؛ drift/tracker/rollback و مجوز صریح جداگانه | باز |
-| ۵ | triage PRهای قدیمی #383 و سایر Draftها؛ بستن فقط با جانشین قابل‌ردیابی | باز |
+| ۵ | پس از PASS و تثبیت #393، بستن #382 و #383 به‌عنوان superseded با لینک و شاهد دقیق | بعد از گیت‌ها |
 | ۶ | پس از پذیرش Phase 1، ادامهٔ Phase 2–5 و UAT مالی | وابسته به پذیرش |
 
 ## ۳. انجام فنی / وضعیت Issue (نه صف اجرا)
