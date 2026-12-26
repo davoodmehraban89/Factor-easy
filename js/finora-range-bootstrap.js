@@ -4,7 +4,7 @@
   window.__FINORA_RANGE_BOOTSTRAP_STARTED = true;
 
   const forced = window.__FINORA_RANGE_FORCE__ === true;
-  const productionHost = /^(?:www\\.)?factoreasy\\.ir$/i.test(location.hostname);
+  const productionHost = /^(?:www\.)?factoreasy\.ir$/i.test(location.hostname);
   if (!forced && !productionHost) return;
   if (!("serviceWorker" in navigator)) return;
 
@@ -25,7 +25,7 @@
     const notice = document.createElement("div");
     notice.id = "finora-range-recovery-notice";
     notice.setAttribute("role", "alert");
-    notice.textContent = "اتصال به فایل‌های فینورا کامل نشد. صفحه را دوباره بارگذاری کنید؛ هیچ اطلاعات مالی ثبت نشده است.";
+    notice.textContent = "دریافت فایل‌های برنامه کامل نشد. تا بازگشت اتصال، عملیات جدید انجام ندهید؛ وضعیت ثبت‌های قبلی را در فهرست اسناد بررسی کنید.";
     notice.style.cssText = "position:fixed;z-index:2147483647;inset:12px 12px auto;padding:14px 18px;background:#fff4e5;color:#713f12;border:1px solid #f59e0b;border-radius:12px;font:14px/2 Tahoma,sans-serif;box-shadow:0 8px 30px #0002";
     document.documentElement.appendChild(notice);
   }

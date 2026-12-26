@@ -2,6 +2,7 @@ const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
 const http=require('node:http');
+const vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
 
 const CHUNK=32768;
@@ -11,6 +12,7 @@ let site;
 const requests=[];
 let activeRanges=0;
 let maxActiveRanges=0;
+let omitEtagFromRangesAtOrAfter=null;
 
 function mime(file){
   const ext=path.extname(file).toLowerCase();
@@ -44,13 +46,15 @@ test.beforeAll(async()=>{
       const end=Math.min(values[1],stat.size-1);
       if(!Number.isFinite(start)||!Number.isFinite(end)||start>=stat.size||end<start){res.writeHead(416,{'Content-Range':'bytes */'+stat.size});res.end();return;}
       const length=end-start+1;
+      const rangeHeaders={...common};
+      if(omitEtagFromRangesAtOrAfter!==null&&start>=omitEtagFromRangesAtOrAfter)delete rangeHeaders.ETag;
       activeRanges++;
       maxActiveRanges=Math.max(maxActiveRanges,activeRanges);
       let released=false;
       const release=()=>{if(!released){released=true;activeRanges=Math.max(0,activeRanges-1);}};
       res.once('finish',release);
       res.once('close',release);
-      res.writeHead(206,{...common,'Content-Range':'bytes '+start+'-'+end+'/'+stat.size,'Content-Length':length});
+      res.writeHead(206,{...rangeHeaders,'Content-Range':'bytes '+start+'-'+end+'/'+stat.size,'Content-Length':length});
       fs.createReadStream(file,{start,end}).pipe(res);
       return;
     }
@@ -75,17 +79,59 @@ test.afterAll(async()=>{
 
 test.use({serviceWorkers:'allow'});
 
+test('production hostname gate registers recovery without the test force flag',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  async function run(host){
+    const calls=[];
+    const location={hostname:host,origin:'https://'+host,reload(){calls.push('reload');}};
+    const scriptUrl=new URL('/finora-range-sw.js?v=0123456789ab&sw=abcdef012345',location.origin).href;
+    const serviceWorker={
+      controller:null,
+      register:async url=>{
+        calls.push(url);
+        serviceWorker.controller={scriptURL:url};
+        return {};
+      },
+      ready:Promise.resolve({}),
+      addEventListener(){},
+      removeEventListener(){}
+    };
+    const window={};
+    const document={
+      querySelector:()=>({content:'0123456789ab'}),
+      currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw=abcdef012345',location.origin).href}
+    };
+    vm.runInNewContext(source,{
+      window,location,navigator:{serviceWorker},document,URL,
+      setTimeout,clearTimeout,console:{error(){}}
+    });
+    await new Promise(resolve=>setImmediate(resolve));
+    return {calls,scriptUrl};
+  }
+
+  for(const host of ['factoreasy.ir','www.factoreasy.ir']){
+    const result=await run(host);
+    expect(result.calls).toEqual([result.scriptUrl,'reload']);
+  }
+  for(const host of ['factoryeasy.ir','evilfactoreasy.ir','factoreasy.ir.evil.test']){
+    const result=await run(host);
+    expect(result.calls).toEqual([]);
+  }
+});
+
 test('range recovery reloads a stalled Pages document and completes login assets',async({browser})=>{
   test.setTimeout(90000);
   requests.length=0;
   activeRanges=0;
   maxActiveRanges=0;
   const builtHtml=fs.readFileSync(path.join(site,'index.html'),'utf8');
+  expect(builtHtml).toContain('finora-range-bootstrap.js');
   expect(builtHtml.indexOf('finora-range-bootstrap.js')).toBeLessThan(builtHtml.indexOf('js/core.js'));
   const workerSource=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
   expect(workerSource).not.toContain('__FINORA_RANGE_');
   expect(workerSource).toContain('/js/core.js');
   expect(workerSource).toContain('/js/finora-extension-bundle.js');
+  expect(workerSource).toContain('if (etag && responseEtag !== etag)');
   const started=Date.now();
   const context=await browser.newContext({serviceWorkers:'allow'});
   const page=await context.newPage();
@@ -138,4 +184,22 @@ test('range recovery reloads a stalled Pages document and completes login assets
   expect(elapsedMs).toBeLessThan(15000);
 
   await context.close();
+});
+
+test('range recovery fails closed when a later segment loses its ETag',async({browser})=>{
+  test.setTimeout(60000);
+  requests.length=0;
+  omitEtagFromRangesAtOrAfter=CHUNK;
+  const context=await browser.newContext({serviceWorkers:'allow'});
+  const page=await context.newPage();
+  await page.addInitScript(()=>{window.__FINORA_RANGE_FORCE__=true;});
+  try{
+    await page.goto(origin+'/',{waitUntil:'commit',timeout:20000});
+    await expect(page.locator('h2')).toContainText('دریافت فایل‌های فینورا کامل نشد',{timeout:35000});
+    await expect(page.locator('body')).toContainText('از ارسال دوباره خودداری کنید');
+    expect(requests.some(r=>r.path==='/'&&r.range==='bytes=32768-65535')).toBe(true);
+  }finally{
+    omitEtagFromRangesAtOrAfter=null;
+    await context.close();
+  }
 });

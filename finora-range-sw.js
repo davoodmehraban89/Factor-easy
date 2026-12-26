@@ -97,8 +97,8 @@ async function finoraFetchRange(url, start, end, etag, total) {
         if (total !== undefined && actualTotal !== total)
           throw new Error("Asset size changed during range transfer");
         const responseEtag = response.headers.get("etag") || "";
-        if (etag && responseEtag && responseEtag !== etag)
-          throw new Error("Asset ETag changed during range transfer");
+        if (etag && responseEtag !== etag)
+          throw new Error("Asset ETag changed or disappeared during range transfer");
         if (response.headers.get("content-encoding"))
           throw new Error("Encoded range responses are not supported");
         const bytes = await response.arrayBuffer();
@@ -164,7 +164,7 @@ async function finoraRecoverAsset(request) {
 }
 
 function finoraRecoveryPage() {
-  const html = '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>اتصال فینورا</title><body style="font-family:Tahoma,sans-serif;background:#f4f7fb;color:#14213d;padding:32px;line-height:2"><h2>دریافت فایل‌های فینورا کامل نشد</h2><p>اتصال شبکه در میانه دریافت فایل متوقف شد. اطلاعات مالی ثبت نشده است.</p><p><a href="/">برای تلاش دوباره اینجا را انتخاب کنید</a></p></body></html>';
+  const html = '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>اتصال فینورا</title><body style="font-family:Tahoma,sans-serif;background:#f4f7fb;color:#14213d;padding:32px;line-height:2"><h2>دریافت فایل‌های فینورا کامل نشد</h2><p>صفحه به‌طور کامل بارگذاری نشد. اگر پیش از این عملیاتی ثبت کرده‌اید، وضعیت آن را در فهرست اسناد بررسی کنید و از ارسال دوباره خودداری کنید.</p><p><a href="/">برای تلاش دوباره اینجا را انتخاب کنید</a></p></body></html>';
   return new Response(html, {
     status: 503,
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }

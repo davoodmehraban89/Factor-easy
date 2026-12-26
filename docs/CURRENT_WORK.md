@@ -13,7 +13,7 @@
 | مورد | وضعیت واقعی |
 |---|---|
 | `main` | `cc22ac6a0412e797d61ffb897fced205c9c5246f` — PR #387/#388 ادغام؛ Quality/Security و Release gate موفق؛ Pages deploy success، verifier با SIGPIPE شکست کاذب؛ PR #392 برای verifier + Range recovery باز است |
-| PR #392 | باز؛ exact-head CI برای Pages verifier امن و Service Worker بازیابی Range؛ پذیرش واقعی آرام پس از انتشار الزامی |
+| PR #392 | باز؛ head جدید پس از اصلاح Production host gate و ETag؛ exact-head Quality/Security و پذیرش Chrome پس از انتشار لازم |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
 | PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
@@ -42,7 +42,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-26:** main=cc22ac6a0412e797d61ffb897fced205c9c5246f؛ #387/#388 merged؛ Quality/Security/Release موفق. Pages deploy موفق بود؛ verifier به‌علت SIGPIPE در printf|grep زیر pipefail کاذباً شکست خورد. PR #392 آن را با فایل موقت و SHA-256 اصلاح می‌کند و Range Service Worker نسخه‌دار می‌افزاید. روی آرام، GET کامل گاهی پس از 32KB می‌ایستد؛ Range 206 در قطعات 32KB حدود 0.45s موفق است؛ If-Range پاسخ 200 ناقص می‌دهد و حذف شد. Worker، 24 فایل استاتیک بزرگ را قطعه‌ای می‌گیرد؛ Auth/API/داده مالی cache نمی‌شود و خطا fail-closed است. محلی: Pages/Range 11/11 (917–1006ms)، login 41/41، stamp 5/5، syntax 61 JS+80 MJS، workflow 5/5. PR باز؛ ورود زنده مالک هنوز تأیید نشده. بعدی: exact-head CI، merge/deploy، سپس cold Chrome login و کنترل شرکت روی آرام. هیچ Production write انجام نشد.
+**P0 — 2026-12-26:** main=cc22ac6a0412e797d61ffb897fced205c9c5246f؛ #387/#388 merged؛ CI/Release موفق. PR #392 verifier را با SHA-256 و بازیابی Range اصلاح می‌کند. بازبینی، double-escape دامنه و پذیرش ETag مفقود را کشف و رفع کرد؛ آزمون Production host بدون FORCE اضافه شد. محلی: Pages/Range 13/13، stamp 5/5، start 8/8، AS-05 6/6، syntax 61 JS+80 MJS، workflow 5/5؛ readiness=909ms؛ verifier انتشار SHA-256 شش فایل حیاتی را می‌سنجد. exact-head CI جدید و cold Chrome/ورود مالک هنوز باز است. Production بدون تغییر.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -55,7 +55,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت P0 — PR #392: exact-head CI، اصلاح verifier و بازیابی Range؛ سپس deploy و پذیرش Chrome واقعی آرام. بعد از بستن P0 به صف حسابداری Phase 1/#374/#376 برگرد.**
+**اولویت P0 — PR #392:** exact-head CI، بازبینی نهایی، protected merge/deploy و cold Chrome روی آرام؛ سپس بازگشت به Phase 1/#374/#376.
 
 - مبنای تاریخی این بند `421653e68c6086f54c564d132712c83b10af85b0` بود؛ پیش از اجرا main زنده را بازخوانی کن. #374 روی base قبلی `887c479` ساخته شده؛ تغییر main از آن نقطه تا `f69f8bd` فقط مستندات بود و #378 فقط ابزار CI/Migration را تغییر داد. با این حال، نسخهٔ تازهٔ #374 باید از main فعلی شاخه بگیرد و exact-head CI را بگذراند.
 - دامنهٔ #374: `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js`. هدف: اثر چک ثبت‌شده در ماندهٔ عملیاتی و دفتر طرف‌حساب، جداسازی company، رد سند rejected و بُعد غیر COUNTERPARTY. قبل از ادغام، برگشت چک و جلوگیری از دوباره‌شماری پرداخت/چک را هم در مدل واقعی کنترل کن.

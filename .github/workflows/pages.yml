@@ -69,6 +69,21 @@ jobs:
               "$1" --output "$2"
           }
 
+          verify_public_file() {
+            local relative_path="$1"
+            local artifact_path="$2"
+            local output_name="$3"
+            local expected_sha live_sha
+            fetch_public_file "$site/$relative_path" "$tmpdir/$output_name"
+            expected_sha="$(sha256sum "$artifact_path" | awk '{print $1}')"
+            live_sha="$(sha256sum "$tmpdir/$output_name" | awk '{print $1}')"
+            test "$live_sha" = "$expected_sha" || {
+              echo "::error::Public file differs from the exact artifact: $relative_path expected=$expected_sha got=$live_sha"
+              exit 1
+            }
+            echo "Public file verified: $relative_path sha256=$live_sha"
+          }
+
           expected_stamp="$(sed -n 's/.*FinoraBuildStamp="\([^"]*\)".*/\1/p' _site/js/build-stamp.js)"
           test -n "$expected_stamp" || { echo '::error::Build stamp missing from artifact'; exit 1; }
 
@@ -82,7 +97,11 @@ jobs:
           done
           test "$live_stamp" = "$expected_stamp" || { echo "::error::Public build stamp mismatch: expected $expected_stamp, got $live_stamp"; exit 1; }
 
-          fetch_public_file "$site/js/bootstrap.js" "$tmpdir/bootstrap.js"
+          verify_public_file "index.html" "_site/index.html" "index.html"
+          verify_public_file "js/core.js" "_site/js/core.js" "core.js"
+          verify_public_file "js/finora-range-bootstrap.js" "_site/js/finora-range-bootstrap.js" "range-bootstrap.js"
+          verify_public_file "finora-range-sw.js" "_site/finora-range-sw.js" "range-worker.js"
+          verify_public_file "js/bootstrap.js" "_site/js/bootstrap.js" "bootstrap.js"
           bundle_path="$(sed -n 's/.*const FINORA_EXTENSION_BUNDLE_URL="\([^"]*\)";.*/\1/p' "$tmpdir/bootstrap.js")"
           test -n "$bundle_path" || { echo '::error::Public bootstrap has no bundled extension URL'; exit 1; }
 

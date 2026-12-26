@@ -12,6 +12,13 @@ test('post-deploy bundle verification is complete and safe with pipefail',()=>{
   expect(workflow).toContain('grep -Fq --');
   expect(workflow).not.toMatch(/printf\s+['"]%s['"].*\|\s*grep\s+-Fq/);
   expect(workflow).toContain('sha256sum "$tmpdir/extension-bundle.js"');
+  expect(workflow).toContain('verify_public_file "index.html" "_site/index.html"');
+  expect(workflow).toContain('verify_public_file "js/core.js" "_site/js/core.js"');
+  expect(workflow).toContain('verify_public_file "js/finora-range-bootstrap.js"');
+  expect(workflow).toContain('verify_public_file "finora-range-sw.js"');
+  expect(workflow).toContain('verify_public_file "js/bootstrap.js"');
+  expect(workflow).toContain('sha256sum "$artifact_path"');
+  expect(workflow).toContain('sha256sum "$tmpdir/$output_name"');
 });
 
 
