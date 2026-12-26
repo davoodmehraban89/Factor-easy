@@ -102,6 +102,7 @@ as $$
 declare
   v_uid     uuid := auth.uid();
   v_owner   uuid;
+  v_org     uuid;
   v_company text;
   v_fy      text;
   v_dir     text;
@@ -113,16 +114,21 @@ declare
   v_cr_id   text;
   v_dims    jsonb := '[]'::jsonb;
   v_result  jsonb;
+  v_voucher_status text;
+  v_source_data jsonb;
+  v_expected_accounting_status text;
+  v_rows    integer := 0;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
 
-  select c.owner_id, coalesce(c.data->>'companyId',''), coalesce(c.data->>'fiscalYearId',''),
+  select c.owner_id, c.organization_id, coalesce(c.data->>'companyId',''), coalesce(c.data->>'fiscalYearId',''),
          coalesce(c.data->>'direction',''), coalesce(c.data->>'contactId',''),
          coalesce(nullif(c.data->>'amount','')::numeric, 0)
-    into v_owner, v_company, v_fy, v_dir, v_contact, v_amount
+    into v_owner, v_org, v_company, v_fy, v_dir, v_contact, v_amount
   from public.records c
   where c.collection='cheques' and c.id = p_cheque_id
-  limit 1;
+  limit 1
+  for update;
 
   if v_owner is null then raise exception 'FINORA_CHEQUE_NOT_FOUND: %', p_cheque_id; end if;
   if v_amount <= 0 then raise exception 'FINORA_CHEQUE_AMOUNT_INVALID: %', v_amount; end if;
@@ -153,7 +159,7 @@ begin
   if v_dr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_roles.debit_role; end if;
   if v_cr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_roles.credit_role; end if;
 
-  -- بُعد طرف‌حساب روی هر دو سطر؛ بدون آن ثبت چک مجاز نیست چون هدف همین است
+  -- بُعد طرف‌حساب فقط روی سطر حساب کنترل قرار می‌گیرد؛ سطر اسناد دریافتنی/پرداختنی نباید در دفتر طرف‌حساب خنثی‌سازی ایجاد کند. بدون بُعد کنترل، ثبت چک مجاز نیست چون هدف همین است
   -- که چک در دفتر طرف‌حساب دیده شود.
   if v_contact = '' then
     raise exception 'FINORA_CHEQUE_CONTACT_REQUIRED: ثبت چک بدون طرف‌حساب مجاز نیست';
@@ -191,16 +197,54 @@ begin
     'mode', 'draft',
     'lines', jsonb_build_array(
       jsonb_build_object('accountId', v_dr_id, 'debit', v_amount, 'credit', 0,
-                         'description', 'ثبت چک — بدهکار', 'dimensions', v_dims),
+                         'description', 'ثبت چک — بدهکار',
+                         'dimensions', case when v_roles.debit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end),
       jsonb_build_object('accountId', v_cr_id, 'debit', 0, 'credit', v_amount,
-                         'description', 'ثبت چک — بستانکار', 'dimensions', v_dims)
+                         'description', 'ثبت چک — بستانکار',
+                         'dimensions', case when v_roles.credit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end)
     )
   ));
+
+  -- پیوند منبع و سند در همان تراکنش؛ در retry وضعیت موجود سند حفظ می‌شود.
+  select coalesce(r.data->>'status','')
+    into v_voucher_status
+    from public.records r
+   where r.owner_id=v_owner and r.organization_id=v_org
+     and r.collection='journalVouchers' and r.id=v_result->>'voucherId'
+   for update;
+  if coalesce(v_voucher_status,'') not in ('draft','submitted','reviewed','posted','reversed') then
+    raise exception 'FINORA_CHEQUE_VOUCHER_LINK_INVALID';
+  end if;
+  v_expected_accounting_status := case
+    when v_voucher_status in ('posted','reversed') then 'posted' else 'draft' end;
+  update public.records
+     set data=(data-'accountingPostedAt')||jsonb_build_object(
+       'journalVoucherId',v_result->>'voucherId',
+       'accountingStatus',v_expected_accounting_status,
+       'documentStatus',v_expected_accounting_status)
+       ||case when v_voucher_status in ('posted','reversed')
+          then jsonb_build_object('accountingPostedAt',coalesce(
+            (select r.data->>'postedAt' from public.records r
+              where r.owner_id=v_owner and r.organization_id=v_org
+                and r.collection='journalVouchers' and r.id=v_result->>'voucherId'),
+            now()::text))
+          else '{}'::jsonb end
+   where owner_id=v_owner and organization_id=v_org
+     and collection='cheques' and id=p_cheque_id
+     and coalesce(data->>'companyId','')=v_company
+   returning data into v_source_data;
+  if not found or v_source_data->>'journalVoucherId' is distinct from v_result->>'voucherId'
+     or v_source_data->>'accountingStatus' is distinct from v_expected_accounting_status
+     or v_source_data->>'documentStatus' is distinct from v_expected_accounting_status then
+    raise exception 'FINORA_CHEQUE_SOURCE_LINK_CONFLICT';
+  end if;
 
   return jsonb_build_object(
     'ok', true,
     'voucherId', v_result->>'voucherId',
-    'status', 'draft',
+    'status', v_voucher_status,
     'idempotent', coalesce((v_result->>'idempotent')::boolean, false),
     'direction', v_dir,
     'debitRole', v_roles.debit_role,

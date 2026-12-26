@@ -1067,3 +1067,76 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
 - **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
 - R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
+
+
+## ۲۰۲۶-۱۲-۲۱ — PR #382: Fixture چندسازمانی PASS و RED تقویم جلالی روی PostgreSQL واقعی
+
+- Code/test candidate: `92edc7961a45fb901df1ff4aa8d4e0b90f11c297`; PR #382 باز و Draft/HOLD.
+- Quality run [50893640577](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50893640577): migration apply و tracker موفق؛ `voucher_reopen_sequence_real_pg.sql`، two-backend concurrency، سناریوی سند بیرونی چندسازمانی و آزمون سه actor/grace/adjustment PASS. تنها شکست `migration-apply-database` در calendar block و دقیقاً مطابق RED مورد انتظار بود.
+- پیام PASS در `voucher_fiscal_workflow_real_pg.sql:502`: بازگشایی سازمان اول با `FINORA_COUNTER_SCOPE_AMBIGUOUS` رد شد و اسناد، events و counter بدون تغییر ماندند.
+- RED در `voucher_fiscal_workflow_real_pg.sql:551`: تابع regex-only تاریخ غیرکبیسه `1404/12/30`، ماه ۱۳، روز ۳۲، ماه صفر و سال صفر را پذیرفت؛ `finora_period_status` نیز `FINORA_DATE_FORMAT` نداد. `1403/12/30` و ورودی unpadded درست بودند.
+- Asia/Tehran midnight boundary و وجود `statement_timestamp()` همراه `at time zone v_zone` در transition PASS شدند.
+- Security run [50893640433](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50893640433): SUCCESS. چهار Job دیگر Quality موفق؛ `static-quality` هنگام ثبت این snapshot هنوز running بود.
+- هیچ Production write، migration push، merge یا deploy انجام نشده است.
+
+
+
+## ۲۰۲۶-۱۲-۲۱ — Quality/Security سبز روی PR #382 و بازبینی موارد مستقل
+
+- Code/test candidate: `e7c4d258878edd4fcd4d9e497054b76a0fae8121`; PR #382 باز و Draft/HOLD.
+- [Quality run 50895690740](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50895690740): هر ۶ Job SUCCESS؛ [Security run 50895690704](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50895690704): SUCCESS؛ Supabase CLI migration tracker `140/140`.
+- شواهد: PostgreSQL 17 migration apply/rollback؛ Jalali validation و rollback؛ cross-org counter scope؛ دو-backend concurrency؛ PostgREST/JWT؛ HTTP replay؛ tenant/security negative tests؛ Real DOM smoke و login acceptance.
+- بازبینی کد موارد review قبلی: sync success boolean/test؛ owner-only test-mode و return/delete حتی برای non-owner دارای configure/finalize؛ draft-only direct delete؛ owner-scoped linked-source reset؛ reversal draft counter single increment؛ organization-scoped queue RPC؛ migration rollback candidate `20261216210000`. کد bulk reopen در `20261221100000` برای `sourceType='reversal'` شاخهٔ مستقل دارد، ولی regression واقعی PostgreSQL برای ساخت reversal و bulk reopen هنوز اضافه نشده است.
+- هیچ Production write، merge یا deploy انجام نشده است.
+
+
+
+## ۲۰۲۶-۱۲-۲۱ — Real PostgreSQL reversal regression: fixture اصلاح شد، سپس نقص واقعی guard آشکار شد
+
+- Candidate: `863fca794cd2c6d16c6fb4c6adda73a8e0053471`; PR #382 Draft/HOLD.
+- اجرای اول run `50898849262`: خطای fixture به‌دلیل طول زیاد ID دو journalLine؛ شناسه‌ها به UUID مستقل تغییر یافتند.
+- اجرای بعدی run `50899351419`: fixture از مرحلهٔ insert عبور کرد و مسیر رسمی reverse به خطای واقعی `posted/reversed journal voucher is immutable` رسید.
+- علت: `finora_voucher_transition('reverse')` چهار فیلد status/reversalVoucherId/reversedAt/statusChangedAt را تغییر می‌دهد، ولی guard فعلی فقط سه فیلد اول را از diff خارج می‌کند. همچنین استثنای posted→reversed باید به مسیر SECURITY DEFINER و reversal row متناظر محدود شود؛ افزودن سادهٔ allowlist امن نیست.
+- تصمیم: migration `20261222020000` با GUC تراکنشی مقید به voucher+organization+actor، trusted current_user، تأیید reversal row متناظر، diff محدود و update مقید به org/owner؛ آزمون منفی direct UPDATE با GUC جعلی؛ rollback واقعی و snapshot test. `migration-apply-check.mjs` به دو rollback candidate گسترش یابد.
+- هیچ Production write، merge یا deploy انجام نشده است.
+
+
+
+## تکمیل ممیزی مسیر reversal — helper قدیمی هنوز در مسیر اصلی فراخوانی می‌شد
+
+- `finora_voucher_transition` در HEAD قبلی هنوز `finora_post_reversal_event(text,text)` را صدا می‌زد؛ این helper draft allocator را دو بار اجرا می‌کند و sourceType/sourceId استاندارد را ثبت نمی‌کند.
+- helper چهارآرگومانیِ tenant-scoped در migration `20261216210000` موجود است، یک بار draft number می‌گیرد و sourceType/sourceId/voucherType را ثبت می‌کند، اما به transition متصل نشده بود.
+- migration بعدی باید transition را به helper چهارآرگومانی وصل کند، reversalVoucherId را در پاسخ برگرداند و helper قدیمی را از نقش‌های client revoke کند. این تغییر همراه با guard server-authoritative و آزمون منفی direct SQL انجام می‌شود.
+
+
+
+## تصحیح ممیزی helper reversal
+
+- تعریف مؤثر transition در migration `20261216210000` از قبل helper چهارآرگومانی tenant-scoped را فراخوانی می‌کند، update را با owner/org محدود می‌کند، row-count را کنترل می‌کند و reversalVoucherId را برمی‌گرداند. Helper دوآرگومانی legacy نیز در همان migration از PUBLIC/anon/authenticated revoke شده است.
+- یادداشت قبلی مبنی بر استفادهٔ transition از helper قدیمی، بر اساس migration قدیمی `20261213110000` بود و پس گرفته می‌شود. هیچ تغییر helper/counter لازم نیست.
+- دامنهٔ اصلاح جدید فقط guard است: server-authorized GUC، trusted current_user، اعتبارسنجی reversal row متناظر و diff چهارکلیدی؛ همراه با آزمون منفی trusted direct SQL بدون GUC و rollback واقعی.
+
+
+
+## منبع تابع مؤثر و حفظ cheque-source guard
+
+- تابع مؤثر transition از migration `20261221220000_finora_cheque_workflow_integrity.sql` می‌آید و GUC `finora.cheque_source_mutation` را برای حفاظت منبع چک تنظیم/بازیابی می‌کند.
+- اولین migration candidate به‌اشتباه از تعریف قدیمی‌تر `20261216210000` استفاده کرد؛ همین باعث rollback snapshot mismatch و شکست cheque finalize شد. آن candidate پذیرفته نیست.
+- نسخهٔ اصلاحی باید روی تعریف مؤثر 20261221220000 patch شود و گیت cheque-source را بدون تغییر حفظ کند؛ rollback دقیقاً همان تابع مؤثر را بازگرداند.
+
+
+
+## ریشهٔ شکست دوم: delimiter-aware SQL extraction
+
+- `finora_guard_posted_journal` با delimiter `$fn$` تعریف شده است؛ extractor قبلی به‌اشتباه تا `end $$;` ادامه داد و تابع مجاور `finora_voucher_return_to_draft` را نیز در migration/rollback کپی کرد.
+- این جایگزینی ناخواسته cheque-reopen را خراب کرد و rollback snapshot برای `finora_voucher_return_to_draft` را mismatch داد.
+- نسخهٔ بعدی باید delimiter را از `AS $tag$` تشخیص دهد و فقط guard و transition را patch/restore کند؛ return_to_draft و reset_linked_source بدون تغییر باقی بمانند.
+
+
+## ۲۰۲۶-۱۲-۲۲ — بازخوانی مبنا و علت مشترک دو RED
+
+93379865003fffde5c134aec5e4694eadd0ac7ce: [Quality 50903034293](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50903034293) چهار Job موفق و دو شکست؛ [Security 50903034305](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50903034305) موفق. تابع return_to_draft قدیمی به‌صورت ناخواسته در رفت و برگشت 20261222020000 وارد شده؛ فایل مؤثر 20261221220000 دارای cheque_source_mutation است. clone ایزوله Aram موفق، اجرای محلی بعدی Timeout. Production فقط‌خواندنی؛ tracker ۸۳، ۵۷ مشترک، ۸۴ فقط مخزن، ۲۶ فقط Production. بازبینی مستقل و ادغام باز.
+
+## ۲۰۲۶-۱۲-۲۲ — نامزد اصلاح محدود محفوظ، گیت اجرای محلی باز
+
+نامزد detached `9030e1061f6587c6b69198f239900c88e35f4570`، سه فایل اصلاحی؛ بررسی ایستا و بازخوانی GitHub موفق. اجرای محلی PostgreSQL/PostgREST و CI نامزد تأیید نشده به دلیل Timeout دستگاه. هیچ تغییر کد در شاخه فعال، merge، deploy یا Production write انجام نشد. مرور مستقل باز؛ جزئیات خصوصی مالی خارج از مخزن.
