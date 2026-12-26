@@ -3,17 +3,17 @@ import test from 'node:test';
 import {AS05_MAX_BEHIND, evaluateAs05Behind} from './agent-start-check-policy.mjs';
 
 test('one ordinary code merge after the recorded refresh cannot block release', () => {
+  assert.equal(evaluateAs05Behind(1).ok, true);
   assert.equal(evaluateAs05Behind(2).ok, true);
-  assert.equal(evaluateAs05Behind(3).ok, true);
 });
 
 test('bounded staleness is accepted through the documented limit', () => {
-  assert.equal(AS05_MAX_BEHIND, 20);
-  assert.equal(evaluateAs05Behind(20).ok, true);
+  assert.equal(AS05_MAX_BEHIND, 2);
+  assert.equal(evaluateAs05Behind(2).ok, true);
 });
 
 test('staleness beyond the bound is rejected (fail closed)', () => {
-  assert.equal(evaluateAs05Behind(21).ok, false);
+  assert.equal(evaluateAs05Behind(3).ok, false);
 });
 
 test('an unknown commit distance is rejected (fail closed)', () => {

@@ -1,7 +1,26 @@
 const {test,expect}=require('@playwright/test');
 const {execFileSync}=require('node:child_process');
+const fs=require('node:fs');
 
 const base='http://127.0.0.1:4173/_site/';
+
+test('post-deploy bundle verification is complete and safe with pipefail',()=>{
+  const workflow=fs.readFileSync('.github/workflows/pages.yml','utf8');
+  expect(workflow).toContain('--retry-all-errors');
+  expect(workflow).toContain('expected_bundle_sha');
+  expect(workflow).toContain('live_bundle_sha');
+  expect(workflow).toContain('grep -Fq --');
+  expect(workflow).not.toMatch(/printf\s+['"]%s['"].*\|\s*grep\s+-Fq/);
+  expect(workflow).toContain('sha256sum "$tmpdir/extension-bundle.js"');
+  expect(workflow).toContain('verify_public_file "index.html" "_site/index.html"');
+  expect(workflow).toContain('verify_public_file "js/core.js" "_site/js/core.js"');
+  expect(workflow).toContain('verify_public_file "js/finora-range-bootstrap.js"');
+  expect(workflow).toContain('verify_public_file "finora-range-sw.js"');
+  expect(workflow).toContain('verify_public_file "js/bootstrap.js"');
+  expect(workflow).toContain('sha256sum "$artifact_path"');
+  expect(workflow).toContain('sha256sum "$tmpdir/$output_name"');
+});
+
 
 test.beforeAll(()=>{
   execFileSync(process.execPath,['scripts/build-pages.mjs'],{stdio:'inherit'});

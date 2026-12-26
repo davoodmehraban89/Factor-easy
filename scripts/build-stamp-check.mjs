@@ -10,7 +10,8 @@ import {createHash} from 'node:crypto';
 const site = path.join(process.cwd(), '_site');
 const FILES = ['js/core.js', 'js/invoices.js', 'js/posting-engine-client.js',
   'js/organization-rbac.js', 'js/login-incident.js', 'js/finora-extension-bundle.js',
-  'js/generated-event-handlers.js', 'js/generated-dynamic-handlers.js'];
+  'js/generated-event-handlers.js', 'js/generated-dynamic-handlers.js',
+  'js/finora-range-bootstrap.js'];
 
 const results = [];
 const check = (id, title, ok, detail = '') => {
