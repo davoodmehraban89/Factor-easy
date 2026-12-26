@@ -268,6 +268,41 @@ if (licenseGuard.status !== 0) {
   console.log('PASS: privileged accounting writes remain blocked after license expiry; read-only queue remains available.');
 }
 
+// Candidate foreign-key inventory from the fully replayed disposable PostgreSQL schema.
+// Reject any NOT VALID FK and assert the fiscal-grace audit tenant FK is present.
+const fkAudit = psql(['-tAc', `
+  select coalesce(json_agg(json_build_object(
+    'schema',n.nspname,
+    'table',r.relname,
+    'name',c.conname,
+    'referenced',fn.nspname || '.' || fr.relname,
+    'definition',pg_catalog.pg_get_constraintdef(c.oid),
+    'validated',c.convalidated
+  ) order by n.nspname,r.relname,c.conname)::text,'[]')
+    from pg_catalog.pg_constraint c
+    join pg_catalog.pg_class r on r.oid=c.conrelid
+    join pg_catalog.pg_namespace n on n.oid=r.relnamespace
+    join pg_catalog.pg_class fr on fr.oid=c.confrelid
+    join pg_catalog.pg_namespace fn on fn.oid=fr.relnamespace
+   where c.contype='f' and n.nspname in ('public','private')
+`]);
+if (fkAudit.status !== 0) {
+  failures.push({file:'candidate foreign-key inventory',detail:fkAudit.stderr || fkAudit.stdout || 'FK inventory query failed'});
+} else {
+  let fkRows=[];
+  try { fkRows=JSON.parse((fkAudit.stdout || '[]').trim() || '[]'); }
+  catch (error) { failures.push({file:'candidate foreign-key inventory',detail:'invalid JSON: '+String(error.message || error)}); }
+  const unvalidated=fkRows.filter(fk=>fk.validated!==true);
+  const graceOrgFk=fkRows.filter(fk=>fk.schema==='private'
+    && fk.table==='finora_company_year_grace'
+    && fk.name==='finora_company_year_grace_organization_fk'
+    && fk.validated===true);
+  console.log(`foreign_keys(public+private)=${fkRows.length} unvalidated=${unvalidated.length}`);
+  for (const fk of fkRows) console.log(`FK_AUDIT ${fk.schema}.${fk.table}.${fk.name} -> ${fk.referenced} validated=${fk.validated} ${fk.definition}`);
+  if (unvalidated.length) failures.push({file:'candidate foreign-key validation',detail:JSON.stringify(unvalidated)});
+  if (graceOrgFk.length!==1) failures.push({file:'candidate foreign-key validation',detail:`expected one validated grace-ledger organization FK; found ${graceOrgFk.length}`});
+}
+
 // شمارش واقعی اثر مهاجرت‌ها، نه ادعای فایل‌ها.
 const count = psql(['-tAc', `select count(*) from information_schema.tables where table_schema='public'`]);
 const funcs = psql(['-tAc', `select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private')`]);

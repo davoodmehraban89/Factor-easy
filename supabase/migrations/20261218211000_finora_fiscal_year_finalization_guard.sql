@@ -28,9 +28,24 @@ begin
 end $capabilities$;
 
 create table private.finora_company_year_grace(
- decision_id bigint generated always as identity primary key,organization_id uuid not null,company_id text not null,
- fiscal_year_id text not null,deadline date,reason text not null check(length(btrim(reason))>0),
- decided_by uuid not null,decided_at timestamptz not null default statement_timestamp());
+ decision_id bigint generated always as identity primary key,
+ organization_id uuid not null,
+ company_id text not null,
+ fiscal_year_id text not null,
+ deadline date,
+ reason text not null check(length(btrim(reason))>0),
+ decided_by uuid not null,
+ decided_at timestamptz not null default statement_timestamp(),
+ constraint finora_company_year_grace_organization_fk
+   foreign key (organization_id) references public.organizations(id) on delete restrict
+);
+create index finora_company_year_grace_lookup_idx
+  on private.finora_company_year_grace
+  (organization_id,company_id,fiscal_year_id,decided_at desc,decision_id desc);
+comment on table private.finora_company_year_grace is
+  'Append-only owner decision audit. organization_id is FK-protected; company and fiscal-year IDs intentionally remain text references to polymorphic records so immutable history survives source retirement. finora_set_voucher_grace validates the same-tenant company/year pair on insertion.';
+comment on column private.finora_company_year_grace.decided_by is
+  'Actor UUID retained as audit attribution; intentionally no profile FK so profile retirement does not erase the actor identifier.';
 revoke all on private.finora_company_year_grace from public,anon,authenticated;
 create function private.finora_company_year_grace_immutable() returns trigger
 language plpgsql set search_path='' as $$ begin raise exception 'FINORA_AUDIT_IMMUTABLE'; end $$;
@@ -63,12 +78,8 @@ begin
    where m.organization_id=p_org and m.user_id=auth.uid() and m.is_owner and m.status='active') then
    raise exception 'FINORA_OWNER_ONLY';
  end if;
- if not exists(select 1 from public.records c where c.organization_id=p_org
-   and c.collection='companies' and c.id=p_company)
- or not exists(select 1 from public.records fy where fy.organization_id=p_org
-   and fy.collection='fiscalYears' and fy.id=p_year and fy.data->>'companyId'=p_company) then
-   raise exception 'FINORA_DATE_OUT_OF_PERIOD';
- end if;
+ -- The owner-scoped immutable history remains readable after a company or
+ -- fiscal-year record is retired. The write RPC validates the pair at insertion.
  return query select g.decision_id,g.deadline,g.reason,g.decided_by,g.decided_at
    from private.finora_company_year_grace g
    where g.organization_id=p_org and g.company_id=p_company and g.fiscal_year_id=p_year

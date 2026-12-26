@@ -15,6 +15,9 @@ declare
   finalizer_member uuid;
   company text := 'test-company-' || gen_random_uuid();
   fiscal text := gen_random_uuid()::text;
+  retired_company text := 'test-retired-company-' || gen_random_uuid();
+  retired_fiscal text := gen_random_uuid()::text;
+  retired_history_count integer;
   voucher text := 'test-voucher-' || gen_random_uuid();
   debit_account text := 'test-debit-' || gen_random_uuid();
   credit_account text := 'test-credit-' || gen_random_uuid();
@@ -74,6 +77,22 @@ declare
   fake_reversal_id text := 'JVRFAKE'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,12));
   direct_guard_blocked boolean := false;
 begin
+  if not exists(select 1 from pg_constraint
+      where conrelid='private.finora_company_year_grace'::regclass
+        and conname='finora_company_year_grace_organization_fk'
+        and contype='f' and convalidated) then
+    raise exception 'FAIL: grace ledger organization FK is missing or unvalidated';
+  end if;
+  if has_table_privilege('anon','private.finora_company_year_grace','INSERT')
+     or has_table_privilege('authenticated','private.finora_company_year_grace','INSERT') then
+    raise exception 'FAIL: API roles can write the immutable grace ledger directly';
+  end if;
+  if has_function_privilege('anon','public.finora_set_voucher_grace(uuid,text,text,date,text)','EXECUTE')
+     or not has_function_privilege('authenticated','public.finora_set_voucher_grace(uuid,text,text,date,text)','EXECUTE')
+     or has_function_privilege('anon','public.finora_list_voucher_grace(uuid,text,text)','EXECUTE')
+     or not has_function_privilege('authenticated','public.finora_list_voucher_grace(uuid,text,text)','EXECUTE') then
+    raise exception 'FAIL: fiscal grace RPC ACL is not least-privilege';
+  end if;
   insert into auth.users(id,email)
   select actor, actor || '@example.test' from unnest(array[preparer,reviewer,finalizer]) actor;
   select id into strict org from public.organizations where owner_user_id=preparer;
@@ -219,13 +238,38 @@ begin
     if sqlerrm <> 'FINORA_OWNER_ONLY' then raise; end if;
   end;
   perform set_config('request.jwt.claim.sub',preparer::text,true);
+  select count(*) into events from public.finora_list_voucher_grace(org,company||'-other',fiscal);
+  if events<>0 then raise exception 'FAIL: owner read fiscal grace history for another company'; end if;
   begin
-    perform * from public.finora_list_voucher_grace(org,company||'-other',fiscal);
-    raise exception 'FAIL: owner read fiscal grace history for another company';
+    perform public.finora_set_voucher_grace(org,company||'-missing',fiscal,current_date+3,'Missing company');
+    raise exception 'FAIL: grace decision accepted for a missing company';
   exception when others then
     if sqlerrm <> 'FINORA_DATE_OUT_OF_PERIOD' then raise; end if;
   end;
   reset role;
+
+  -- Retire a source company/year after recording a decision. The audit row is
+  -- intentionally not FK-bound to polymorphic records and must remain readable.
+  insert into public.records(owner_id,organization_id,collection,id,data) values
+    (preparer,org,'companies',retired_company,jsonb_build_object('name','Retired grace fixture')),
+    (preparer,org,'fiscalYears',retired_fiscal,jsonb_build_object('companyId',retired_company,
+      'status','open','startDate',prior_year||'/01/01','endDate',prior_year||'/12/29'));
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  perform public.finora_set_voucher_grace(org,retired_company,retired_fiscal,current_date+3,
+    'Historical decision survives source retirement');
+  reset role;
+  delete from public.records where organization_id=org and collection='fiscalYears' and id=retired_fiscal;
+  delete from public.records where organization_id=org and collection='companies' and id=retired_company;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',preparer::text,true);
+  select count(*) into retired_history_count
+    from public.finora_list_voucher_grace(org,retired_company,retired_fiscal);
+  if retired_history_count<>1 then
+    raise exception 'FAIL: immutable grace history disappeared after source retirement (%)',retired_history_count;
+  end if;
+  reset role;
+
   -- A valid grace decision cannot by itself authorize an issue date outside the year.
   for variant in 1..3 loop
     candidate:=voucher||'-adjust-'||variant;
