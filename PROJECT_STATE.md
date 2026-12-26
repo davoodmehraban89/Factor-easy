@@ -644,10 +644,143 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - مقایسهٔ GitHub: main=cc22ac6a0412e797d61ffb897fced205c9c5246f؛ PR #392 head=c12d2cbc12d753f2c64bbd18af4d93f29edb717e؛ 9 commit ahead، 0 behind، mergeable=true؛ هیچ review ثبت‌شده‌ای نیست. هیچ ادغام/Production change در این checkpoint انجام نشد.
 - **اصلاح بازبینی و آزمون نهایی محلی:** regex دامنه به factoreasy.ir و www.factoreasy.ir محدود و درست شد؛ regression بدون FORCE هر دو را فعال و factoryeasy.ir/lookalikeها را رد می‌کند. ETag قطعات بعدی اکنون باید دقیقاً با قطعهٔ اول برابر باشد؛ نبودن/تغییر ETag fail-closed است و تست مستقل این حالت را اثبات می‌کند. پیام خطا دیگر ادعای نادرست «هیچ اطلاعات مالی ثبت نشده» ندارد و کاربر را به بررسی وضعیت ثبت قبلی و پرهیز از ارسال تکراری راهنمایی می‌کند. روی Aram: Pages/Range 13/13، build-stamp 5/5، AS-01..08 برابر 8/8، AS-05 policy 6/6، syntax 61 JS + 80 MJS، workflow syntax 5/5؛ readiness مصنوعی 909ms. exact-head CI جدید پس از push هنوز لازم است. verifier انتشار نیز اکنون SHA-256 دقیق HTML، core.js، bootstrap، Range bootstrap، Service Worker و extension bundle را با artifact مقایسه می‌کند.
 
-## 2026-12-26 — وضعیت پس از انتشار Pages و بازپایه‌سازی PR #393
-- main زنده: `a23618da3131d490f1261a2a5df113475381e1da`. PR #392 ادغام شد؛ Quality، Security/CodeQL، Release Gate و Deploy exact SHA موفق‌اند. پس از انتشار، SHA-256 شش فایل حیاتی عمومی با artifact برابر است. پذیرش cold Chrome روی دستگاه آرام هنوز باز است؛ Remote Desktop Commander دستگاه را Online نشان می‌دهد ولی فرمان‌های خواندن/اجرا timeout می‌شوند.
-- PR #374/#380 بسته و ادغام‌نشده‌اند؛ جایگزین #381 در `552816015e3fb76dc7420f92247cacebb2fd0460` ادغام شد. PR #376 بسته است. PR #382 روی base قدیمی Draft/HOLD باقی ماند؛ PR #393 به‌عنوان جایگزین روی main فعلی بازپایه‌سازی شد.
-- PR #382 در head اولیه `84269d2c78b934bc7957d9e65ed5143bcb08178d`، Draft/HOLD و مبتنی بر main قدیمی `5528160` بود. Quality: static/D1/C8/identity موفق؛ PostgREST/JWT و migration rollback شکست داشتند. PostgREST/JWT خطای `FINORA_CHEQUE_SOURCE_LINKED` را هنگام بازگشت چک پیوندی نشان داد؛ علت حذف GUC مورداعتماد `finora.cheque_source_mutation='reopen'` از بازتعریف `finora_voucher_return_to_draft` توسط Migration `20261222020000` بود. rollback همان Migration نیز تعریف post-candidate را به‌جای تعریف pre-migration بازیابی می‌کرد.
-- روی branch قدیمی، GUC بازگشایی با ذخیره/بازیابی مقدار قبلی بازگردانده شد و rollback با تعریف دقیق قبل از Migration جایگزین شد. Commitهای اصلاح: `ee592e9dd2e5d81663d677ad5ed2ef9c109bcc64` و `d6130d06e44890997cae624f31997b015cf3f528`. سپس ۷۸ فایل PR با main فعلی ادغام محتوایی شد؛ duplicate migration version به‌صورت rename حفظ شد، تغییرات Pages/Range از #392 و readiness marker حفظ شدند و shadow runSync حذف شد.
-- PR #393: branch `fix/voucher-workflow-server-authoritative-main-20261226-squashed`، head `64e01cdf77f89980fd53e3b3ff5cbbbdb2eba095`، یک commit ahead/صفر behind، ۷۸ فایل، ۱۲ Migration و ۱۲ rollback. PR Draft/HOLD است؛ exact-head CI هنوز مشاهده نشده و هیچ PASS جدیدی ادعا نمی‌شود.
-- اقدام بعدی: exact-head Quality/Security، PostgREST/JWT، full migration apply، Supabase CLI tracker، تمام rollbackهای واقعی و schema/definition/ACL snapshots، concurrency/LIFO و بازبینی مستقل. تا PASS کامل، هیچ merge/deploy یا Production DDL/DML مجاز نیست.
+
+
+## تاریخچهٔ مستندات منتقل‌شده از PR #383 (شواهد تاریخی؛ نه وضعیت جاری)
+
+## 2026-12-17 — شواهد گزارش ورود و تفکیک مشکل شبکه از برنامه
+
+### مبنای GitHub و انتشار
+- main بازخوانی‌شده: `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Quality run `49864651346`: شش job از جمله static-quality و migration-apply-database موفق.
+- Security run `49864651244`: Release/QA safety invariants و CodeQL موفق؛ Dependency review skipped.
+- Release gate `49866247434` و Deploy gated Pages `49866316433` روی همین SHA موفق. لاگ Deploy، build stamp `763dd5f26471` و Pages build version برابر `552816015e3fb76dc7420f92247cacebb2fd0460` را ثبت می‌کند.
+- خواندن صفحهٔ عمومی نیز `finora-build=763dd5f26471` را برگرداند؛ پس mismatch نسخهٔ منتشرشده با main مشاهده نشد.
+- PR #382 در head `8053f7f546b666587cad1f539a62e22037b09615` باز و Draft است؛ Quality `49894137897` و Security `49894140337` موفق‌اند، اما این موفقیت‌ها blockerهای Phase 1 را نمی‌بندند. PR #373 روی base قدیمی `c362405` است و static-quality روی head فعلی آن RED؛ merge نشود.
+
+### گزارش مالک
+- زمان گزارش: `2026-12-17T06:45:31.643Z` UTC؛ کد `LOGIN_BOOTSTRAP_TIMEOUT`؛ build stamp `763dd5f26471`.
+- `SITE_JS_TIMEOUT` و `MANIFEST_TIMEOUT` هر دو در `12003ms`; `AUTH_OK` در `1640ms`; `REST_HTTP_401` در `1268ms`; `SIMPLE_HTTP_200` در `1632ms`.
+- در `js/login-connectivity.js`، REST root با درخواست GET بدون JWT بررسی می‌شود؛ 401 از این probe صرفاً نشان می‌دهد gateway پاسخ داده است و اثبات خرابی Auth یا دسترسی tenant نیست.
+- دو URL دقیق core.js و manifest، با query شناسهٔ تشخیصی گزارش، از شبکهٔ مستقل پاسخ موفق دادند (حدود 506ms و 719ms). این فقط دسترسی از شبکهٔ آزمون را اثبات می‌کند، نه گوشی/ISP مالک را.
+
+### DNS و میزبان
+- zone دامنه فعال است. apex چهار رکورد A استاندارد GitHub Pages دارد: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`.
+- هر چهار A و رکورد www در حالت DNS-only هستند (`proxied=false`); برای apex رکورد AAAA ثبت نشده است. www به `davoodmehraban89.github.io` اشاره می‌کند اما به apex برمی‌گردد.
+- در درخت main فایل یا registration مربوط به service worker پیدا نشد.
+- شواهد با اختلال مسیر دستگاه/شبکه به GitHub Pages یا محدودیت مرورگر سازگارترند؛ علت نهایی روی دستگاه مالک هنوز **نامعلوم** است. نبود AAAA یک نکتهٔ پیکربندی برای IPv6 است، نه علت اثبات‌شده.
+- هر تغییر DNS، فعال‌کردن Cloudflare proxy، افزودن AAAA یا تغییر میزبان نیازمند تصمیم صریح مالک است؛ هیچ‌کدام در این checkpoint انجام نشد.
+
+### مرزهای پذیرش و Production
+- R16 همچنان **NOT VERIFIED** است؛ فقط ورود واقعی مالک و نمایش شرکت/نمای کاری آن را می‌بندد.
+- Supabase Production همچنان فقط read-only؛ هیچ DDL/DML، db push/repair، Auth/RLS/role/grant، migration یا تغییر دادهٔ مالی انجام نشد.
+- هیچ PR کد ادغام نشد و هیچ Migration اعمال نشد. صف واحد و اولین کار اجرایی فقط در `docs/CURRENT_WORK.md §۲` نگهداری می‌شود.
+
+
+## 2026-12-17 — بازبینی مستقل PR #382 و findingهای مسدودکننده
+
+- مبنای بازبینی: PR #382، head دقیق `8053f7f546b666587cad1f539a62e22037b09615`، ۱۲ فایل تغییرکرده. PR باز و Draft/HOLD باقی است؛ Quality run `49894137897` و Security run `49894140337` روی این head موفق‌اند، اما CI سبز، نقص قرارداد یا شواهد rollout را جایگزین نمی‌کند.
+- بازبینی مستقل با GitHub review در ۲۰۲۶-۱۲-۱۷ ثبت شد؛ هفت finding باز:
+  1. wrapper سازمانی `runSync()` در موفقیت `undefined` برمی‌گرداند، در حالی که flush کلاینت فقط `true` را می‌پذیرد؛ انتقال سند سازمانی با sync موفق نیز fail-closed می‌شود.
+  2. RPCهای destructive حالت آزمون، مالک فعال را در خود تابع بررسی نمی‌کنند؛ عضو غیرمالک دارای `configure/finalize` پس از روشن‌شدن test mode می‌تواند اقدام کند. آزمون فعلی فقط عضو فاقد capability را می‌سنجد.
+  3. direct delete فاقد status guard است؛ posted/reversed می‌تواند بدون reopen-first حذف شود.
+  4. reset سند منبع با organization/collection/id محدود است، نه owner؛ در مدل کلید `records(owner_id,collection,id)` شناسهٔ یکسان بین دو owner در یک سازمان ممکن است.
+  5. سازندهٔ سند برگشت شمارندهٔ draft را جداگانه برای `draftNumber` و `number` فراخوانی می‌کند؛ دو شماره مصرف و فیلد سازگاری از شمارهٔ موقت جدا می‌شود.
+  6. RPC صف گردش organization صریح نمی‌گیرد و برای کاربر عضو چند سازمان، صف را در تمام سازمان‌های عضو جست‌وجو می‌کند.
+  7. بخش rollback مهاجرت صرفاً comment/دستور متنی است؛ فایل rollback اجرایی و آزمون برگشت واقعی وجود ندارد.
+- دو blocker در مهاجرت قبلی Phase 1 نیز تأیید شد: bulk reopen برای reset سند منبع owner filter ندارد؛ و سند برگشت با `sourceType='reversal'` به mapper منبع فرستاده می‌شود که mapping برگشت ندارد و می‌تواند عملیات را fail کند.
+- تست‌های موجود: Multi-user و Company test-mode روی PGlite؛ Browser workflow از fake server استفاده می‌کند. Quality migration job، raw SQL apply روی PostgreSQL است، نه Supabase CLI/tracker. این CIها PostgREST/JWT، rollback واقعی، concurrency/replay منبع یا رفتار Production را اثبات نمی‌کنند.
+- هیچ‌یک از findingها با تغییر Production حل نشده‌اند. هیچ DDL/DML، db push/repair، تغییر Auth/RLS/role/grant، Migration، داده مالی، DNS یا hosting write انجام نشد.
+- PR مستنداتی #383 برای گزارش ورود و صف واحد باز است؛ Quality run `49996196655` و Security run `49996196413` روی head اولیه هر دو موفق شدند. پذیرش ورود روی دستگاه مالک (R16) همچنان NOT VERIFIED است.
+- اجرای این بسته توسط سرپرست و به‌صورت زنجیره‌ای انجام شد؛ ابزار زیرایجنت اجرایی در دسترس نبود و اجرای موازی ادعا نمی‌شود. صف و اولین کار اجرایی فقط در `docs/CURRENT_WORK.md §۲` نگهداری می‌شود.
+
+
+## 2026-12-17 — Owner login acceptance and PR #382 review checkpoint
+
+- R16 login acceptance: **PASS / OWNER-CONFIRMED**. Owner explicitly confirmed successful login after the previous timeout report. This closes login only; tenant/company/data correctness remains a separate acceptance criterion.
+- PR #382 independent review found sync wrapper return-contract, owner-only test-mode RPC, draft-only direct delete, reversal number allocation, explicit-organization queue, bulk-reopen reversal mapping, and rollback/test-fixture issues.
+- Corrective commits were added to the PR #382 branch: organization sync now returns a boolean; destructive test-mode RPCs require active owner; direct delete requires draft; reversal draft number is allocated once; queue accepts explicit organization; bulk reopen avoids mapping reversal as an operational source and scopes row updates; rollback script and disposable rollback test were added.
+- Production records primary key was verified read-only as `(organization_id, collection, id)`. The PGlite harness now defaults to this key; historical pre-organization migration suites explicitly opt into the legacy owner-key fixture.
+- Duplicate migration version `20261207000000` was resolved in the candidate branch by assigning the stock privilege migration version `20261207000001`. Production migration history read-only showed no row for either duplicate version.
+- Latest exact-head CI is pending; prior run exposed harness and rollback failures, both addressed in subsequent commits. No merge, Production migration, DNS change, or financial-data write occurred.
+
+
+## 2026-12-18 — ادامهٔ اصلاحات PR #382 و بازخوانی زنده
+
+- main ثابت: `552816015e3fb76dc7420f92247cacebb2fd0460`. PR #382 هنوز Draft است؛ head جدید `a2109ebc9dfc1bbe9218874d22f77de59a9bff09`.
+- اصلاح تازه: helper `finora_reset_linked_source` اکنون هم organization و هم owner ردیف voucher را می‌گیرد و فقط همان ردیف مبدأ را reset می‌کند؛ برای cheque و سایر sourceها یکسان است. EXECUTE عمومی/authenticated از helper داخلی revoke شده؛ rollback نیز drop overload جدید را پوشش می‌دهد. آزمون منفی TM-33 مالک متفاوت در همان سازمان را می‌سنجد.
+- Quality run `50306950296`: پنج job شامل migration-apply، D1، C8، identity-wave5a و sale-ledger-stock-integrity موفق؛ static-quality هنگام ثبت این checkpoint در حال اجراست.
+- Migration evidence روی DB دورریختنی: raw apply `134/134`، `rollback_checks=1` و snapshot برابر؛ Supabase CLI tracker `134/134`. این شواهد صرفاً disposable هستند.
+- Security run `50306950630`: CodeQL و release/QA safety موفق؛ dependency review به‌علت شرط opt-in skipped.
+- Supabase Production دوباره فقط read-only بررسی شد: ۸۳ migration تا `20261212120733`؛ ۷۹۲ رکورد، صفر mismatch بین owner فعال و سازمان، صفر duplicate posted-source group؛ RPCهای voucher هنوز در Production یافت نشدند. هیچ Production write انجام نشد.
+- PR #374 و #376 در ۱۶ دسامبر بدون merge بسته شده‌اند؛ PR #373 در ۱۷ دسامبر بدون merge بسته شده است. این تغییرات وارد main نشده‌اند و باید جداگانه triage/rebuild شوند.
+- PR #382 تا تکمیل static-quality، بازبینی مستقل، آزمون‌های concurrency و HTTP replay، و پذیرش مالی Draft/HOLD باقی می‌ماند. Phase 2 وابسته شروع نمی‌شود؛ کارهای مستقل امن می‌توانند ادامه یابند.
+- PR #383 سندی هنوز باز است و این checkpoint باید در آن ثبت شود؛ هیچ ادعای merge/deploy برای این نوبت وجود ندارد.
+
+
+## 2026-12-18 — hardening مالک/شرکت در مسیر reopen و آزمون exact-head
+
+- main همچنان `552816015e3fb76dc7420f92247cacebb2fd0460` و protected است؛ PR #382 باز و Draft/HOLD، head `b3e7bb1798b47783cceb4d460469749a825977b6`.
+- یافتهٔ تازه در بازبینی کد: مسیر bulk reopen برای sourceهای غیر cheque با organization و id محدود بود اما owner/company را تطبیق نمی‌داد. اصلاح شد: UPDATE منبع اکنون با organization + owner + company انجام می‌شود و row-count کنترل می‌شود.
+- helper مشترک reset نیز به امضای شش‌آرگومانی ارتقا یافت: source type/id، organization، owner، company و actor. مسیرهای cheque و invoice/purchase/payment/expense هر دو company-scoped هستند. دسترسی مستقیم به helper داخلی revoke است. Rollback overload شش‌آرگومانی و overloadهای کاندید را حذف می‌کند.
+- آزمون‌های منفی جدید: TM-33B (منبع در همان سازمان و مالک اما شرکت متفاوت)، TM-34A (مالک متفاوت در bulk reopen)، TM-34E (شرکت متفاوت در bulk reopen). آزمون‌های موجود TM-33 و TM-34 نیز همراهشان اجرا می‌شوند.
+- یک شکست واقعی گیت در head میانی `d21891e` شناسایی شد: کد خطای تازه `FINORA_SOURCE_RESET_AMBIGUOUS` در debt/test contract ثبت نشده بود. کد با قرارداد موجود `FINORA_SOURCE_NOT_FOUND_OR_AMBIGUOUS` جایگزین شد؛ head بعدی از آن کد جدید استفاده نمی‌کند.
+- آخرین exact-head runها: Quality `50310275276`؛ پنج job پایگاه‌داده شامل migration-apply، D1، C8، identity-wave5a و sale-ledger-stock-integrity موفق‌اند. static-quality در مرحلهٔ مرورگر/پذیرش UI در حال اجراست. Security `50310275342`: Release/QA safety و CodeQL موفق؛ Dependency Review طبق شرط opt-in skipped.
+- روی head قبلی `a2109eb` همهٔ شش job Quality موفق شدند؛ روی همان head disposable migration/tracker `134/134`، rollback و PostgREST/JWT `2/2` موفق بودند. این شواهد را نباید به head جدید نسبت داد تا اجرای exact-head جدید کامل شود.
+- GitHub review مورخ ۲۰۲۶-۱۲-۱۷ توسط مالک مخزن ثبت شده بود؛ بنابراین آن را بازبینی شخص ثالث نمی‌نامیم. بازبینی مستقل واقعی هنوز لازم است.
+- R16 ورود مالک در ۲۰۲۶-۱۲-۱۷ با تأیید صریح مالک بسته شد؛ پذیرش داده/tenant جداگانه باقی می‌ماند.
+- هیچ تغییری روی main، Production Supabase، DNS، Auth/RLS/role/grant یا داده مالی انجام نشد.
+- Promotion gate همچنان HOLD: exact-head CI، بازبینی شخص ثالث، concurrency/HTTP replay، و پذیرش حسابداری پیش از merge/deploy لازم‌اند.
+
+
+## 2026-12-18 — stock concurrency and exact-head evidence
+
+- PR #382 remains open Draft/HOLD; current head `c374724486a985ccebf35193b4537e7b1c758603`; main remains `552816015e3fb76dc7420f92247cacebb2fd0460`.
+- A real race was reproduced through PostgREST/JWT: concurrent sale requests could collide on the stock movement idempotency unique index. The candidate migration now serializes stock writes per warehouse using transaction advisory locks, validates that a reused idempotency key carries the same movement payload, and reconciles insert conflicts rather than leaking raw 23505.
+- Exact-head real PostgreSQL/PostgREST evidence: sale/ledger/stock suite 28/28; PostgREST/JWT suite 5/5. Concurrent same-source sales yield one posted voucher/one movement/balanced ledger; concurrent different outbound keys cannot overspend stock; changed-payload replay is rejected with FINORA_VERSION_CONFLICT.
+- Migration apply 134/134; rollback snapshot check 1, now including finora_stock_move(jsonb) definition and ACL; Supabase CLI tracker 134/134.
+- Quality run 50314290354: five database jobs success; static-quality still running the browser smoke sequence. Migration SQL parse, voucher multi-user compatibility, and preceding phase acceptance gates passed.
+- Security run 50314290347: CodeQL and release/QA safety success; dependency review skipped by opt-in condition.
+- PGlite compatibility: replaced compile-time stock table %rowtype dependency with explicit scalar variables; real PostgreSQL owns the runtime table dependency.
+- PR #382 body refreshed. No main, Production Supabase, DNS, Auth/RLS/role/grant, or financial-data writes were performed. Promotion remains HOLD pending final exact-head browser CI, third-party review, and accounting acceptance.
+
+
+## 2026-12-18 — exact-head CI completion
+
+- PR #382 head `c374724486a985ccebf35193b4537e7b1c758603`.
+- Quality run `50314290354`: all 6 jobs succeeded. Playwright DOM 324 passed; login acceptance on generated Pages 15 passed; F02 access control 9 passed; About/support 5 passed.
+- Real PostgreSQL sale/ledger/stock 28/28 and PostgREST/JWT 5/5 passed, including same-source concurrent sale idempotency, competing outbound stock serialization, and changed-payload idempotency rejection.
+- Migration apply 134/134; rollback snapshot checks 1; Supabase CLI tracker 134/134.
+- Security run `50314290347`: CodeQL and release/QA safety succeeded; dependency review skipped by opt-in condition.
+- PR #382 remains Draft/HOLD. Third-party review and accounting acceptance are still required; green CI does not authorize merge/deploy or Production migration.
+
+
+### 2026-12-18 — Fiscal-year candidate evidence and live queue
+
+- PR #374 was superseded by merged PR #381; PR #376 was superseded by active PR #382. PR #370 remains Draft/WIP; its 958-line migration was not transplanted because it replaces older workflow functions.
+- Owner-authorized fiscal policy is implemented additively in PR #382 at head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`: server-derived official Jalali date, issue-date preservation, default-closed prior-year grace, owner-only reasoned grace decisions, locked-year enforcement, reviewed out-of-period adjustments, immutable fiscal evidence.
+- Disposable PostgreSQL evidence: migrations 135/135, Supabase CLI tracker 135/135; three-actor fiscal workflow, default/expired grace, owner renewal, adjustment review, official trial balance and audit passed.
+- Disposable rollback passed: prior transition definition, capability constraints and official-date trigger restored; no fiscal candidate artifacts remained.
+- Error-code contract checker now includes SQL tests; explicit SQL scenarios exercise grace-closed, adjustment-approval, fiscal-year-lock and audit-immutability errors.
+- Security run `50355482847` succeeded (CodeQL and release/QA safety; dependency review skipped by opt-in). Quality run `50355482849` still in Real DOM smoke; do not report exact-head Quality complete until browser and remaining checks finish.
+- Production remains read-only. No migration db push/repair, Production DDL/DML, Auth/RLS/role/grant changes, financial data mutation, merge, or deployment occurred.
+
+
+### 2026-12-18 — PR #382 exact-head CI completed
+
+- Exact head `ba7c5c3e9e072be69f74993eb4230ce482dfefd5`; Quality `50355482849` all 6 jobs succeeded.
+- DOM/Playwright 324 passed; real generated Pages login 15 passed; F02 9 passed; About/support 5 passed; error-code contract 3/3 passed.
+- Security `50355482847`: CodeQL and release/QA safety succeeded; dependency review skipped by opt-in condition.
+- Real PostgreSQL sale/ledger/stock 28/28 and PostgREST/JWT 5/5 passed, including concurrent same-source sale idempotency, stock overdraw prevention, and payload-aware replay rejection.
+- Migration apply 135/135; Supabase CLI tracker 135/135; rollback snapshot checks 1.
+- Fiscal-year acceptance and rollback passed on disposable PostgreSQL: three actors, grace defaults/expiry/owner renewal, locked-year rejection, approved adjustments, official ledger/audit, and restoration of pre-candidate transition/constraints/trigger.
+- PR #382 remains Draft/HOLD pending independent review, accounting acceptance, and separate promotion authorization. Production remained read-only; no merge or deployment occurred.
+
+
+## 2026-12-26 — پذیرش exact-head candidate #393
+- main: a23618da3131d490f1261a2a5df113475381e1da. #392 ادغام و Pages deploy شد؛ Quality/Security/Release/Deploy روی main موفق؛ verifier عمومی SHA-256 شش فایل ۶/۶.
+- PR #393 head آزمایش‌شده: 5cb5de4a79f9ff80bb2086f69606e6991eb078cc، base main، ۳ commit ahead/۰ behind، ۷۸ فایل، ۱۲ Migration و ۱۲ rollback. Quality: هر ۶ job موفق؛ Security: CodeQL و Release/QA safety موفق (Dependency Review طبق شرط opt-in skipped).
+- شواهد: migration-apply-database = ۱۴۱/۱۴۱ raw apply، Supabase CLI tracker ۱۴۱/۱۴۱، rollback_checks=2/2؛ sale-ledger-stock-integrity = ۲۸/۲۸؛ PostgREST/JWT = ۱۸/۱۸؛ concurrency/LIFO، source-event atomicity، organization/company isolation و fiscal/reporting scenarios PASS. Static Quality: Real DOM smoke، login acceptance روی خروجی واقعی Pages، access-control F02 و About support همگی PASS.
+- دو blocker قبلی #382 اصلاح شدند: GUC مورداعتماد cheque reopen با save/restore مقدار قبلی در finora_voucher_return_to_draft و rollback دقیق تعریف pre-migration. PR #382 و docs-only #383 پس از انتقال تغییرات/شواهد و سبزشدن #393 به‌عنوان superseded بسته شدند؛ هیچ‌کدام merge یا deploy نشدند.
+- PR #393 همچنان Draft/HOLD است: بازبینی مستقل شخص ثالث روی SQL/RPC/RLS/ACL، SECURITY DEFINER، caller/tenant/company scope، search_path و concurrency هنوز لازم است. پذیرش cold Chrome روی آرام نیز باز است؛ Remote Desktop Commander دستگاه را Online نشان می‌دهد اما فرمان‌های اجرا/خواندن timeout می‌شوند.
+- Supabase Production، Auth/RLS/role/grant و دادهٔ مالی دست‌نخورده‌اند؛ تمام آزمون‌های DB روی PostgreSQL دورریختنی CI بوده‌اند. هیچ Production DDL/DML، db push/repair، merge یا cutover انجام نشده است.
