@@ -112,6 +112,11 @@ begin
      or has_function_privilege('service_role','public.finora_assert_numbering_installed()','EXECUTE') then
     raise exception 'ROLLBACK_FAILED: internal numbering assertion helper is externally executable';
   end if;
+  if has_function_privilege('anon','public.finora_voucher_company_boundary_guard()','EXECUTE')
+     or has_function_privilege('authenticated','public.finora_voucher_company_boundary_guard()','EXECUTE')
+     or has_function_privilege('service_role','public.finora_voucher_company_boundary_guard()','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: trigger-only company-boundary guard is externally executable';
+  end if;
   -- Keep the candidate's intentional least-privilege ACLs for user-facing
   -- voucher RPCs; rollback restores definitions but must not re-expose anon/PUBLIC.
   if not has_function_privilege('authenticated',

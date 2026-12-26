@@ -804,6 +804,8 @@ comment on function public.finora_assert_numbering_installed() is
   'پیش‌شرط شماره‌گذاری با search_path خالی و نام‌گذاری schema-qualified.';
 -- Internal assertion helper: callable only by its SECURITY DEFINER owner chain.
 revoke all on function public.finora_assert_numbering_installed() from public, anon, authenticated, service_role;
+-- Existing company-boundary trigger is not an RPC; retain trigger execution only.
+revoke all on function public.finora_voucher_company_boundary_guard() from public, anon, authenticated, service_role;
 
 create or replace function public.finora_require_org_owner(
   p_organization uuid, p_action text)

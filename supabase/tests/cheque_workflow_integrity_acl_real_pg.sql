@@ -62,6 +62,11 @@ begin
      or has_function_privilege('service_role','public.finora_official_date_guard()','EXECUTE') then
     raise exception 'FAIL: trigger-only official-date guard is externally executable';
   end if;
+  if has_function_privilege('anon','public.finora_voucher_company_boundary_guard()','EXECUTE')
+     or has_function_privilege('authenticated','public.finora_voucher_company_boundary_guard()','EXECUTE')
+     or has_function_privilege('service_role','public.finora_voucher_company_boundary_guard()','EXECUTE') then
+    raise exception 'FAIL: trigger-only company-boundary guard is externally executable';
+  end if;
   raise notice 'PASS: cheque transition SECURITY DEFINER RPC is tenant-bound, search_path-pinned and callable only by authenticated/service_role';
 end
 $acl_check$;
