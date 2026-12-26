@@ -71,6 +71,9 @@ begin
         where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
@@ -141,6 +144,13 @@ declare
 begin
   perform public.finora_assert_numbering_installed();
   perform public.finora_require_org_owner(p_organization, 'بازگشایی همهٔ اسناد قطعی');
+  if p_dry_run is null then
+    raise exception 'FINORA_OPERATION_INVALID: dry_run must be boolean';
+  end if;
+  if not p_dry_run
+     and private.organization_has_module_entitlement(p_organization,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if p_dry_run then
     return (
