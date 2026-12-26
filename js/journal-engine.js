@@ -75,7 +75,7 @@ function jeCreateDraft(input){
  }
  const number=String(input.number||draftNumber).trim();
  if(jeVoucherNumberTaken(fy.id,number))throw new Error('شماره سند در این سال مالی تکراری است.');if(sourceId&&getMyJournalVouchers().some(x=>['posted','reversed'].includes(x.status)&&x.sourceType===sourceType&&x.sourceId===sourceId&&Number(x.sourceVersion||1)===sourceVersion))throw new Error('برای این رویداد منبع قبلاً سند قطعی ثبت شده است.');
- const totals=jeValidateLines(input.lines),id=afId('JV'),voucher={id,ownerUserId:currentUser.id,companyId:cid,fiscalYearId:fy.id,number,refNumber,draftNumber,finalNumber:'',isReversal:Boolean(input.isReversal),reversalOf:String(input.reversalOf||''),date,description:String(input.description||''),reference:String(input.reference||''),voucherType:String(input.voucherType||'manual'),status:'draft',sourceType,sourceId,sourceVersion,totalDebit:totals.debit,totalCredit:totals.credit,createdAt:new Date().toISOString(),createdBy:currentUser.id};
+ const voucherType=String(input.voucherType||'manual'),isAdjustment=input.isAdjustment===true||voucherType==='adjustment',adjustmentReason=String(input.adjustmentReason||'').trim();if(isAdjustment&&!adjustmentReason)throw new Error('دلیل سند تعدیلی الزامی است.');const totals=jeValidateLines(input.lines),id=afId('JV'),voucher={id,ownerUserId:currentUser.id,companyId:cid,fiscalYearId:fy.id,number,refNumber,draftNumber,finalNumber:'',isReversal:Boolean(input.isReversal),reversalOf:String(input.reversalOf||''),date,description:String(input.description||''),reference:String(input.reference||''),voucherType,isAdjustment,adjustmentReason,status:'draft',sourceType,sourceId,sourceVersion,totalDebit:totals.debit,totalCredit:totals.credit,createdAt:new Date().toISOString(),createdBy:currentUser.id};
  // فاز ۱: اگر سند با شمارهٔ صریح ساخته شود، سرور هم شمارنده را جلو می‌برد
  // (finora_voucher_counter_set با greatest). اگر کلاینت این را نکند، سند بعدی
  // شمارهٔ تکراری می‌گیرد — که در گیت رفتاری واقعاً رخ داد.
@@ -165,7 +165,7 @@ function jeUpdateDraft(voucherId,input){
  const oldIds=new Set(getMyJournalLines().filter(l=>l.voucherId===v.id).map(l=>l.id));
  datastore.journalLineDimensions=datastore.journalLineDimensions.filter(d=>!oldIds.has(d.journalLineId)).concat(replacementDims);
  datastore.journalLines=datastore.journalLines.filter(l=>l.voucherId!==v.id).concat(replacementLines);
- Object.assign(v,{number,date,description:String(input.description||''),reference:String(input.reference||''),voucherType:String(input.voucherType||v.voucherType),totalDebit:totals.debit,totalCredit:totals.credit,editedAt:new Date().toISOString(),editedBy:currentUser.id});
+ const voucherType=String(input.voucherType||v.voucherType),isAdjustment=input.isAdjustment===true||voucherType==='adjustment',adjustmentReason=String(input.adjustmentReason||'').trim();if(isAdjustment&&!adjustmentReason)throw new Error('دلیل سند تعدیلی الزامی است.');Object.assign(v,{number,date,description:String(input.description||''),reference:String(input.reference||''),voucherType,isAdjustment,adjustmentReason,totalDebit:totals.debit,totalCredit:totals.credit,editedAt:new Date().toISOString(),editedBy:currentUser.id});
  saveDatastore();return v;
 }
 function jeReturnPostedToDraft(voucherId,reason,date){
@@ -291,37 +291,28 @@ function jeChequeNotesPayableAccount(){return jeAccountByCode('2111')||jeAccount
 function jeChequeRegistrationVoucher(chequeId){
  return getMyJournalVouchers().find(v=>v.sourceType==='cheque_event'&&String(v.sourceId||'')===chequeId+':registration')||null;
 }
-function jeRegisterChequeDraft(cheque){
+async function jeRegisterChequeDraft(cheque){
  if(!cheque)throw new Error('چک پیدا نشد.');
  const existing=jeChequeRegistrationVoucher(cheque.id);
- if(existing)return existing;                                  // idempotent
- const amount=jeNum(cheque.amount);
- if(!(amount>0))throw new Error('مبلغ چک معتبر نیست.');
- const inbound=cheque.direction!=='outbound';
- const notes=inbound?jeChequeNotesReceivableAccount():jeChequeNotesPayableAccount();
- const control=inbound?jeReceivableAccount():jePayableAccount();
- if(!notes||!control)throw new Error('حساب اسناد دریافتنی/پرداختنی یا حساب کنترل طرف‌حساب در کدینگ تعریف نشده است.');
- jeEnsureChequeCounterpartyRule([control.id]);
- // بُعد طرف‌حساب فقط روی سطر کنترل می‌نشیند، نه روی سطر اسناد.
- // دلیل: دفتر طرف‌حساب از سطرهای دارای بُعد جمع می‌زند؛ اگر بُعد روی هر دو سطر
- // باشد، بدهکار و بستانکارِ همان سند با هم صفر می‌شوند و ماندهٔ طرف‌حساب صفر
- // می‌شود — یعنی ثبت چک در دفتر طرف‌حساب هیچ اثری نمی‌گذارد در حالی که در
- // دفتر کل عملکرد دارد. اسناد دریافتنی/پرداختنی حساب کنترل خودش است و
- // طرف‌حساب در آن سطر معنا ندارد.
- const dims=()=>[...jeCounterpartyDimension(cheque.contactId||'')];
- const cpDims=dims();
- const notesDims=[];
- // جهت سطرها: در چک دریافتنی، اسناد دریافتنی بدهکار می‌شود و طرف‌حساب بستانکار.
- const lines=inbound
-  ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک دریافتی',dimensions:notesDims},
-    {accountId:control.id,debit:0,credit:amount,description:'ثبت چک دریافتی — طرف‌حساب',dimensions:cpDims}]
-  :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک پرداختی — طرف‌حساب',dimensions:cpDims},
-    {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک پرداختی',dimensions:notesDims}];
- return jeCreateDraft({date:cheque.date||cheque.due_date||getJalaliNumeric(),
-  description:'ثبت چک '+(cheque.sayad_id||cheque.id),
-  reference:String(cheque.sayad_id||''),
-  voucherType:'cheque',sourceType:'cheque_event',sourceId:cheque.id+':registration',
-  sourceVersion:1,lines});
+ const alreadyLinked=existing&&cheque.journalVoucherId===existing.id
+  &&cheque.accountingStatus===(['posted','reversed'].includes(existing.status)?'posted':'draft');
+ if(alreadyLinked)return existing;
+ const engine=window.FinoraPostingEngine;
+ if(!engine||typeof engine.registerChequeDraft!=='function')
+  throw new Error('دروازهٔ سرور برای ثبت سند چک در دسترس نیست؛ سند محلی ساخته نمی‌شود.');
+ if(typeof runSync!=='function'||await runSync()!==true)
+  throw new Error('ذخیرهٔ اولیهٔ چک روی سرور تأیید نشد؛ ثبت سند حسابداری متوقف شد.');
+ const result=await engine.registerChequeDraft(
+  cheque.id,cheque.date||cheque.due_date||getJalaliNumeric());
+ if(typeof pullAll==='function')await pullAll();
+ const linkedCheque=getMyCheques().find(q=>q.id===cheque.id);
+ const voucher=jeChequeRegistrationVoucher(cheque.id);
+ const expectedAccountingStatus=voucher&&['posted','reversed'].includes(voucher.status)?'posted':'draft';
+ if(!linkedCheque||linkedCheque.journalVoucherId!==result.voucherId
+    ||linkedCheque.accountingStatus!==expectedAccountingStatus||!voucher
+    ||voucher.id!==result.voucherId||!['draft','submitted','reviewed','posted','reversed'].includes(voucher.status))
+  throw new Error('سرور پاسخ ثبت چک داد، اما پیوند اتمیک منبع و سند در بازخوانی تأیید نشد؛ پیش از تکرار صفحه را تازه‌سازی کنید.');
+ return voucher;
 }
 // بُعد COUNTERPARTY فقط روی سطر حساب کنترل طرف‌حساب نوشته می‌شود.
 // بنابراین قاعدهٔ optional نیز فقط برای همان حساب کنترل لازم است؛ حساب اسناد

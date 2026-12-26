@@ -31,7 +31,7 @@ function makeWindow(opts = {}) {
     chequeTransition: async (input) => {
       calls.push(input);
       if (opts.throwOnTransition) throw new Error(opts.throwOnTransition);
-      return opts.transitionResult || { ok: true, toStatus: input.toStatus, voucherId: 'V1' };
+      return opts.transitionResult || { ok: true, toStatus: input.to, voucherId: 'V1' };
     },
   };
   const sandbox = { console };
@@ -41,6 +41,61 @@ function makeWindow(opts = {}) {
   const src = fs.readFileSync(path.join(root, 'js', 'cheque-server-adapter.js'), 'utf8');
   new vm.Script(src, { filename: 'js/cheque-server-adapter.js' }).runInContext(sandbox);
   return { sandbox, calls };
+}
+
+function makeOperationsHarness({failPull=false,failFlush=false,switchOrgDuringFlush=false}={}) {
+  const calls = [], alerts = [], snapshots = [];
+  const store = {
+    cheques: [{id:'CHQ-UI-1',ownerUserId:'OWNER-1',companyId:'CO-1',contactId:'CP-1',
+      direction:'inbound',amount:100,status:'registered'}],
+    chequeEvents: [], journalVouchers: [], journalLines: []
+  };
+  const snapshot = stage => snapshots.push({
+    stage, chequeStatus:store.cheques[0]?.status,
+    vouchers:store.journalVouchers.length, lines:store.journalLines.length
+  });
+  let sandbox;
+  sandbox = {
+    console,
+    document: {getElementById:()=>null,querySelectorAll:()=>[],addEventListener:()=>{}},
+    currentUser: {id:'OWNER-1',organizationId:'ORG-1'},
+    datastore: store,
+    requireWrite: ()=>true,
+    getMyCheques: ()=>store.cheques,
+    getJalaliNumeric: ()=> '1405/12/21',
+    saveDatastore: ()=>calls.push('save'),
+    alert: message=>alerts.push(String(message)),
+    refreshAllSurfaces: ()=>{calls.push('refresh');snapshot('refresh');},
+    renderJournal: ()=>{calls.push('renderJournal');snapshot('journal');},
+    jeFlushPendingWrites: async()=>{calls.push('flush');if(failFlush)throw new Error('pending writes not confirmed');if(switchOrgDuringFlush)sandbox.currentUser.organizationId='ORG-2';return true;},
+    pullAll: async()=>{
+      calls.push('pullAll');
+      if(failPull)throw new Error('read timed out');
+      store.cheques[0].status='deposited';
+      store.cheques[0].journalVoucherId='V1';
+      store.cheques[0].accountingStatus='draft';
+      store.journalVouchers=[{id:'V1',ownerUserId:'OWNER-1',companyId:'CO-1',status:'draft',
+        voucherType:'cheque',sourceType:'cheque_event',sourceId:'CHQ-UI-1:deposited',
+        totalDebit:100,totalCredit:100}];
+      store.journalLines=[
+        {id:'V1-L1',voucherId:'V1',debit:100,credit:0},
+        {id:'V1-L2',voucherId:'V1',debit:0,credit:100}
+      ];
+    },
+    FinoraChequeAdapter: {
+      changeChequeStatus: async(chequeId,to,options)=>{
+        calls.push('rpc');
+        return {ok:true,from:options.from,to,voucherId:'V1'};
+      }
+    }
+  };
+  sandbox.window=sandbox;
+  vm.createContext(sandbox);
+  const ops=fs.readFileSync(path.join(root,'js','operations.js'),'utf8');
+  new vm.Script(ops,{filename:'js/operations.js'}).runInContext(sandbox);
+  calls.length=0;
+  snapshots.length=0;
+  return {sandbox,calls,alerts,store,snapshots};
 }
 
 const goodForm = { direction: 'inbound', sayad_id: '123', amount: 500000, bank: 'ملت', due_date: '1405/08/01' };
@@ -87,9 +142,9 @@ async function main() {
   // CLQ-03: تغییر وضعیت فقط موتور سرور را صدا می‌زند
   {
     const { sandbox, calls } = makeWindow();
-    await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared', { reason: 'x' });
+    await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound', reason: 'x' });
     check('CLQ-03', 'تغییر وضعیت از مسیر سرور (chequeTransition) انجام می‌شود',
-      calls.length === 1 && calls[0].chequeId === 'CHQ1' && calls[0].toStatus === 'cleared',
+      calls.length === 1 && calls[0].chequeId === 'CHQ1' && calls[0].from === 'registered' && calls[0].to === 'deposited' && calls[0].direction === 'received',
       JSON.stringify(calls[0]));
   }
 
@@ -97,7 +152,7 @@ async function main() {
   {
     const { sandbox } = makeWindow({ noEngine: true });
     let code = '';
-    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared'); }
+    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound' }); }
     catch (e) { code = (String(e.message).match(/FINORA_[A-Z_]+/) || [''])[0]; }
     check('CLQ-04', 'نبود موتور، خطای صریح می‌دهد (نوشتن محلی جایگزین نمی‌شود)',
       code === 'FINORA_ENGINE_UNAVAILABLE', code);
@@ -107,7 +162,7 @@ async function main() {
   {
     const { sandbox } = makeWindow({ throwOnTransition: 'FINORA_CHEQUE_TERMINAL_STATE: settled' });
     let code = '';
-    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared'); }
+    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound' }); }
     catch (e) { code = (String(e.message).match(/FINORA_[A-Z_]+/) || [''])[0]; }
     check('CLQ-05', 'خطای سرور بلند می‌شود، نه بلعیده', code === 'FINORA_CHEQUE_TERMINAL_STATE', code);
   }
@@ -116,7 +171,7 @@ async function main() {
   {
     const { sandbox } = makeWindow({ transitionResult: { ok: false } });
     let failed = false;
-    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'cleared'); }
+    try { await sandbox.FinoraChequeAdapter.changeChequeStatus('CHQ1', 'deposited', { from: 'registered', direction: 'inbound' }); }
     catch (e) { failed = /TRANSITION_FAILED/.test(e.message); }
     check('CLQ-06', 'پاسخ ok:false سرور، موفقیت تلقی نمی‌شود', failed, String(failed));
   }
@@ -239,6 +294,71 @@ async function main() {
     const disabled = !!m && /\bdisabled\b/.test(m[0]);
     check('CLQ-11', 'فهرست وضعیت در فرم غیرفعال است (کاربر گمان نمی‌کند می‌تواند وضعیت بگذارد)',
       disabled, m ? m[0].slice(0, 60) : 'not found');
+  }
+
+  // CLQ-12: after the server commits a cheque transition, refresh the tenant snapshot
+  // before rendering financial surfaces; the ledger must contain the server-created draft.
+  {
+    const {sandbox,calls,alerts,store,snapshots}=makeOperationsHarness();
+    await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const flushAt=calls.indexOf('flush'),rpcAt=calls.indexOf('rpc'),pullAt=calls.indexOf('pullAll');
+    const refreshAt=calls.indexOf('refresh'),journalAt=calls.indexOf('renderJournal');
+    const refresh=snapshots.find(x=>x.stage==='refresh');
+    const journal=snapshots.find(x=>x.stage==='journal');
+    const ok=flushAt>=0&&flushAt<rpcAt&&rpcAt>=0&&pullAt>rpcAt&&refreshAt>pullAt&&journalAt>refreshAt
+      &&refresh?.vouchers===1&&refresh?.lines===2
+      &&journal?.vouchers===1&&journal?.lines===2
+      &&store.cheques[0].status==='deposited'&&alerts.length===0&&!calls.includes('save');
+    check('CLQ-12','پس از انتقال سروری چک، دفترکل و سندهای تازه پیش از رندر دوباره خوانده می‌شوند',
+      ok,JSON.stringify({calls,refresh,journal,status:store.cheques[0].status,alerts}));
+  }
+
+  // CLQ-13: a successful RPC is not reported as a failed transition if readback fails.
+  // Keep the confirmed status locally and tell the user to refresh, not to repeat the transition.
+  {
+    const {sandbox,calls,alerts,store}=makeOperationsHarness({failPull:true});
+    const result=await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const message=alerts.join(' ');
+    const flushAt=calls.indexOf('flush'),rpcAt=calls.indexOf('rpc'),pullAt=calls.indexOf('pullAll');
+    const ok=result?.to==='deposited'&&flushAt>=0&&flushAt<rpcAt&&rpcAt>=0&&pullAt>rpcAt
+      &&store.cheques[0].status==='deposited'&&store.chequeEvents.length===1
+      &&!calls.includes('save')&&calls.includes('refresh')&&!calls.includes('renderJournal')
+      &&/سرور/.test(message)&&/تازه‌سازی/.test(message)&&!/تغییر وضعیت انجام نشد/.test(message);
+    check('CLQ-13','شکست بازخوانی پس از RPC موفق، انتقال را ناموفق جلوه نمی‌دهد و مانع تکرار می‌شود',
+      ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
+  }
+
+  // CLQ-14: pending writes must be confirmed before a cheque RPC can replace the tenant snapshot.
+  {
+    const {sandbox,calls,alerts,store}=makeOperationsHarness({failFlush:true});
+    await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const message=alerts.join(' ');
+    const ok=calls.includes('flush')&&!calls.includes('rpc')&&!calls.includes('pullAll')
+      &&store.cheques[0].status==='registered'&&store.chequeEvents.length===0
+      &&/تغییر وضعیت انجام نشد/.test(message);
+    check('CLQ-14','تا ذخیرهٔ تغییرات معلق تأیید نشود، RPC چک اجرا نمی‌شود و snapshot جایگزین نمی‌گردد',
+      ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
+  }
+
+  // CLQ-15: changing organizations while pending writes flush must abort before the cheque RPC.
+  {
+    const {sandbox,calls,alerts,store}=makeOperationsHarness({switchOrgDuringFlush:true});
+    await sandbox.changeChequeStatus('CHQ-UI-1','deposited','رسید بانکی');
+    const message=alerts.join(' ');
+    const ok=calls.includes('flush')&&!calls.includes('rpc')&&!calls.includes('pullAll')
+      &&store.cheques[0].status==='registered'&&store.chequeEvents.length===0
+      &&/تغییر وضعیت انجام نشد/.test(message)&&/سازمان فعال/.test(message);
+    check('CLQ-15','تغییر سازمان هنگام flush مانع اجرای RPC چک در سازمان جدید می‌شود',
+      ok,JSON.stringify({calls,status:store.cheques[0].status,events:store.chequeEvents.length,alerts}));
+  }
+
+  // CLQ-16: changed client files must have fresh static URLs so browsers do not keep stale code.
+  {
+    const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+    const operationsBusted=/js\/operations\.js\?v=20261221-cheque-context-flush-v1/.test(html);
+    const journalBusted=/js\/journal-ui\.js\?v=20261221-journal-context-flush-v1/.test(html);
+    check('CLQ-16','operations و journal-ui با query version جدید در index.html بارگذاری می‌شوند',
+      operationsBusted&&journalBusted,'operations='+operationsBusted+' journal='+journalBusted);
   }
 
   const failed = results.filter((r) => !r.ok);

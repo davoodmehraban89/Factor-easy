@@ -26,11 +26,11 @@ function walk(dir) {
   for (const e of fs.readdirSync(dir, {withFileTypes: true})) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); }
-    else if (e.name.endsWith('.mjs') || e.name.endsWith('.js')) testFiles.push(p);
+    else if (e.name.endsWith('.mjs') || e.name.endsWith('.js') || e.name.endsWith('.sql')) testFiles.push(p);
   }
 }
-// فقط آزمون‌های سروری سنجیده می‌شوند: آن‌ها قرارداد سرور را می‌سنجند.
-// آزمون‌های اسکریپت (کلاینت) کدهای سمت کلاینت را دارند که قرارداد متفاوتی‌اند.
+// آزمون‌های سروری JavaScript و SQL سنجیده می‌شوند؛ فایل‌های SQL واقعی نیز
+// قرارداد را مستقیماً با PostgreSQL تحریک می‌کنند. آزمون‌های کلاینت جدا هستند.
 walk(path.join(root, 'supabase', 'tests'));
 const serverTestText = testFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 // کدهای سمت کلاینت، برای تشخیص شبح مجاز شمرده می‌شوند (دامنهٔ جدا)
@@ -47,7 +47,7 @@ const testedByMessage = new Set(
 const results = [];
 const check = (id, title, ok, detail = '') => {
   results.push({id, ok});
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + String(detail).slice(0, 140) : ''}`);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${title}${detail ? ' — ' + String(detail).slice(0, 2000) : ''}`);
 };
 
 // ERR-01 «بدهی ثبت‌شده» است، نه قرمز بی‌پایان: کدهای فازهای قبلی گیت اختصاصی
