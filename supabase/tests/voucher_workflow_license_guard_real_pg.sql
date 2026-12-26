@@ -92,7 +92,7 @@ select public.finora_test_mode_set(:'org'::uuid,:'company',true,'license guard C
 reset role;
 
 update public.licenses
-   set status='expired',ends_at='2000-01-01'
+   set status='cancelled',ends_at='2000-01-01'
  where user_id=:'owner'::uuid;
 
 set local role authenticated;
