@@ -1183,7 +1183,7 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 
 ## 2026-12-26 — exact-head Quality/Security for PR #393
 
-- Exact head: 5cb5de4a79f9ff80bb2086f69606e6991eb078cc; base: a23618da3131d490f1261a2a5df113475381e1da.
+- Exact code-bearing head: 9e00c2422a3f1ac1fcd1fc7cc867882b0890653a; base: a23618da3131d490f1261a2a5df113475381e1da.
 - Quality checks: all six jobs PASS (static-quality, migration-apply-database, sale-ledger-stock-integrity, identity-wave5a-database, c8-policy-database, d1-request-database). Security checks: CodeQL and Release/QA safety PASS; dependency review skipped by opt-in condition.
 - Database evidence: raw migration apply 141/141; Supabase CLI migration tracker 141/141; rollback_checks=2/2; PostgREST/JWT 18/18; sale-ledger-stock integrity 28/28. LIFO reopen, independent-backend concurrency, fiscal finalization, source atomicity, organization/company isolation and rollback snapshot tests passed.
 - Browser evidence on generated Pages artifact: Real DOM smoke PASS; login acceptance PASS; access-control F02 PASS; About support PASS. This is CI artifact acceptance, not owner-device acceptance.

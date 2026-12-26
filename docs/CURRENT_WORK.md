@@ -20,7 +20,7 @@
 | PR #376 | بسته و ادغام‌نشده؛ مسیر ادامه در PR #382 و جایگزین #393 (Draft/HOLD) پیگیری می‌شود |
 | PR #382 | بسته به‌عنوان superseded by #393؛ بدون merge و deploy |
 | PR #383 | بسته به‌عنوان superseded؛ شواهد تاریخی ورود/شبکه منتقل شد |
-| PR #393 | باز، Draft/HOLD؛ head `5cb5de4a79f9ff80bb2086f69606e6991eb078cc`، base `a23618d`، ۳ commit ahead/۰ behind، ۷۸ فایل؛ Quality/Security exact-head موفق؛ بازبینی مستقل و cold Chrome باز |
+| PR #393 | باز، Draft/HOLD؛ code-bearing head `9e00c2422a3f1ac1fcd1fc7cc867882b0890653a`، base `a23618d`، ۷۸ فایل؛ Quality/Security exact-head موفق؛ بازبینی مستقل و cold Chrome باز |
 | PR #377 | branch قدیمی بعد از ادغام #378 از main عقب است؛ جایگزین مستندات روی branch جدید ساخته می‌شود |
 | PR #373 | باز، base قدیمی و Quality قبلی قرمز؛ rebase و تشخیص شکست لازم |
 | PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
@@ -45,7 +45,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-26:** main=`a23618da3131d490f1261a2a5df113475381e1da`؛ #392 ادغام و Pages مستقر؛ Quality/Security/Release/Deploy موفق و SHA-256 شش فایل عمومی ۶/۶. PR #393 روی head `5cb5de4a79f9ff80bb2086f69606e6991eb078cc` exact-head Quality/Security موفق: ۶/۶ job Quality و CodeQL/Release safety؛ ۱۴۱/۱۴۱ migration و tracker، rollback ۲/۲، PostgREST/JWT ۱۸/۱۸، sale-ledger ۲۸/۲۸ و Real DOM/Login/F02/About همگی PASS. PR Draft/HOLD؛ بازبینی مستقل شخص ثالث و cold Chrome روی آرام هنوز باز. R16 تأیید ۱۷ دسامبر با گزارش مجدد مشکل ورود در ۲۱ دسامبر supersede شده است. Production بدون تغییر.
+**P0 — 2026-12-26:** main=`a23618da3131d490f1261a2a5df113475381e1da`؛ #392 ادغام و Pages مستقر؛ Quality/Security/Release/Deploy موفق و SHA-256 شش فایل عمومی ۶/۶. PR #393 روی code-bearing head `9e00c2422a3f1ac1fcd1fc7cc867882b0890653a` exact-head Quality/Security موفق: ۶/۶ job Quality و CodeQL/Release safety؛ ۱۴۱/۱۴۱ migration و tracker، rollback ۲/۲، PostgREST/JWT ۱۸/۱۸، sale-ledger ۲۸/۲۸ و Real DOM/Login/F02/About همگی PASS. PR Draft/HOLD؛ بازبینی مستقل شخص ثالث و cold Chrome روی آرام هنوز باز. R16 تأیید ۱۷ دسامبر با گزارش مجدد مشکل ورود در ۲۱ دسامبر supersede شده است. Production بدون تغییر.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
