@@ -126,10 +126,6 @@ begin
       raise exception 'FAIL: transition license gate returned %',v_err;
     end if;
   end;
-  select data->>'status' into v_status from public.records
-   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-TRANSITION';
-  if v_status<>'draft' then raise exception 'FAIL: expired transition changed voucher status to %',v_status; end if;
-
   begin
     perform public.finora_voucher_delete('V-LIC-DELETE','expired license');
     raise exception 'TEST_EXPECTED_DENIAL_NOT_RAISED: delete';
@@ -140,10 +136,6 @@ begin
       raise exception 'FAIL: delete license gate returned %',v_err;
     end if;
   end;
-  select count(*)::integer into v_count from public.records
-   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-DELETE';
-  if v_count<>1 then raise exception 'FAIL: expired delete removed the voucher'; end if;
-
   begin
     perform public.finora_voucher_return_to_draft('V-LIC-RETURN','expired license');
     raise exception 'TEST_EXPECTED_DENIAL_NOT_RAISED: return_to_draft';
@@ -154,10 +146,6 @@ begin
       raise exception 'FAIL: return-to-draft license gate returned %',v_err;
     end if;
   end;
-  select data->>'status' into v_status from public.records
-   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-RETURN';
-  if v_status<>'draft' then raise exception 'FAIL: expired return-to-draft changed status to %',v_status; end if;
-
   begin
     perform public.finora_voucher_direct_delete('V-LIC-DIRECT','expired license');
     raise exception 'TEST_EXPECTED_DENIAL_NOT_RAISED: direct_delete';
@@ -168,10 +156,6 @@ begin
       raise exception 'FAIL: direct-delete license gate returned %',v_err;
     end if;
   end;
-  select count(*)::integer into v_count from public.records
-   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-DIRECT';
-  if v_count<>1 then raise exception 'FAIL: expired direct-delete removed the voucher'; end if;
-
   begin
     perform public.finora_reopen_all_posted(v_org,false,v_company,'expired license');
     raise exception 'TEST_EXPECTED_DENIAL_NOT_RAISED: reopen_all_posted';
@@ -220,5 +204,32 @@ end
 $license_guard$;
 
 reset role;
+
+-- Read persisted fixture state as the database owner; the authenticated block
+-- above intentionally does not receive direct table SELECT privileges.
+do $license_postcheck$
+declare
+  v_org uuid := current_setting('finora.test.organization')::uuid;
+  v_status text;
+  v_count integer;
+begin
+  select data->>'status' into v_status from public.records
+   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-TRANSITION';
+  if v_status<>'draft' then raise exception 'FAIL: expired transition changed voucher status to %',v_status; end if;
+
+  select count(*)::integer into v_count from public.records
+   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-DELETE';
+  if v_count<>1 then raise exception 'FAIL: expired delete removed the voucher'; end if;
+
+  select data->>'status' into v_status from public.records
+   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-RETURN';
+  if v_status<>'draft' then raise exception 'FAIL: expired return-to-draft changed status to %',v_status; end if;
+
+  select count(*)::integer into v_count from public.records
+   where organization_id=v_org and collection='journalVouchers' and id='V-LIC-DIRECT';
+  if v_count<>1 then raise exception 'FAIL: expired direct-delete removed the voucher'; end if;
+end
+$license_postcheck$;
+
 rollback;
 \echo 'PASS: all SECURITY DEFINER accounting write gates deny expired licenses; read-only queue remains available'
