@@ -13,16 +13,17 @@
 | مورد | وضعیت واقعی |
 |---|---|
 | `main` | `5ea1fea0a1cfca9ef74a8d03ceaf2de2c14d9bf8` — #395 merged؛ Quality/Security روی merge SHA در آخرین بازخوانی در حال اجرا؛ گیت‌های Release/Pages قبلی #392 روی `a23618d` موفق بودند |
-| PR #392 | ادغام و انتشار موفق؛ Aram stamp bbb5a5e5ac70، HTML/core HTTP 200 و Range 206؛ cold Chrome و ورود واقعی هنوز باز |\n| PR #395 | MERGED در `5ea1fea0`; CodeQL Action V4 و quality guard V4؛ Quality 51995300325 و Security 51995300285 روی exact PR head موفق |
+| PR #392 | ادغام و انتشار موفق؛ Aram stamp bbb5a5e5ac70، HTML/core HTTP 200 و Range 206؛ cold Chrome و ورود واقعی هنوز باز |
+| PR #395 | MERGED در `5ea1fea0`; CodeQL Action V4 و quality guard V4؛ Quality 51995300325 و Security 51995300285 روی exact PR head موفق |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
-| CI روی main | Quality/Security/Release/Pages موفق روی SHA دقیق؛ اجراهای skipped بعدی پذیرش انتشار قبلی را نقض نمی‌کنند |
+| CI روی main | Quality/Security روی merge SHA #395 (`5ea1fea0`) موفق؛ Release/Pages روی SHA انتشار #392 (`a23618d`) موفق؛ این دو شاهد جدا نگه داشته شوند |
 | PR #374 | superseded → #380 → #381 merged در 552816015e3fb76dc7420f92247cacebb2fd0460 |
-| PR #376 | superseded → #382 → #393 Draft/HOLD؛ head فعلی `54c9209c13980f417334e440bb004a0b2eb423dc`؛ Quality 51996691799 و Security 51996691779 در حال اجرا؛ نسخهٔ قبلی `295d238` به‌علت delimiter نامعتبر رد شد و اصلاح شد |
+| PR #376 | superseded → #382 → #393 Draft/HOLD؛ head فعلی `91654913bb55a3e5dc242c6d4b385b9bd08f8d78`؛ Quality 51998455355 و Security 51998455035 در حال اجرا. روی head قبلی `54c9209` Migration Apply، Sale/Ledger/Stock و Security موفق؛ سپس hardening تکمیلی ACL/search_path افزوده شد. merge ممنوع تا CI جدید و review مستقل |
 | PR #377 | superseded توسط #379؛ بسته شده |
 | PR #373 | بسته، merge نشده؛ قبل از هر بازگشایی با #392 تطبیق داده شود |
 | PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
 | PR #352 / #291 | Draft و وابسته به پذیرش/وابستگی‌های قبلی؛ ادغام خودکار ممنوع |
-| Supabase Production | ۲۰۲۶-۱۲-۲۶ read-only: ۸۳ migration، آخرین version `20261212120733`، FK عمومی NOT VALID = ۰؛ `finora_cheque_transition` در Production وجود ندارد؛ default function ACL برای postgres در public شامل anon/authenticated/service_role است؛ candidate هنوز پذیرش نشده |
+| Supabase Production | read-only: ۸۳ migration، آخرین `20261212120733`؛ FK عمومی NOT VALID=۰؛ ۲۰/۲۰ جدول public دارای RLS؛ anon/authenticated حق CREATE در public ندارند؛ public SECURITY DEFINER قابل اجرا برای anon/PUBLIC=۰؛ ۲۱ هشدار authenticated برای review/guard باقی؛ leaked-password protection غیرفعال، بدون تغییر تنظیمات |
 | Migration drift | main: ۱۳۳ فایل/۱۳۲ نسخه متمایز، ۷۵ نسخهٔ مخزن خارج از tracker Production، ۲۶ نسخهٔ Production بدون فایل متناظر و timestamp تکراری `20261207000000`. PR #393: ۱۴۱ فایل/۱۴۱ نسخه متمایز، ۸۴ نسخهٔ candidate خارج از tracker Production؛ این اختلاف‌ها مجوز apply نیستند |
 | گزارش نهایی ایجنت Phase 1 | Voucher RPC Security = BLOCKED / پذیرفته‌نشده؛ blockerها در `docs/audits/2026-12-16/phase1-agent-final-report.md` |
 | Production تغییرکرده | خیر؛ صفر DDL/DML، صفر db push/repair، صفر تغییر Auth/RLS/role/grant یا داده مالی |
@@ -57,7 +58,7 @@
 
 **P0 — پذیرش واقعی ورود روی آرام (R16).** #392 دیگر نیاز به merge/deploy ندارد. public GET روی Aram HTTP 200 و HTML کامل برگرداند؛ اما cold Chrome controller، login enabled در browser واقعی، ورود توسط مالک و شرکت صحیح هنوز تأیید نشده‌اند. بدون credential مالک ورود را ادعا نکن؛ هیچ credentialی دریافت یا ذخیره نشده است.
 
-**Phase 1 — PR #393، Draft/HOLD.** #374/#380/#381 تکمیل شده‌اند؛ #376/#382 superseded هستند. head دقیق `54c9209c13980f417334e440bb004a0b2eb423dc`؛ Quality/Security exact-head در حال اجرا. raw/CLI tracker و 2/2 rollback candidate در CI وجود دارند؛ `migration-apply-check` دو rollback را اجرا و snapshot انتخابی 22 تابع را مقایسه می‌کند، نه کل schema/catalog. ACL تابع cheque transition اکنون به authenticated/service_role محدود و آزمون forward/rollback اضافه شده است. ممیزی مستقل RPC/ACL/caller/tenant/search_path، FK، legacy call-sites، full schema rollback snapshot و replay/concurrency هنوز گیت‌های بازند. Draft/HOLD را تا PASS کامل و sign-off تغییر نده.
+**Phase 1 — PR #393، Draft/HOLD.** head دقیق `91654913bb55a3e5dc242c6d4b385b9bd08f8d78`؛ Quality/Security exact-head در حال اجرا. ACL تابع cheque transition محدود شد؛ helper arbitrary-user یعنی `finora_company_allowed` از اجرای مستقیم همه roleها خارج شد؛ helperهای trigger/internal ACL و company search_path harden شدند. آزمون forward/rollback افزوده شده. `migration-apply-check` دو rollback را اجرا و snapshot انتخابی 22 تابع را مقایسه می‌کند، نه کل schema/catalog. FK، caller/tenant review کامل، legacy call-sites، full schema rollback snapshot، replay/concurrency و browser acceptance هنوز گیت‌های بازند.
 
 **پس از آن:** triage PRهای مستقل، #370 WIP بدون merge، #352/#291 و Expected-RED وابسته. تطبیق هر Issue با commit/CI قبل از بسته‌شدن. Phase 2–5 طبق playbook پس از پذیرش Phase 1؛ کارهای مستقل امن قابل اجرا هستند.
 
@@ -68,7 +69,7 @@
 | # | کار | وضعیت |
 |---|---|---|
 | ۱ | cold Chrome/Service Worker/ورود مجاز و شرکت صحیح روی آرام | P0 باز؛ انتشار و transport probe انجام شده |
-| ۲ | #393: بازبینی مستقل exact-head job/log و SQL/RPC/ACL/caller/tenant/search_path، FK و legacy paths | اصلاح ACL ثبت شد؛ CI head جدید در حال اجرا، Draft/HOLD |
+| ۲ | #393: بازبینی مستقل exact-head job/log و SQL/RPC/ACL/caller/tenant/search_path، FK و legacy paths | hardening ACL/search_path ثبت شد؛ CI exact-head در حال اجرا، Draft/HOLD |
 | ۳ | CLI tracker، rollback، JWT/Browser/concurrency و replay با snapshot و دامنهٔ کامل | rollback دو candidate و snapshot انتخابی 22 تابع تأیید؛ full schema/catalog snapshot و پذیرش مستقل باز |
 | ۴ | Migration drift و preflight خواندنی Production؛ هیچ apply بدون مجوز جداگانه | باز |
 | ۵ | triage دسته‌ای PR/Issue با evidence، بدون ادغام زنجیرهٔ قدیمی | باز |
