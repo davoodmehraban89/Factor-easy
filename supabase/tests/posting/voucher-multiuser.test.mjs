@@ -99,7 +99,7 @@ async function boot() {
     `insert into public.member_module_permissions(id,organization_id,member_id,module_key,capabilities)
      values($1,$2,$3,'accounting',$4::text[]) on conflict do nothing`, [mid + '-acc', ORG, mid, caps]);
   // سه نقش با اختیارات اختصاصیِ فاز ۲ (نه approve/configure عمومی)
-  const mp = await member('bbbbbbbb-0000-4000-8000-000000000001', PREPARER, true);
+  const mp = await member('bbbbbbbb-0000-4000-8000-000000000001', PREPARER);
   const mr = await member('bbbbbbbb-0000-4000-8000-000000000002', REVIEWER);
   const mf = await member('bbbbbbbb-0000-4000-8000-000000000003', FINALIZER);
   const mo = await member('bbbbbbbb-0000-4000-8000-000000000004', OUTSIDER);
@@ -657,6 +657,10 @@ check('MU-20C','حذف SECURITY DEFINER خارج از دامنه شرکت مجا
   `${scopedDelete.error||'unexpected success'} remaining=${scopedDeleteRemaining}`);
 // ---- MU-20D onward: SECURITY DEFINER write RPCs must retain the active-license
 // gate that ordinary records RLS enforces. Read-only queue paths remain usable.
+// These owner-only RPC tests temporarily model the actual organization owner;
+// restore the non-owner preparer fixture before the later cheque SoD scenarios.
+await db.query(`update public.organization_members set is_owner=true
+  where organization_id=$1 and user_id=$2`,[ORG,PREPARER]);
 await as(PREPARER);
 const expiredModeEnable=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
   `select public.finora_test_mode_set($1,$2,true,'expired license must not enable test mode')`,[ORG,CO])),'off');
@@ -716,7 +720,7 @@ check('MU-20H','لایسنس منقضی حذف مستقیم در حالت آزم
   `${expiredDirectDelete.error||'unexpected success'} remaining=${directDeleteStillThere}`);
 
 const expiredBulkReopen=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
-  `select public.finora_reopen_all_posted($1,false,$2,$3)`,[ORG,false,CO,'expired license'])), 'off');
+  `select public.finora_reopen_all_posted($1,false,$2,$3)`,[ORG,CO,'expired license'])), 'off');
 check('MU-20I','لایسنس منقضی بازگشایی گروهی را متوقف می‌کند',
   !expiredBulkReopen.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredBulkReopen.error),
   expiredBulkReopen.error||'unexpected success');
@@ -727,6 +731,8 @@ check('MU-20I1','بازگشایی گروهی مقدار null برای dry_run ر
   nullBulkReopen.error||'unexpected success');
 await asAuthenticated(PREPARER,()=>db.query(
   `select public.finora_test_mode_set($1,$2,false,'close test window')`,[ORG,CO]));
+await db.query(`update public.organization_members set is_owner=false
+  where organization_id=$1 and user_id=$2`,[ORG,PREPARER]);
 await as(PREPARER);
 
 // ---- MU-21: شناسهٔ تکراری میان دو سازمان عضو مشترک مبهم است ----
