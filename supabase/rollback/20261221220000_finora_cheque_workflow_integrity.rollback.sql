@@ -252,6 +252,8 @@ begin
   return jsonb_build_object('ok',true,'from',v_from,'to',v_to,'finalNumber',coalesce(v_final,''));
 end $$;
 
+-- Preserve the forward migration's least-privilege EXECUTE ACL after rollback:
+-- PUBLIC/anon stay denied; authenticated/service_role remain explicitly granted.
 create or replace function public.finora_cheque_transition(
   p_cheque_id text,
   p_to_status text,

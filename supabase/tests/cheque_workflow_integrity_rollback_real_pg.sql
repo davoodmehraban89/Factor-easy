@@ -24,6 +24,13 @@ begin
      or position('private.can_access_record' in v_cheque)>0 then
     raise exception 'FAIL: authorized cheque-transition replacement remains after rollback';
   end if;
+  if has_function_privilege('anon','public.finora_cheque_transition(text,text,text)','EXECUTE') then
+    raise exception 'FAIL: anon can execute cheque transition after rollback';
+  end if;
+  if not has_function_privilege('authenticated','public.finora_cheque_transition(text,text,text)','EXECUTE')
+     or not has_function_privilege('service_role','public.finora_cheque_transition(text,text,text)','EXECUTE') then
+    raise exception 'FAIL: authorized cheque-transition roles lost EXECUTE after rollback';
+  end if;
   select pg_get_functiondef('public.finora_reset_linked_source(text,text,uuid,uuid,text,uuid)'::regprocedure) into v_reset;
   if position('data = data || jsonb_build_object' in v_reset)=0 then
     raise exception 'FAIL: original linked-source reset function was not restored';

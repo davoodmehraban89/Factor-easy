@@ -481,6 +481,8 @@ jobs:
           expect_rejected env PGSERVICE=unexpected node scripts/migration-apply-check.mjs
       - name: Apply every migration in order on an empty database
         run: node scripts/migration-apply-check.mjs
+      - name: Verify cheque transition SECURITY DEFINER ACL boundary
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/cheque_workflow_integrity_acl_real_pg.sql
       - name: Install pinned Supabase CLI for migration tracker verification
         uses: supabase/setup-cli@v3
         with:

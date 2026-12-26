@@ -112,6 +112,7 @@ with target(sig,compare_acl) as (values
  ('public.finora_reset_linked_source(text,text,uuid,uuid)',true),
  ('public.finora_post_event(jsonb)',true),
  ('public.finora_voucher_write_guard()',true),
+ ('public.finora_cheque_transition(text,text,text)',false),
  ('public.finora_reopen_all_posted(uuid,boolean,text,text)',true),
  ('public.finora_test_mode_set(uuid,text,boolean,text)',true),
  ('public.finora_post_reversal_event(text,uuid,uuid,text)',true),
