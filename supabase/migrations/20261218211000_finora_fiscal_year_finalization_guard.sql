@@ -41,6 +41,9 @@ returns void language plpgsql security definer set search_path='' as $$
 begin
  if auth.uid() is null or not exists(select 1 from public.organization_members m where m.organization_id=p_org
    and m.user_id=auth.uid() and m.is_owner and m.status='active') then raise exception 'FINORA_OWNER_ONLY'; end if;
+ if private.organization_has_module_entitlement(p_org,'accounting',true) is distinct from true then
+   raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+ end if;
  if nullif(btrim(p_reason),'') is null then raise exception 'FINORA_REASON_REQUIRED'; end if;
  if not exists(select 1 from public.records c where c.organization_id=p_org and c.collection='companies' and c.id=p_company)
  or not exists(select 1 from public.records fy where fy.organization_id=p_org and fy.collection='fiscalYears'

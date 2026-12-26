@@ -131,10 +131,10 @@ const as = async (uid) => {
   activeUid = uid;
   await setSession(db, {uid, license: 'on'});
 };
-const asAuthenticated = async (uid, fn) => {
+const asAuthenticated = async (uid, fn, license = 'on') => {
   const previousUid = activeUid;
   await db.exec('set role authenticated');
-  await setSession(db, {uid, license: 'on'});
+  await setSession(db, {uid, license});
   try {
     const role = (await db.query('select current_user role')).rows[0].role;
     if (role !== 'authenticated') throw new Error('TEST_ROLE_NOT_AUTHENTICATED: ' + role);
@@ -655,6 +655,67 @@ check('MU-20C','حذف SECURITY DEFINER خارج از دامنه شرکت مجا
   !scopedDelete.ok&&/FINORA_COMPANY_SCOPE_DENIED/.test(scopedDelete.error)
     &&scopedDeleteRemaining===1,
   `${scopedDelete.error||'unexpected success'} remaining=${scopedDeleteRemaining}`);
+// ---- MU-20D onward: SECURITY DEFINER write RPCs must retain the active-license
+// gate that ordinary records RLS enforces. Read-only queue paths remain usable.
+await as(PREPARER);
+const expiredModeEnable=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `select public.finora_test_mode_set($1,$2,true,'expired license must not enable test mode')`,[ORG,CO])),'off');
+const modeAfterDenied=(await db.query(
+  `select public.finora_test_mode_enabled($1,$2) enabled`,[ORG,CO])).rows[0].enabled;
+check('MU-20D','لایسنس منقضی اجازه فعال‌کردن حالت آزمون را نمی‌دهد',
+  !expiredModeEnable.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredModeEnable.error)&&modeAfterDenied===false,
+  `${expiredModeEnable.error||'unexpected success'} enabled=${modeAfterDenied}`);
+
+await asAuthenticated(PREPARER,()=>db.query(
+  `select public.finora_test_mode_set($1,$2,true,'active-license test window')`,[ORG,CO]));
+await as(PREPARER);
+const licenseVoucher=(id,status='draft',extra={})=>db.query(
+  `insert into public.records(owner_id,organization_id,collection,id,data)
+   values($1,$2,'journalVouchers',$3,$4::jsonb)`,
+  [PREPARER,ORG,id,JSON.stringify({id,ownerUserId:PREPARER,companyId:CO,fiscalYearId:FY,
+    status,sourceType:'manual',sourceId:'',createdBy:PREPARER,totalDebit:100,totalCredit:100,
+    finalNumber:status==='posted'?'900':undefined,postedAt:status==='posted'?'2026-12-01T00:00:00Z':undefined,
+    postedBy:status==='posted'?PREPARER:undefined,...extra})]);
+await licenseVoucher('V-LICENSE-TRANSITION');
+const expiredTransition=await asAuthenticated(PREPARER,()=>attempt(()=>transition('V-LICENSE-TRANSITION','submit',null)),'off');
+const transitionStatus=await statusOf('V-LICENSE-TRANSITION');
+check('MU-20E','لایسنس منقضی RPC قطعی گردش سند را متوقف می‌کند',
+  !expiredTransition.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredTransition.error)&&transitionStatus.s==='draft',
+  `${expiredTransition.error||'unexpected success'} status=${transitionStatus.s}`);
+
+await licenseVoucher('V-LICENSE-DELETE');
+const expiredDelete=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `select public.finora_voucher_delete($1,$2)`,['V-LICENSE-DELETE','expired license'])), 'off');
+const deleteStillThere=(await db.query(
+  `select count(*)::int n from public.records where organization_id=$1 and collection='journalVouchers' and id='V-LICENSE-DELETE'`,[ORG])).rows[0].n;
+check('MU-20F','لایسنس منقضی RPC حذف سند را متوقف می‌کند',
+  !expiredDelete.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredDelete.error)&&deleteStillThere===1,
+  `${expiredDelete.error||'unexpected success'} remaining=${deleteStillThere}`);
+
+await licenseVoucher('V-LICENSE-RETURN','posted');
+const expiredReturn=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `select public.finora_voucher_return_to_draft($1,$2)`,['V-LICENSE-RETURN','expired license'])), 'off');
+const returnStatus=await statusOf('V-LICENSE-RETURN');
+check('MU-20G','لایسنس منقضی بازگشایی سند قطعی را متوقف می‌کند',
+  !expiredReturn.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredReturn.error)&&returnStatus.s==='posted',
+  `${expiredReturn.error||'unexpected success'} status=${returnStatus.s}`);
+
+await licenseVoucher('V-LICENSE-DIRECT');
+const expiredDirectDelete=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `select public.finora_voucher_direct_delete($1,$2)`,['V-LICENSE-DIRECT','expired license'])), 'off');
+const directDeleteStillThere=(await db.query(
+  `select count(*)::int n from public.records where organization_id=$1 and collection='journalVouchers' and id='V-LICENSE-DIRECT'`,[ORG])).rows[0].n;
+check('MU-20H','لایسنس منقضی حذف مستقیم در حالت آزمون را متوقف می‌کند',
+  !expiredDirectDelete.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredDirectDelete.error)&&directDeleteStillThere===1,
+  `${expiredDirectDelete.error||'unexpected success'} remaining=${directDeleteStillThere}`);
+
+const expiredBulkReopen=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
+  `select public.finora_reopen_all_posted($1,false,$2,$3)`,[ORG,false,CO,'expired license'])), 'off');
+check('MU-20I','لایسنس منقضی بازگشایی گروهی را متوقف می‌کند',
+  !expiredBulkReopen.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredBulkReopen.error),
+  expiredBulkReopen.error||'unexpected success');
+await asAuthenticated(PREPARER,()=>db.query(
+  `select public.finora_test_mode_set($1,$2,false,'close test window')`,[ORG,CO]));
 await as(PREPARER);
 
 // ---- MU-21: شناسهٔ تکراری میان دو سازمان عضو مشترک مبهم است ----

@@ -185,6 +185,13 @@ create table if not exists public.organization_member_roles (
       select m.organization_id from public.organization_members m
        where m.user_id = (select auth.uid()) and m.status = 'active'
     $pgcompat$;
+    -- Test-only entitlement shim: active module writes follow the session
+    -- license flag; production uses the real organization license row.
+    create or replace function private.organization_has_module_entitlement(
+      p_organization_id uuid,p_module_key text,p_require_active boolean default false)
+    returns boolean language sql stable security definer set search_path = '' as $entitlement$
+      select not coalesce(p_require_active,false) or public.has_active_license()
+    $entitlement$;
   `);
   // Match Production: records created after the active membership exists inherit
   // the caller's default organization instead of the legacy zero-UUID fixture.

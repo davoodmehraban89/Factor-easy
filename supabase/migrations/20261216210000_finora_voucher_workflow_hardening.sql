@@ -94,6 +94,9 @@ begin
    for update of r;
 
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if (v_rec.source_type='reversal') is distinct from v_rec.is_reversal
      or (v_rec.voucher_type='reversal') is distinct from v_rec.is_reversal
@@ -511,6 +514,9 @@ begin
   -- UPDATE trigger; enforce the same company scope explicitly before snapshot
   -- or any destructive write.
   perform public.finora_require_company_access(v_rec.org,v_rec.company,'حذف سند');
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if v_rec.status<>'draft' then
     raise exception 'FINORA_VOUCHER_DELETE_DRAFT_ONLY: فقط پیش‌نویس دستی حذف می‌شود؛ سند ارسال/بازبینی‌شده باید از گردش رسمی عبور کند (وضعیت %)',v_rec.status;
@@ -611,6 +617,9 @@ begin
         where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
@@ -706,6 +715,9 @@ begin
         where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
@@ -963,6 +975,11 @@ begin
   -- مالکیتِ **همان** سازمان. پیش‌تر «اولین عضویت مالک» انتخاب می‌شد، یعنی
   -- برای مالک دو سازمان، پرچم ممکن بود در سازمان اشتباه بنشیند.
   perform public.finora_require_org_owner(p_organization, 'تغییر حالت آزمون');
+  -- Enabling test mode can unlock destructive maintenance RPCs; disabling it
+  -- remains available after expiry so an owner can close the test window.
+  if p_enabled and private.organization_has_module_entitlement(p_organization,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   -- شرکت باید واقعاً به همین سازمان تعلق داشته باشد؛ وگرنه پرچمی برای شرکت
   -- سازمان دیگر ساخته می‌شود و دروازه هرگز روشن نمی‌شود — خطای خاموش.
@@ -1093,6 +1110,10 @@ declare
 begin
   perform public.finora_assert_numbering_installed();
   perform public.finora_require_org_owner(p_organization, 'بازگشایی همهٔ اسناد قطعی');
+  if not p_dry_run
+     and private.organization_has_module_entitlement(p_organization,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if p_dry_run then
     return (
@@ -1324,6 +1345,9 @@ begin
    where r.owner_id=p_owner and r.collection='journalVouchers' and r.id=p_voucher_id
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
   if coalesce(v_data->>'status','')<>'draft' then
     raise exception 'FINORA_VOUCHER_TRANSITION_INVALID';
   end if;
