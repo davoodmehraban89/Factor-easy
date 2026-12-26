@@ -57,11 +57,11 @@ values
    jsonb_build_object('id','V-LIC-DELETE','companyId',:'company','fiscalYearId',:'fy',
      'status','draft','sourceType','manual','sourceId','','createdBy',:'owner',
      'voucherType','general','isReversal',false,'totalDebit',100,'totalCredit',100)),
+  -- Keep this as draft: the license gate must run before the later state/test-mode guards.
   (:'owner'::uuid,:'org'::uuid,'journalVouchers','V-LIC-RETURN',
    jsonb_build_object('id','V-LIC-RETURN','companyId',:'company','fiscalYearId',:'fy',
-     'status','posted','sourceType','manual','sourceId','','createdBy',:'owner',
+     'status','draft','sourceType','manual','sourceId','','createdBy',:'owner',
      'voucherType','general','isReversal',false,'totalDebit',100,'totalCredit',100,
-     'finalNumber','900','postedAt','2026-12-01T00:00:00Z','postedBy',:'owner',
      'issueDate','1405/01/01','date','1405/01/01')),
   (:'owner'::uuid,:'org'::uuid,'journalVouchers','V-LIC-DIRECT',
    jsonb_build_object('id','V-LIC-DIRECT','companyId',:'company','fiscalYearId',:'fy',
@@ -69,8 +69,9 @@ values
      'voucherType','general','isReversal',false,'totalDebit',100,'totalCredit',100)),
   (:'owner'::uuid,:'org'::uuid,'journalVouchers','V-LIC-QUEUE',
    jsonb_build_object('id','V-LIC-QUEUE','companyId',:'company','fiscalYearId',:'fy',
-     'status','submitted','sourceType','manual','sourceId','','createdBy',:'owner',
-     'voucherType','general','isReversal',false,'totalDebit',100,'totalCredit',100)),
+     'status','draft','sourceType','manual','sourceId','','createdBy',:'owner',
+     'voucherType','general','isReversal',false,'totalDebit',100,'totalCredit',100,
+     'issueDate','1405/01/01','date','1405/01/01','officialDate','1405/01/01')),
   (:'owner'::uuid,:'org'::uuid,'journalVouchers','V-LIC-POST-EVENT',
    jsonb_build_object('id','V-LIC-POST-EVENT','companyId',:'company','fiscalYearId',:'fy',
      'status','draft','sourceType','manual','sourceId','','createdBy',:'owner',
@@ -78,6 +79,11 @@ values
      'postingEngine','atomic','postingTxnId','license-test-txn','postingMode','posted'));
 
 select set_config('request.jwt.claim.sub',:'owner',true);
+
+-- Trusted CI fixture moves the queue row to submitted after its draft birth.
+update public.records
+   set data=data || jsonb_build_object('status','submitted','submittedAt',now(),'statusChangedAt',now())
+ where organization_id=:'org'::uuid and collection='journalVouchers' and id='V-LIC-QUEUE';
 
 -- Turn on test mode while the license is active; after expiry the owner must
 -- not be able to use any of the privileged reopen/delete paths.
@@ -150,7 +156,7 @@ begin
   end;
   select data->>'status' into v_status from public.records
    where organization_id=v_org and collection='journalVouchers' and id='V-LIC-RETURN';
-  if v_status<>'posted' then raise exception 'FAIL: expired return-to-draft changed status to %',v_status; end if;
+  if v_status<>'draft' then raise exception 'FAIL: expired return-to-draft changed status to %',v_status; end if;
 
   begin
     perform public.finora_voucher_direct_delete('V-LIC-DIRECT','expired license');
