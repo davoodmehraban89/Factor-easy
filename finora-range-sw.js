@@ -4,9 +4,26 @@ const FINORA_RANGE_WORKER_VERSION = "__FINORA_RANGE_WORKER_VERSION__";
 const FINORA_RANGE_PATHS = new Set(__FINORA_RANGE_PATHS__);
 const FINORA_RANGE_CACHE = "finora-range-" + FINORA_RANGE_BUILD + "-" + FINORA_RANGE_WORKER_VERSION;
 const FINORA_RANGE_CHUNK = 32768;
-const FINORA_RANGE_PARALLEL = 4;
-const FINORA_RANGE_RETRIES = 2;
-const FINORA_RANGE_TIMEOUT_MS = 8000;
+const FINORA_RANGE_PARALLEL = 2;
+const FINORA_RANGE_MAX_IN_FLIGHT = 2;
+const FINORA_RANGE_RETRIES = 1;
+const FINORA_RANGE_TIMEOUT_MS = 15000;
+let finoraRangeActive = 0;
+const finoraRangeWaiters = [];
+
+async function finoraAcquireRangeSlot() {
+  if (finoraRangeActive < FINORA_RANGE_MAX_IN_FLIGHT) {
+    finoraRangeActive++;
+    return;
+  }
+  await new Promise(resolve => finoraRangeWaiters.push(resolve));
+}
+
+function finoraReleaseRangeSlot() {
+  const next = finoraRangeWaiters.shift();
+  if (next) next();
+  else finoraRangeActive = Math.max(0, finoraRangeActive - 1);
+}
 const FINORA_RANGE_MAX_BYTES = 12 * 1024 * 1024;
 
 self.addEventListener("install", event => {
@@ -41,59 +58,64 @@ self.addEventListener("fetch", event => {
 });
 
 async function finoraFetchRange(url, start, end, etag, total) {
-  let lastError;
-  for (let attempt = 0; attempt <= FINORA_RANGE_RETRIES; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FINORA_RANGE_TIMEOUT_MS);
-    try {
-      const headers = new Headers({ Range: "bytes=" + start + "-" + end });
-      // GitHub Pages can ignore Range when If-Range is present; compare ETag on each 206 instead.
-      const response = await fetch(url, {
-        method: "GET",
-        headers,
-        cache: "no-store",
-        credentials: "same-origin",
-        signal: controller.signal
-      });
-      if (response.status === 200 && start === 0) {
-        const declaredLength = Number(response.headers.get("content-length"));
-        if (declaredLength > FINORA_RANGE_MAX_BYTES)
-          throw new Error("Non-range asset exceeds recovery limit: " + declaredLength);
+  await finoraAcquireRangeSlot();
+  try {
+    let lastError;
+    for (let attempt = 0; attempt <= FINORA_RANGE_RETRIES; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), FINORA_RANGE_TIMEOUT_MS);
+      try {
+        const headers = new Headers({ Range: "bytes=" + start + "-" + end });
+        // GitHub Pages can ignore Range when If-Range is present; compare ETag on each 206 instead.
+        const response = await fetch(url, {
+          method: "GET",
+          headers,
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal
+        });
+        if (response.status === 200 && start === 0) {
+          const declaredLength = Number(response.headers.get("content-length"));
+          if (declaredLength > FINORA_RANGE_MAX_BYTES)
+            throw new Error("Non-range asset exceeds recovery limit: " + declaredLength);
+          const bytes = await response.arrayBuffer();
+          if (bytes.byteLength > FINORA_RANGE_MAX_BYTES)
+            throw new Error("Non-range asset exceeds recovery limit: " + bytes.byteLength);
+          if (declaredLength > 0 && bytes.byteLength !== declaredLength)
+            throw new Error("Incomplete non-range response: expected " + declaredLength + ", got " + bytes.byteLength);
+          return { full: new Response(bytes, { status: 200, headers: response.headers }) };
+        }
+        if (response.status !== 206) throw new Error("Unexpected range HTTP " + response.status);
+        const contentRange = response.headers.get("content-range") || "";
+        const match = contentRange.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
+        if (!match) throw new Error("Missing/invalid Content-Range");
+        const actualStart = Number(match[1]);
+        const actualEnd = Number(match[2]);
+        const actualTotal = Number(match[3]);
+        if (actualStart !== start || actualEnd !== Math.min(end, actualTotal - 1))
+          throw new Error("Range boundaries do not match request");
+        if (total !== undefined && actualTotal !== total)
+          throw new Error("Asset size changed during range transfer");
+        const responseEtag = response.headers.get("etag") || "";
+        if (etag && responseEtag && responseEtag !== etag)
+          throw new Error("Asset ETag changed during range transfer");
+        if (response.headers.get("content-encoding"))
+          throw new Error("Encoded range responses are not supported");
         const bytes = await response.arrayBuffer();
-        if (bytes.byteLength > FINORA_RANGE_MAX_BYTES)
-          throw new Error("Non-range asset exceeds recovery limit: " + bytes.byteLength);
-        if (declaredLength > 0 && bytes.byteLength !== declaredLength)
-          throw new Error("Incomplete non-range response: expected " + declaredLength + ", got " + bytes.byteLength);
-        return { full: new Response(bytes, { status: 200, headers: response.headers }) };
+        const expectedLength = actualEnd - actualStart + 1;
+        if (bytes.byteLength !== expectedLength)
+          throw new Error("Incomplete range: expected " + expectedLength + ", got " + bytes.byteLength);
+        return { bytes, headers: response.headers, total: actualTotal, etag: responseEtag };
+      } catch (error) {
+        lastError = error;
+      } finally {
+        clearTimeout(timer);
       }
-      if (response.status !== 206) throw new Error("Unexpected range HTTP " + response.status);
-      const contentRange = response.headers.get("content-range") || "";
-      const match = contentRange.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
-      if (!match) throw new Error("Missing/invalid Content-Range");
-      const actualStart = Number(match[1]);
-      const actualEnd = Number(match[2]);
-      const actualTotal = Number(match[3]);
-      if (actualStart !== start || actualEnd !== Math.min(end, actualTotal - 1))
-        throw new Error("Range boundaries do not match request");
-      if (total !== undefined && actualTotal !== total)
-        throw new Error("Asset size changed during range transfer");
-      const responseEtag = response.headers.get("etag") || "";
-      if (etag && responseEtag && responseEtag !== etag)
-        throw new Error("Asset ETag changed during range transfer");
-      if (response.headers.get("content-encoding"))
-        throw new Error("Encoded range responses are not supported");
-      const bytes = await response.arrayBuffer();
-      const expectedLength = actualEnd - actualStart + 1;
-      if (bytes.byteLength !== expectedLength)
-        throw new Error("Incomplete range: expected " + expectedLength + ", got " + bytes.byteLength);
-      return { bytes, headers: response.headers, total: actualTotal, etag: responseEtag };
-    } catch (error) {
-      lastError = error;
-    } finally {
-      clearTimeout(timer);
     }
+    throw lastError || new Error("Range transfer failed");
+  } finally {
+    finoraReleaseRangeSlot();
   }
-  throw lastError || new Error("Range transfer failed");
 }
 
 async function finoraRecoverAsset(request) {

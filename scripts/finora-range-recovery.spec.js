@@ -9,6 +9,8 @@ let server;
 let origin;
 let site;
 const requests=[];
+let activeRanges=0;
+let maxActiveRanges=0;
 
 function mime(file){
   const ext=path.extname(file).toLowerCase();
@@ -42,6 +44,12 @@ test.beforeAll(async()=>{
       const end=Math.min(values[1],stat.size-1);
       if(!Number.isFinite(start)||!Number.isFinite(end)||start>=stat.size||end<start){res.writeHead(416,{'Content-Range':'bytes */'+stat.size});res.end();return;}
       const length=end-start+1;
+      activeRanges++;
+      maxActiveRanges=Math.max(maxActiveRanges,activeRanges);
+      let released=false;
+      const release=()=>{if(!released){released=true;activeRanges=Math.max(0,activeRanges-1);}};
+      res.once('finish',release);
+      res.once('close',release);
       res.writeHead(206,{...common,'Content-Range':'bytes '+start+'-'+end+'/'+stat.size,'Content-Length':length});
       fs.createReadStream(file,{start,end}).pipe(res);
       return;
@@ -70,6 +78,8 @@ test.use({serviceWorkers:'allow'});
 test('range recovery reloads a stalled Pages document and completes login assets',async({browser})=>{
   test.setTimeout(90000);
   requests.length=0;
+  activeRanges=0;
+  maxActiveRanges=0;
   const builtHtml=fs.readFileSync(path.join(site,'index.html'),'utf8');
   expect(builtHtml.indexOf('finora-range-bootstrap.js')).toBeLessThan(builtHtml.indexOf('js/core.js'));
   const workerSource=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
@@ -122,6 +132,7 @@ test('range recovery reloads a stalled Pages document and completes login assets
     'The auth bundle must also be recovered through byte ranges').toBe(true);
   expect(requests.some(r=>r.path==='/js/finora-extension-bundle.js'&&r.range),
     'The ERP extension bundle must be recovered through byte ranges').toBe(true);
+  expect(maxActiveRanges).toBeLessThanOrEqual(2);
   const elapsedMs=Date.now()-started;
   console.log('RANGE_RECOVERY_READY_MS='+elapsedMs);
   expect(elapsedMs).toBeLessThan(15000);
