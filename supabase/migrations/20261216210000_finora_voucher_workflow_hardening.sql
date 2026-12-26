@@ -807,11 +807,11 @@ revoke all on function public.finora_assert_numbering_installed() from public, a
 -- Existing company-boundary trigger is not an RPC; retain trigger execution only.
 revoke all on function public.finora_voucher_company_boundary_guard() from public, anon, authenticated, service_role;
 -- The company-scope helpers use schema-qualified objects; pin their definer search_path.
-alter function public.finora_require_company_access(uuid,uuid,text) set search_path = '';
-alter function public.finora_company_allowed(uuid,uuid,uuid) set search_path = '';
+alter function public.finora_require_company_access(uuid,text,text) set search_path = '';
+alter function public.finora_company_allowed(uuid,uuid,text) set search_path = '';
 alter function public.finora_voucher_company_boundary_guard() set search_path = '';
 -- company_allowed accepts an arbitrary user id and is only an internal helper for require_company_access.
-revoke all on function public.finora_company_allowed(uuid,uuid,uuid) from public, anon, authenticated, service_role;
+revoke all on function public.finora_company_allowed(uuid,uuid,text) from public, anon, authenticated, service_role;
 
 create or replace function public.finora_require_org_owner(
   p_organization uuid, p_action text)

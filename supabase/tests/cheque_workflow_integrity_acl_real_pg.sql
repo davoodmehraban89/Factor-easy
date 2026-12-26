@@ -67,19 +67,19 @@ begin
      or has_function_privilege('service_role','public.finora_voucher_company_boundary_guard()','EXECUTE') then
     raise exception 'FAIL: trigger-only company-boundary guard is externally executable';
   end if;
-  if has_function_privilege('anon','public.finora_company_allowed(uuid,uuid,uuid)','EXECUTE')
-     or has_function_privilege('authenticated','public.finora_company_allowed(uuid,uuid,uuid)','EXECUTE')
-     or has_function_privilege('service_role','public.finora_company_allowed(uuid,uuid,uuid)','EXECUTE') then
+  if has_function_privilege('anon','public.finora_company_allowed(uuid,uuid,text)','EXECUTE')
+     or has_function_privilege('authenticated','public.finora_company_allowed(uuid,uuid,text)','EXECUTE')
+     or has_function_privilege('service_role','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') then
     raise exception 'FAIL: arbitrary-user company_allowed helper is externally executable';
   end if;
-  if not has_function_privilege('authenticated','public.finora_require_company_access(uuid,uuid,text)','EXECUTE') then
+  if not has_function_privilege('authenticated','public.finora_require_company_access(uuid,text,text)','EXECUTE') then
     raise exception 'FAIL: authenticated company access RPC lost its grant';
   end if;
-  select p.proconfig into v_config from pg_catalog.pg_proc p where p.oid='public.finora_require_company_access(uuid,uuid,text)'::regprocedure;
+  select p.proconfig into v_config from pg_catalog.pg_proc p where p.oid='public.finora_require_company_access(uuid,text,text)'::regprocedure;
   if not coalesce(v_config,array[]::text[]) @> array['search_path=""']::text[] then
     raise exception 'FAIL: finora_require_company_access search_path is not pinned empty';
   end if;
-  select p.proconfig into v_config from pg_catalog.pg_proc p where p.oid='public.finora_company_allowed(uuid,uuid,uuid)'::regprocedure;
+  select p.proconfig into v_config from pg_catalog.pg_proc p where p.oid='public.finora_company_allowed(uuid,uuid,text)'::regprocedure;
   if not coalesce(v_config,array[]::text[]) @> array['search_path=""']::text[] then
     raise exception 'FAIL: finora_company_allowed search_path is not pinned empty';
   end if;
