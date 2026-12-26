@@ -55,7 +55,8 @@ for(const [file,needles] of Object.entries(must)){
 const purchaseGetterCount=(all['sync.js']?.match(/function getMyPurchases\s*\(/g)||[]).length;
 if(purchaseGetterCount!==1)throw new Error('Expected exactly one getMyPurchases definition, found '+purchaseGetterCount);
 const securityWorkflow=fs.readFileSync(path.join(root,'.github','workflows','security.yml'),'utf8');
-for(const needle of ['github/codeql-action/init@v3','github/codeql-action/analyze@v3','actions/dependency-review-action@v4'])if(!securityWorkflow.includes(needle))throw new Error('Security workflow missing '+needle);
+for(const needle of ['github/codeql-action/init@v4','github/codeql-action/analyze@v4','actions/dependency-review-action@v4'])if(!securityWorkflow.includes(needle))throw new Error('Security workflow missing '+needle);
+if(securityWorkflow.includes('github/codeql-action/init@v3')||securityWorkflow.includes('github/codeql-action/analyze@v3'))throw new Error('Deprecated CodeQL Action v3 reference remains');
 console.log('Static quality and security invariants passed for '+files.length+' JavaScript modules.');
 if(all['invoices.js']?.includes('inboundSettlements'))throw new Error('Dashboard must not double count cheque settlements');
 if(!all['drilldown.js']?.includes('const net=receivable-payable'))throw new Error('Contact operational summary must net scoped receivables and payables');
