@@ -299,8 +299,27 @@ const identityChange=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
   `update public.records set organization_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
   ['cccccccc-0000-4000-8000-000000000001',ORG]
 )));
-check('MU-01e', 'شناسهٔ tenant و مالک سند با sync قابل جابه‌جایی نیست',
-  !identityChange.ok && /FINORA_VOUCHER_IDENTITY_IMMUTABLE/.test(identityChange.error), identityChange.error);
+// RLS may reject the authenticated attempt first because the target tenant is
+// outside the actor's memberships. Exercise the immutable-identity trigger
+// separately as the database owner (RLS bypass) so the guard itself is proven.
+const identityChangeTenantPrivileged=await attempt(()=>db.query(
+  `update public.records set organization_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  ['cccccccc-0000-4000-8000-000000000001',ORG]
+));
+const identityChangeOwnerPrivileged=await attempt(()=>db.query(
+  `update public.records set owner_id=$1 where organization_id=$2 and collection='journalVouchers' and id='V1'`,
+  [REVIEWER,ORG]
+));
+const identityAfter=(await db.query(
+  `select organization_id::text organization_id,owner_id::text owner_id from public.records
+    where organization_id=$1 and collection='journalVouchers' and id='V1'`,[ORG]
+)).rows[0];
+check('MU-01e', 'RLS جابه‌جایی tenant را می‌بندد و trigger تغییر tenant/owner را مستقل از RLS رد می‌کند',
+  !identityChange.ok
+  && !identityChangeTenantPrivileged.ok && /FINORA_VOUCHER_IDENTITY_IMMUTABLE/.test(identityChangeTenantPrivileged.error)
+  && !identityChangeOwnerPrivileged.ok && /FINORA_VOUCHER_IDENTITY_IMMUTABLE/.test(identityChangeOwnerPrivileged.error)
+  && identityAfter?.organization_id===ORG && identityAfter?.owner_id===PREPARER,
+  `authenticated=${identityChange.error || 'unexpected success'} | privilegedTenant=${identityChangeTenantPrivileged.error || 'unexpected success'} | privilegedOwner=${identityChangeOwnerPrivileged.error || 'unexpected success'} | persisted=${identityAfter?.organization_id}/${identityAfter?.owner_id}`);
 
 // ---- MU-01: تهیه‌کننده ارجاع می‌دهد؛ RPC مجاز حتی از نقش authenticated ----
 let r = await attempt(() => asAuthenticated(PREPARER,()=>transition('V1', 'submit', 'برای بازبینی')));
