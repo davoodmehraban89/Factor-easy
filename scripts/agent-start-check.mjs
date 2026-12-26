@@ -9,7 +9,7 @@
 //   AS-02 «اولین اقدام» فقط در یک فایل تعریف شده است (مرجع یکتا).
 //   AS-03 SHA مرجع کار جاری، commit واقعی مخزن است.
 //   AS-04 آن SHA جدِ origin/main است (مرجع از main جلوتر نیست).
-//   AS-05 مرجع از main بیش از ۲۰ commit عقب نیست؛ refresh مستنداتی پیش از عبور از سقف لازم است.
+//   AS-05 مرجع از main بیش از ۲ commit عقب نیست؛ refresh مستنداتی پیش از عبور از سقف لازم است.
 //   AS-06 شناسه‌های قاعدهٔ دائمی یکتا و کامل‌اند.
 //   AS-07 مسیر کوتاه، مرزهای توقف و ناوردایی مالی را جا نینداخته است.
 //   AS-08 متن اجباری شروع از سقف بودجه رد نشده (سبک‌سازی برنگردد).
@@ -66,7 +66,8 @@ const git = (cmd) => {
 // SHA درست نبود، بلکه شل‌کردن گیت بود. `HEAD` یعنی «همان نوک main» و
 // مقصود اصلی همان است: سند نباید به جهانی که رفته اشاره کند.
 const claimed = (current.match(/`main`\s*\|\s*`([0-9a-f]{7,40}|HEAD)`/) || [])[1] || '';
-const canSee = (sha) => git(`git cat-file -e ${sha}^{commit} && echo ok`) === 'ok';
+// Avoid shell metacharacters in the revision expression: on Windows cmd.exe, ^ can escape braces.
+const canSee = (sha) => git(`git cat-file -t ${sha}`) === 'commit';
 // `origin/main` در CI همیشه به‌صورت ref محلی وجود ندارد (checkout جداشده و
 // کم‌عمق است)، و HEAD در آنجا کامیت مرج PR است که عمداً جدِ main نیست. پس
 // «نوک main» باید از خود مخزن گرفته شود، با fetch در صورت نبودن.

@@ -4,7 +4,7 @@
 
 **آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۶ · GitHub زنده بازخوانی شد؛ Supabase Production فقط read-only؛ هیچ Production write انجام نشد.
 
-**سیاست AS-05 — پنجرهٔ کنترل‌شده و سابقهٔ Refresh:** آخرین Refresh مرجع با PR docs-only #388 روی SHA مبنای `f39f7dd8c5f7fe7ee792b7758bccac77798e7061` ثبت شد. از این پس AS-05 تا ۲۰ commit جلو رفتن `main` را می‌پذیرد؛ در رسیدن به سقف، مرجع فقط با PR مستنداتیِ مستقل و ثبت SHA/تاریخ Refresh به‌روز می‌شود. AS-03 و AS-04 همچنان وجود واقعی SHA و جدبودن آن از `main` را الزام می‌کنند؛ مقدار نامعلوم یا بیش از سقف fail-closed است. هیچ‌یک از Quality، Security، Release Gate، Pages یا آزمون‌های مالی حذف/تضعیف نمی‌شوند.
+**AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
 ---
 
@@ -12,7 +12,8 @@
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `cc22ac6a0412e797d61ffb897fced205c9c5246f` — PR #388 ادغام؛ Quality/Security و Release gate موفق؛ Pages deployment ثبت شد، post-deploy bundle verification شکست کاذب/در حال اصلاح |
+| `main` | `cc22ac6a0412e797d61ffb897fced205c9c5246f` — PR #387/#388 ادغام؛ Quality/Security و Release gate موفق؛ Pages deploy success، verifier با SIGPIPE شکست کاذب؛ PR #392 برای verifier + Range recovery باز است |
+| PR #392 | باز؛ exact-head CI برای Pages verifier امن و Service Worker بازیابی Range؛ پذیرش واقعی آرام پس از انتشار الزامی |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
 | PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
@@ -41,7 +42,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-26، تأیید انتشار و دریافت bundle روی آرام:** main=`cc22ac6a0412e797d61ffb897fced205c9c5246f`; PR #387/#388 merged؛ Quality `51862034328`، Security `51862034296` و Release gate `51863087280` موفق. Pages deploy run `51863142728` خود deployment را success اعلام کرد؛ verifier پس از آن با `printf | grep -Fq` زیر `pipefail` خطای `Broken pipe` و پیام marker missing داد. Stamp زنده روی آرام `fe57a2a921e7` است و bootstrap به bundle `802c45ae02e75447` اشاره می‌کند. دریافت همان bundle در آرام 32,768 از 218,530 بایت و سپس timeout؛ workspace/ورود واقعی تأیید نشده. اقدام جاری: verifier را به دانلود فایل موقت + SHA-256 برابر artifact + grep مستقیم فایل تغییر بده؛ سپس PR، exact-SHA gates، deploy و browser cold-start/asset completeness روی آرام را تکرار کن. این اصلاح هیچ گیت مالی یا امنیتی را حذف نمی‌کند.
+**P0 — 2026-12-26:** main=cc22ac6a0412e797d61ffb897fced205c9c5246f؛ #387/#388 merged؛ Quality/Security/Release موفق. Pages deploy موفق بود؛ verifier به‌علت SIGPIPE در printf|grep زیر pipefail کاذباً شکست خورد. PR #392 آن را با فایل موقت و SHA-256 اصلاح می‌کند و Range Service Worker نسخه‌دار می‌افزاید. روی آرام، GET کامل گاهی پس از 32KB می‌ایستد؛ Range 206 در قطعات 32KB حدود 0.45s موفق است؛ If-Range پاسخ 200 ناقص می‌دهد و حذف شد. Worker، 25 فایل استاتیک بزرگ را قطعه‌ای می‌گیرد؛ Auth/API/داده مالی cache نمی‌شود و خطا fail-closed است. محلی: Pages/Range 11/11 (829–1006ms)، login 41/41، stamp 5/5، syntax 61 JS+80 MJS، workflow 5/5. PR باز؛ ورود زنده مالک هنوز تأیید نشده. بعدی: exact-head CI، merge/deploy، سپس cold Chrome login و کنترل شرکت روی آرام. هیچ Production write انجام نشد.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -54,7 +55,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت P0 — رفع verifier انتشار Pages و اثبات کامل دریافت bundle روی آرام؛ سپس بازگشت به صف حسابداری Phase 1/#374/#376.**
+**اولویت P0 — PR #392: exact-head CI، اصلاح verifier و بازیابی Range؛ سپس deploy و پذیرش Chrome واقعی آرام. بعد از بستن P0 به صف حسابداری Phase 1/#374/#376 برگرد.**
 
 - مبنای تاریخی این بند `421653e68c6086f54c564d132712c83b10af85b0` بود؛ پیش از اجرا main زنده را بازخوانی کن. #374 روی base قبلی `887c479` ساخته شده؛ تغییر main از آن نقطه تا `f69f8bd` فقط مستندات بود و #378 فقط ابزار CI/Migration را تغییر داد. با این حال، نسخهٔ تازهٔ #374 باید از main فعلی شاخه بگیرد و exact-head CI را بگذراند.
 - دامنهٔ #374: `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js`. هدف: اثر چک ثبت‌شده در ماندهٔ عملیاتی و دفتر طرف‌حساب، جداسازی company، رد سند rejected و بُعد غیر COUNTERPARTY. قبل از ادغام، برگشت چک و جلوگیری از دوباره‌شماری پرداخت/چک را هم در مدل واقعی کنترل کن.
@@ -82,13 +83,14 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | ساخت PR جایگزین #374 از main فعلی و exact-head CI | اولین اقدام |
-| ۲ | بازبینی مستقل #376 و اتصال آن به قراردادهای SQL موجود | باز |
-| ۳ | ممیزی caller-bound/search_path و overloadهای قدیمی Phase 1 | باز |
-| ۴ | Supabase CLI/tracker و duplicate migration version در disposable | باز |
-| ۵ | rollback واقعی Migration و PostgREST/JWT/Browser/concurrency | باز |
-| ۶ | triage دسته‌ای همه PRهای باز و بستن موارد superseded با شاهد | باز |
-| ۷ | Phase 2–5 و پذیرش نهایی V1 | وابسته به پذیرش Phase 1 |
+| ۱ | PR #392: exact-head Quality/Security، Release gate، merge مجاز، Pages deploy و پذیرش واقعی روی آرام | اولین اقدام P0 |
+| ۲ | ساخت PR جایگزین #374 از main فعلی و exact-head CI | بعد از P0 |
+| ۳ | بازبینی مستقل #376 و اتصال آن به قراردادهای SQL موجود | باز |
+| ۴ | ممیزی caller-bound/search_path و overloadهای قدیمی Phase 1 | باز |
+| ۵ | Supabase CLI/tracker و duplicate migration version در disposable | باز |
+| ۶ | rollback واقعی Migration و PostgREST/JWT/Browser/concurrency | باز |
+| ۷ | triage دسته‌ای همه PRهای باز و بستن موارد superseded با شاهد | باز |
+| ۸ | Phase 2–5 و پذیرش نهایی V1 | وابسته به پذیرش Phase 1 |
 
 ## ۳. انجام فنی / وضعیت Issue (نه صف اجرا)
 

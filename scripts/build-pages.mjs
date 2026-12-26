@@ -9,7 +9,7 @@ const out=path.join(root,'_site');
 fs.rmSync(out,{recursive:true,force:true});
 fs.mkdirSync(out,{recursive:true});
 
-for(const name of ['manifest.json','CNAME']){
+for(const name of ['manifest.json','CNAME','finora-range-sw.js']){
   const src=path.join(root,name);
   if(fs.existsSync(src))fs.copyFileSync(src,path.join(out,name));
 }
@@ -157,7 +157,7 @@ html=html.replace(/name="finora-build"\s+content="[^"]*"/i,'name="finora-build" 
 // دوباره ساخت و بررسی کرد که واقعاً همین کد است.
 const stampFiles=['js/core.js','js/invoices.js','js/posting-engine-client.js',
   'js/organization-rbac.js','js/login-incident.js','js/finora-extension-bundle.js','js/generated-event-handlers.js',
-  'js/generated-dynamic-handlers.js'];
+  'js/generated-dynamic-handlers.js','js/finora-range-bootstrap.js'];
 const stampHash=createHash('sha256');
 for(const f of stampFiles){
   const fpath=path.join(out,f);
@@ -165,9 +165,36 @@ for(const f of stampFiles){
 }
 const buildStamp=stampHash.digest('hex').slice(0,12);
 html=html.replace('content="__FINORA_BUILD__"','content="'+buildStamp+'"');
+if(!fs.existsSync(path.join(out,'js','finora-range-bootstrap.js'))||!fs.existsSync(path.join(out,'finora-range-sw.js')))
+  throw new Error('Missing Finora range-recovery bootstrap/service worker');
+const rangeBootstrapTag='<script src="js/finora-range-bootstrap.js?v='+buildStamp+'"></script>';
+html=html.replace(/(<meta http-equiv="Content-Security-Policy"[^>]*>)/i,'$1\n'+rangeBootstrapTag);
 fs.writeFileSync(path.join(out,'js','build-stamp.js'),
   '// ساخته‌شده در build-pages.mjs — نسخهٔ همین خروجی Pages.\n'+
   'window.FinoraBuildStamp="'+buildStamp+'";\n');
 fs.writeFileSync(path.join(out,'index.html'),html);
+const rangePaths=['/','/index.html'];
+function collectStaticFiles(dir,relative=''){
+  for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+    const absolute=path.join(dir,entry.name);
+    const rel=path.join(relative,entry.name);
+    if(entry.isDirectory())collectStaticFiles(absolute,rel);
+    else if(entry.isFile()&&fs.statSync(absolute).size>24576){
+      const urlPath='/'+rel.split(path.sep).join('/');
+      if(urlPath!=='/finora-range-sw.js'&&urlPath!=='/js/finora-range-bootstrap.js')rangePaths.push(urlPath);
+    }
+  }
+}
+collectStaticFiles(out);
+const rangeWorkerPath=path.join(out,'finora-range-sw.js');
+const rangeWorkerSource=fs.readFileSync(rangeWorkerPath,'utf8');
+if(!rangeWorkerSource.includes('__FINORA_RANGE_BUILD__')||!rangeWorkerSource.includes('__FINORA_RANGE_PATHS__'))
+  throw new Error('Invalid range-recovery worker template');
+const rangeWorker=rangeWorkerSource
+  .replace('__FINORA_RANGE_BUILD__',buildStamp)
+  .replace('__FINORA_RANGE_PATHS__',JSON.stringify([...new Set(rangePaths)]));
+if(Buffer.byteLength(rangeWorker)>24576)throw new Error('Range-recovery worker exceeds the small-file delivery limit');
+fs.writeFileSync(rangeWorkerPath,rangeWorker);
 console.log('Pages build stamp: '+buildStamp);
+console.log('Range recovery manifest: '+rangePaths.length+' static paths');
 console.log(`Pages artifact built: ${handlers.length} static + ${dynamicHandlers} runtime inline handlers externalized; diag.html intentionally excluded.`);

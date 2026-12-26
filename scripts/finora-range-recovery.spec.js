@@ -1,0 +1,120 @@
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs');
+const path=require('node:path');
+const http=require('node:http');
+const {execFileSync}=require('node:child_process');
+
+const CHUNK=32768;
+let server;
+let origin;
+let site;
+const requests=[];
+
+function mime(file){
+  const ext=path.extname(file).toLowerCase();
+  return ({
+    '.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8',
+    '.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml',
+    '.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp',
+    '.ico':'image/x-icon','.woff2':'font/woff2','.ttf':'font/ttf','.webmanifest':'application/manifest+json'
+  })[ext]||'application/octet-stream';
+}
+
+test.beforeAll(async()=>{
+  execFileSync(process.execPath,['scripts/build-pages.mjs'],{stdio:'inherit'});
+  site=path.resolve(process.cwd(),'_site');
+  server=http.createServer((req,res)=>{
+    const url=new URL(req.url,'http://127.0.0.1');
+    const pathname=decodeURIComponent(url.pathname);
+    const relative=pathname==='/'?'index.html':pathname.slice(1);
+    const file=path.resolve(site,relative);
+    if(file!==site&&!file.startsWith(site+path.sep)){res.writeHead(403);res.end();return;}
+    if(!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
+    const stat=fs.statSync(file);
+    const etag='"'+stat.size.toString(16)+'-'+Math.trunc(stat.mtimeMs).toString(16)+'"';
+    const common={'Content-Type':mime(file),'Accept-Ranges':'bytes','ETag':etag,'Cache-Control':'no-store'};
+    const range=req.headers.range;
+    const record={path:pathname,range:range||null,size:stat.size,truncated:false};
+    requests.push(record);
+    if(range){
+      const values=range.replace('bytes=','').split('-').map(Number);
+      const start=values[0];
+      const end=Math.min(values[1],stat.size-1);
+      if(!Number.isFinite(start)||!Number.isFinite(end)||start>=stat.size||end<start){res.writeHead(416,{'Content-Range':'bytes */'+stat.size});res.end();return;}
+      const length=end-start+1;
+      res.writeHead(206,{...common,'Content-Range':'bytes '+start+'-'+end+'/'+stat.size,'Content-Length':length});
+      fs.createReadStream(file,{start,end}).pipe(res);
+      return;
+    }
+    res.writeHead(200,{...common,'Content-Length':stat.size});
+    if(stat.size>CHUNK){
+      record.truncated=true;
+      fs.createReadStream(file,{start:0,end:CHUNK-1}).pipe(res,{end:false});
+      return;
+    }
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  origin='http://127.0.0.1:'+server.address().port;
+});
+
+test.afterAll(async()=>{
+  if(server){
+    if(server.closeAllConnections)server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test.use({serviceWorkers:'allow'});
+
+test('range recovery reloads a stalled Pages document and completes login assets',async({browser})=>{
+  test.setTimeout(90000);
+  requests.length=0;
+  const builtHtml=fs.readFileSync(path.join(site,'index.html'),'utf8');
+  expect(builtHtml.indexOf('finora-range-bootstrap.js')).toBeLessThan(builtHtml.indexOf('js/core.js'));
+  const workerSource=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
+  expect(workerSource).not.toContain('__FINORA_RANGE_');
+  expect(workerSource).toContain('/js/core.js');
+  expect(workerSource).toContain('/js/finora-extension-bundle.js');
+  const started=Date.now();
+  const context=await browser.newContext({serviceWorkers:'allow'});
+  const page=await context.newPage();
+  await page.addInitScript(()=>{window.__FINORA_RANGE_FORCE__=true;});
+  await page.goto(origin+'/',{waitUntil:'commit',timeout:20000});
+
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller &&
+    navigator.serviceWorker.controller.scriptURL.includes('finora-range-sw.js'),null,{timeout:20000});
+  await page.waitForFunction(()=>window.FinoraStartupStatus?.authFormReady===true &&
+    window.FinoraStartupStatus?.extensionsReady===true,null,{timeout:60000});
+  await expect(page.locator('#auth-login-button')).toBeEnabled({timeout:5000});
+
+  const state=await page.evaluate(()=>({
+    build:document.querySelector('meta[name="finora-build"]')?.content,
+    controller:navigator.serviceWorker.controller?.scriptURL||'',
+    ready:document.readyState,
+    auth:window.FinoraStartupStatus?.authFormReady,
+    extensions:window.FinoraStartupStatus?.extensionsReady,
+    failed:window.FinoraStartupStatus?.failedExtensionCount,
+    loginActions:window.FinoraLoginActionsBound===true
+  }));
+  expect(state.build).toMatch(/^[a-f0-9]{12}$/);
+  expect(state.controller).toContain('finora-range-sw.js?v='+state.build);
+  expect(state.auth).toBe(true);
+  expect(state.extensions).toBe(true);
+  expect(state.failed).toBe(0);
+  expect(state.loginActions).toBe(true);
+
+  expect(requests.some(r=>r.path==='/'&&!r.range&&r.truncated),
+    'The fixture must reproduce the incomplete first HTML response').toBe(true);
+  expect(requests.some(r=>r.path==='/'&&r.range),
+    'The service worker must recover the HTML through byte ranges').toBe(true);
+  expect(requests.some(r=>r.path==='/js/core.js'&&r.range),
+    'The auth bundle must also be recovered through byte ranges').toBe(true);
+  expect(requests.some(r=>r.path==='/js/finora-extension-bundle.js'&&r.range),
+    'The ERP extension bundle must be recovered through byte ranges').toBe(true);
+  const elapsedMs=Date.now()-started;
+  console.log('RANGE_RECOVERY_READY_MS='+elapsedMs);
+  expect(elapsedMs).toBeLessThan(15000);
+
+  await context.close();
+});
