@@ -10,7 +10,7 @@ test('post-deploy bundle verification is complete and safe with pipefail',()=>{
   expect(workflow).toContain('expected_bundle_sha');
   expect(workflow).toContain('live_bundle_sha');
   expect(workflow).toContain('grep -Fq --');
-  expect(workflow).not.toMatch(/printf\\s+['"]%s['"].*\\|\\s*grep\\s+-Fq/);
+  expect(workflow).not.toMatch(/printf\s+['"]%s['"].*\|\s*grep\s+-Fq/);
   expect(workflow).toContain('sha256sum "$tmpdir/extension-bundle.js"');
 });
 
