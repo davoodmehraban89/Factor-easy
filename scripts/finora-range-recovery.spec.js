@@ -97,12 +97,20 @@ test('range recovery reloads a stalled Pages document and completes login assets
     failed:window.FinoraStartupStatus?.failedExtensionCount,
     loginActions:window.FinoraLoginActionsBound===true
   }));
+  const cacheState=await page.evaluate(async build=>{
+    const cache=await caches.open('finora-range-'+build);
+    const keys=await cache.keys();
+    const paths=keys.map(request=>new URL(request.url).pathname);
+    return {rootCached:paths.includes('/'),bundleCached:paths.includes('/js/finora-extension-bundle.js')};
+  },state.build);
   expect(state.build).toMatch(/^[a-f0-9]{12}$/);
   expect(state.controller).toContain('finora-range-sw.js?v='+state.build);
   expect(state.auth).toBe(true);
   expect(state.extensions).toBe(true);
   expect(state.failed).toBe(0);
   expect(state.loginActions).toBe(true);
+  expect(cacheState.rootCached).toBe(false);
+  expect(cacheState.bundleCached).toBe(true);
 
   expect(requests.some(r=>r.path==='/'&&!r.range&&r.truncated),
     'The fixture must reproduce the incomplete first HTML response').toBe(true);

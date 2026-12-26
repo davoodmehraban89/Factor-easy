@@ -55,8 +55,12 @@ async function finoraFetchRange(url, start, end, etag, total) {
         signal: controller.signal
       });
       if (response.status === 200 && start === 0) {
-        const bytes = await response.arrayBuffer();
         const declaredLength = Number(response.headers.get("content-length"));
+        if (declaredLength > FINORA_RANGE_MAX_BYTES)
+          throw new Error("Non-range asset exceeds recovery limit: " + declaredLength);
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength > FINORA_RANGE_MAX_BYTES)
+          throw new Error("Non-range asset exceeds recovery limit: " + bytes.byteLength);
         if (declaredLength > 0 && bytes.byteLength !== declaredLength)
           throw new Error("Incomplete non-range response: expected " + declaredLength + ", got " + bytes.byteLength);
         return { full: new Response(bytes, { status: 200, headers: response.headers }) };
@@ -92,9 +96,13 @@ async function finoraFetchRange(url, start, end, etag, total) {
 }
 
 async function finoraRecoverAsset(request) {
-  const cache = await caches.open(FINORA_RANGE_CACHE);
-  const cached = await cache.match(request);
-  if (cached) return cached;
+  const url = new URL(request.url);
+  // Only immutable/versioned assets are cached; root HTML and unversioned files always revalidate.
+  const cache = url.searchParams.has("v") ? await caches.open(FINORA_RANGE_CACHE) : null;
+  if (cache) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+  }
 
   const first = await finoraFetchRange(request.url, 0, FINORA_RANGE_CHUNK - 1, "", undefined);
   if (first.full) return first.full;
@@ -102,6 +110,7 @@ async function finoraRecoverAsset(request) {
     throw new Error("Asset size outside recovery limit: " + first.total);
 
   const count = Math.ceil(first.total / FINORA_RANGE_CHUNK);
+  if (count > 1 && !first.etag) throw new Error("Missing ETag for multi-range asset consistency");
   const parts = new Array(count);
   parts[0] = first.bytes;
   const jobs = [];
@@ -125,7 +134,9 @@ async function finoraRecoverAsset(request) {
   ["content-range", "content-length", "content-encoding", "transfer-encoding"].forEach(name => headers.delete(name));
   headers.set("X-Finora-Range-Recovered", FINORA_RANGE_BUILD);
   const response = new Response(new Blob(parts), { status: 200, headers });
-  try { await cache.put(request, response.clone()); } catch (_) { /* Cache quota must not block a valid response. */ }
+  if (cache) {
+    try { await cache.put(request, response.clone()); } catch (_) { /* Cache quota must not block a valid response. */ }
+  }
   return response;
 }
 
