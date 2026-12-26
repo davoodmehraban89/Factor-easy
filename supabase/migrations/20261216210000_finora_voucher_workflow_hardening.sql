@@ -426,6 +426,10 @@ as $$
      and r.organization_id=p_organization
      and r.owner_id=p_owner
      and coalesce(r.data->>'companyId','')=p_company
+     -- SECURITY DEFINER bypasses records RLS; reapply the explicit company
+     -- boundary here so a member scoped to company B cannot read company A.
+     and coalesce(btrim(p_company),'')<>''
+     and public.finora_company_allowed(p_organization,auth.uid(),p_company)
      and ((coalesce(r.data->>'sourceType','manual')='manual' and coalesce(r.data->>'sourceId','')='')
        or coalesce(r.data->>'sourceType','')='reversal'
        or (r.data->>'sourceType'='cheque_event' and r.data->>'voucherType'='cheque'
@@ -502,6 +506,11 @@ begin
         where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+
+  -- SECURITY DEFINER bypasses records RLS and DELETE has no company-boundary
+  -- UPDATE trigger; enforce the same company scope explicitly before snapshot
+  -- or any destructive write.
+  perform public.finora_require_company_access(v_rec.org,v_rec.company,'حذف سند');
 
   if v_rec.status<>'draft' then
     raise exception 'FINORA_VOUCHER_DELETE_DRAFT_ONLY: فقط پیش‌نویس دستی حذف می‌شود؛ سند ارسال/بازبینی‌شده باید از گردش رسمی عبور کند (وضعیت %)',v_rec.status;

@@ -620,6 +620,43 @@ check('MU-20A', 'صف هر سازمان، فقط ردیف همان سازمان 
     && !queueOrg2.rows.some(x=>x.voucher_id==='V-QUEUE-REVIEW'),
   `org1=${queueOrg1.rows.map(x=>x.voucher_id)} org2=${queueOrg2.rows.map(x=>x.voucher_id)}`);
 
+// ---- MU-20B/C: SECURITY DEFINER queue/delete must retain the company boundary.
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'companies','CO-OTHER','{"companyId":"CO-OTHER","name":"شرکت دیگر"}'::jsonb)
+  on conflict do nothing`,[PREPARER,ORG]);
+await db.query(`insert into public.finora_company_scopes(organization_id,user_id,company_id,granted_by)
+  values($1,$2,'CO-OTHER',$3) on conflict do nothing`,[ORG,OUTSIDER,PREPARER]);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-QUEUE-OTHER',$3::jsonb)`,[PREPARER,ORG,
+  JSON.stringify({id:'V-QUEUE-OTHER',ownerUserId:PREPARER,companyId:'CO-OTHER',
+    fiscalYearId:FY,status:'submitted',createdBy:PREPARER,totalDebit:1000,totalCredit:1000})]);
+await as(OUTSIDER);
+const companyQueueDenied=await db.query(
+  `select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG,PREPARER,CO]);
+const companyQueueAllowed=await db.query(
+  `select * from public.finora_voucher_queue($1,$2,$3,'review')`,[ORG,PREPARER,'CO-OTHER']);
+check('MU-20B','صف SECURITY DEFINER فقط شرکت‌های مجاز همان کاربر را برمی‌گرداند',
+  companyQueueDenied.rows.length===0
+    && companyQueueAllowed.rows.some(x=>x.voucher_id==='V-QUEUE-OTHER'),
+  `denied=${companyQueueDenied.rows.map(x=>x.voucher_id)} allowed=${companyQueueAllowed.rows.map(x=>x.voucher_id)}`);
+await db.query(`update public.member_module_permissions set capabilities=array['read','create','review']
+  where member_id='bbbbbbbb-0000-4000-8000-000000000004'`);
+await as(PREPARER);
+await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
+  values($1,$2,'journalVouchers','V-DELETE-SCOPE',$3::jsonb)`,[PREPARER,ORG,
+  JSON.stringify({id:'V-DELETE-SCOPE',companyId:CO,status:'draft',sourceType:'manual',
+    sourceId:'',createdBy:PREPARER,totalDebit:100,totalCredit:100})]);
+const scopedDelete=await asAuthenticated(OUTSIDER,()=>attempt(()=>db.query(
+  `select public.finora_voucher_delete($1,$2)`,['V-DELETE-SCOPE','scope denial test'])));
+const scopedDeleteRemaining=(await db.query(
+  `select count(*)::int n from public.records where organization_id=$1
+    and collection='journalVouchers' and id='V-DELETE-SCOPE'`,[ORG])).rows[0].n;
+check('MU-20C','حذف SECURITY DEFINER خارج از دامنه شرکت مجاز نیست',
+  !scopedDelete.ok&&/FINORA_COMPANY_SCOPE_DENIED/.test(scopedDelete.error)
+    &&scopedDeleteRemaining===1,
+  `${scopedDelete.error||'unexpected success'} remaining=${scopedDeleteRemaining}`);
+await as(PREPARER);
+
 // ---- MU-21: شناسهٔ تکراری میان دو سازمان عضو مشترک مبهم است ----
 await putVoucher('V-AMBIGUOUS',PREPARER);
 await db.query(`insert into public.records(owner_id,organization_id,collection,id,data)
