@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۲ · GitHub زنده بازخوانی شد؛ Supabase Production فقط read-only؛ هیچ Production write انجام نشد.
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۶ · GitHub زنده بازخوانی شد؛ Supabase Production فقط read-only؛ هیچ Production write انجام نشد.
 
 **سیاست AS-05 — پنجرهٔ کنترل‌شده و سابقهٔ Refresh:** آخرین Refresh مرجع با PR docs-only #388 روی SHA مبنای `f39f7dd8c5f7fe7ee792b7758bccac77798e7061` ثبت شد. از این پس AS-05 تا ۲۰ commit جلو رفتن `main` را می‌پذیرد؛ در رسیدن به سقف، مرجع فقط با PR مستنداتیِ مستقل و ثبت SHA/تاریخ Refresh به‌روز می‌شود. AS-03 و AS-04 همچنان وجود واقعی SHA و جدبودن آن از `main` را الزام می‌کنند؛ مقدار نامعلوم یا بیش از سقف fail-closed است. هیچ‌یک از Quality، Security، Release Gate، Pages یا آزمون‌های مالی حذف/تضعیف نمی‌شوند.
 
@@ -12,7 +12,7 @@
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `f39f7dd8c5f7fe7ee792b7758bccac77798e7061` — squash merge PR #387، اصلاح بارگذاری ورود؛ انتشار مسدود در AS-05 به‌علت SHA قدیمی همین سند |
+| `main` | `cc22ac6a0412e797d61ffb897fced205c9c5246f` — PR #388 ادغام؛ Quality/Security و Release gate موفق؛ Pages deployment ثبت شد، post-deploy bundle verification شکست کاذب/در حال اصلاح |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
 | PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
@@ -41,7 +41,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-22، نقص ورود واقعی روی آرام (شاخه مستقل hotfix/login-parser-barrier-20261222):** فرم پس از ۲۰ ثانیه غیرفعال؛ دریافت core موفق ولی parser منتظر build-stamp.js به مدت ۲۰٫۰۵ ثانیه؛ extension preload قطع اتصال. اصلاح build-only: حذف درخواست مستقل stamp و incident، stamp از meta، incident داخل core، preload اولویت‌دار handler و انتقال preload ERP پس از core. build c4fcdd6840a5، آزمون محلی ۵/۵ و ۸/۸، مجموعه ۴۰/۴۱ و بازآزمون A7 اصلاح‌شده ۱/۱. PR #387 ادغام شد؛ ۴۲/۴۲ آزمون محلی و Quality/Security روی head سبز. گیت main در AS-05 با behind=3 متوقف شد (run 50994555046)؛ SHA مرجع در این سند اصلاح شد. اولین اقدام: گیت کامل و انتشار روی SHA جدید، بازآزمون دامنه زنده در آرام. دانلود foundation و extension روی شبکه آرام پس از حدود ۳۲KB متوقف شد؛ ورود واقعی و آماده‌شدن محیط کامل هنوز تأیید نشده. سایر صف‌ها و PR #382 حفظ شوند.
+**P0 — 2026-12-26، تأیید انتشار و دریافت bundle روی آرام:** main=`cc22ac6a0412e797d61ffb897fced205c9c5246f`; PR #387/#388 merged؛ Quality `51862034328`، Security `51862034296` و Release gate `51863087280` موفق. Pages deploy run `51863142728` خود deployment را success اعلام کرد؛ verifier پس از آن با `printf | grep -Fq` زیر `pipefail` خطای `Broken pipe` و پیام marker missing داد. Stamp زنده روی آرام `fe57a2a921e7` است و bootstrap به bundle `802c45ae02e75447` اشاره می‌کند. دریافت همان bundle در آرام 32,768 از 218,530 بایت و سپس timeout؛ workspace/ورود واقعی تأیید نشده. اقدام جاری: verifier را به دانلود فایل موقت + SHA-256 برابر artifact + grep مستقیم فایل تغییر بده؛ سپس PR، exact-SHA gates، deploy و browser cold-start/asset completeness روی آرام را تکرار کن. این اصلاح هیچ گیت مالی یا امنیتی را حذف نمی‌کند.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -54,7 +54,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت اول — PR #374 را روی main فعلی بازسازی، مستقل بازبینی و با CI دقیق ادغام کن.**
+**اولویت P0 — رفع verifier انتشار Pages و اثبات کامل دریافت bundle روی آرام؛ سپس بازگشت به صف حسابداری Phase 1/#374/#376.**
 
 - مبنای تاریخی این بند `421653e68c6086f54c564d132712c83b10af85b0` بود؛ پیش از اجرا main زنده را بازخوانی کن. #374 روی base قبلی `887c479` ساخته شده؛ تغییر main از آن نقطه تا `f69f8bd` فقط مستندات بود و #378 فقط ابزار CI/Migration را تغییر داد. با این حال، نسخهٔ تازهٔ #374 باید از main فعلی شاخه بگیرد و exact-head CI را بگذراند.
 - دامنهٔ #374: `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js`. هدف: اثر چک ثبت‌شده در ماندهٔ عملیاتی و دفتر طرف‌حساب، جداسازی company، رد سند rejected و بُعد غیر COUNTERPARTY. قبل از ادغام، برگشت چک و جلوگیری از دوباره‌شماری پرداخت/چک را هم در مدل واقعی کنترل کن.
