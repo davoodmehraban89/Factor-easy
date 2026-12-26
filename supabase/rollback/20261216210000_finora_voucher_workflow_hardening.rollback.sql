@@ -37,6 +37,13 @@ drop function if exists private.finora_post_event_finalize(text,uuid,text,numeri
 -- Restore the pre-candidate test-mode/delete/snapshot RPCs and helper ACLs.
 \ir ../migrations/20261213180000_finora_delete_snapshot.sql
 
+-- Recreated SECURITY DEFINER company helpers must retain the hardened empty
+-- search_path after their legacy definitions are restored. All referenced
+-- relations and application functions in these bodies are schema-qualified.
+alter function public.finora_require_company_access(uuid,text,text) set search_path = '';
+alter function public.finora_company_allowed(uuid,uuid,text) set search_path = '';
+alter function public.finora_voucher_company_boundary_guard() set search_path = '';
+
 -- The restored company-boundary migration grants authenticated access to
 -- company_allowed for backward compatibility. Keep this arbitrary-user helper
 -- private even after rollback: only the SECURITY DEFINER access gate may call it.
