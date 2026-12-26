@@ -37,6 +37,11 @@ drop function if exists private.finora_post_event_finalize(text,uuid,text,numeri
 -- Restore the pre-candidate test-mode/delete/snapshot RPCs and helper ACLs.
 \ir ../migrations/20261213180000_finora_delete_snapshot.sql
 
+-- The restored company-boundary migration grants authenticated access to
+-- company_allowed for backward compatibility. Keep this arbitrary-user helper
+-- private even after rollback: only the SECURITY DEFINER access gate may call it.
+revoke all on function public.finora_company_allowed(uuid,uuid,text) from public, anon, authenticated, service_role;
+
 -- Retain the candidate's least-privilege boundary for internal helpers.
 -- A rollback must not re-expose helper RPCs to authenticated clients.
 revoke all on function public.finora_post_reversal_event(text,text) from public, anon, authenticated;
