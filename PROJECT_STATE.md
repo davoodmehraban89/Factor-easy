@@ -946,3 +946,11 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - اجرای واقعی آزمون محلی نامعلوم/مسدود: دستگاه Aram پس از clone ایزوله پاسخ نداد (Timeout)؛ آخرین heartbeat قدیمی است؛ هیچ push کد از دستگاه یا connector انجام نشده. نامزد به HEAD شاخه فعال وصل نشد تا شرط صریح pre-push مالک رعایت شود. هیچ نتیجهٔ CI برای نامزد وجود ندارد.
 - بازخوانی خصوصی و فقط‌خواندنی Production: شرکت/طرف‌حساب/واحد پول متمایز شدند و شکاف پیوند اسناد منبع با دفتر شناسایی شد؛ اعداد، نام طرف‌حساب، شناسه‌ها و اطلاعات مالی عمداً در مخزن/PR ثبت نشده‌اند. هیچ تغییر داده یا migration عملیاتی صورت نگرفت.
 - بررسی مستقل مالی/امنیتی، conversion dry-run و پذیرش انتها‌به‌انتها باز هستند. PR #382 Draft/HOLD.
+
+## بازبینی مستقل exact-head PR #382 — ۲۰۲۶-۱۲-۲۶
+- main زنده پس از PR #392: `a23618da3131d490f1261a2a5df113475381e1da`؛ PR #382 همچنان Draft/HOLD، head=`84269d2c78b934bc7957d9e65ed5143bcb08178d`، base قدیمی `552816015e3fb76dc7420f92247cacebb2fd0460`، ۶ commit عقب و mergeable=false.
+- Quality قدیمی PR #382: jobهای static، D1، C8 و identity PASS؛ دو job `sale-ledger-stock-integrity` و `migration-apply-database` FAIL.
+- PostgREST/JWT شکست بازگشت چک پیوندی را با `FINORA_CHEQUE_SOURCE_LINKED` بازتولید کرد. علت در زنجیرهٔ Migration: `20261222020000_finora_reverse_transition_guard.sql` تابع `finora_voucher_return_to_draft` را دوباره تعریف کرده اما GUC مورداعتماد `finora.cheque_source_mutation='reopen'` را که در تعریف قبلی `20261221220000` وجود داشت حذف کرده است؛ در نتیجه guard چک منبع را مسدود می‌کند.
+- Rollback همان Migration نیز تعریف بعد از Migration را به‌جای تعریف بلافاصله قبل بازمی‌گرداند؛ تست واقعی PostgreSQL خطای `rollback function-definition/ACL mismatch: public.finora_voucher_return_to_draft(text,text)` می‌دهد.
+- این دو یافته P0 هستند؛ اصلاح باید GUC را با حفظ restore مقدار قبلی برگرداند و rollback دقیقاً تعریف pre-migration را بازیابی کند. تا عبور دوبارهٔ PostgREST/JWT، full migration apply + rollback، exact-head Quality/Security و بازبینی مستقل، HOLD پابرجاست.
+- Supabase Production، Auth/RLS/role/grant و دادهٔ مالی دست‌نخورده؛ فقط CI PostgreSQL دورریختنی استفاده شده است. این بازبینی پیاپی توسط سرپرست انجام شد؛ زیرایجنت موازی ادعا نشده.
