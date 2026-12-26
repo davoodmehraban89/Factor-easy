@@ -84,6 +84,7 @@ declare
   v_max_final integer;
   v_counter_rows integer := 0;
   v_prev_reopen text;
+  v_prev_cheque_gate text;
 begin
   if v_uid is null then raise exception 'FINORA_AUTH_REQUIRED'; end if;
   if coalesce(btrim(p_reason),'')='' then
@@ -210,7 +211,10 @@ begin
   perform pg_catalog.set_config('finora.voucher_reopen_authorized',coalesce(v_prev_reopen,''),true);
 
   if coalesce(v_rec.source_id,'')<>'' and coalesce(v_rec.source_type,'')<>'' then
+    v_prev_cheque_gate:=pg_catalog.current_setting('finora.cheque_source_mutation',true);
+    perform pg_catalog.set_config('finora.cheque_source_mutation','reopen',true);
     v_source_reset := public.finora_reset_linked_source(v_rec.source_type,v_rec.source_id,v_rec.org,v_rec.row_owner,v_rec.company,v_uid);
+    perform pg_catalog.set_config('finora.cheque_source_mutation',coalesce(v_prev_cheque_gate,''),true);
     if not v_source_reset then raise exception 'FINORA_SOURCE_RESET_NOT_CONFIRMED'; end if;
   end if;
 
