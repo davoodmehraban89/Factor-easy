@@ -42,7 +42,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-26:** main=cc22ac6a0412e797d61ffb897fced205c9c5246f؛ #387/#388 merged؛ Quality/Security/Release موفق. Pages deploy موفق بود؛ verifier به‌علت SIGPIPE در printf|grep زیر pipefail کاذباً شکست خورد. PR #392 آن را با فایل موقت و SHA-256 اصلاح می‌کند و Range Service Worker نسخه‌دار می‌افزاید. روی آرام، GET کامل گاهی پس از 32KB می‌ایستد؛ Range 206 در قطعات 32KB حدود 0.45s موفق است؛ If-Range پاسخ 200 ناقص می‌دهد و حذف شد. Worker، 25 فایل استاتیک بزرگ را قطعه‌ای می‌گیرد؛ Auth/API/داده مالی cache نمی‌شود و خطا fail-closed است. محلی: Pages/Range 11/11 (829–1006ms)، login 41/41، stamp 5/5، syntax 61 JS+80 MJS، workflow 5/5. PR باز؛ ورود زنده مالک هنوز تأیید نشده. بعدی: exact-head CI، merge/deploy، سپس cold Chrome login و کنترل شرکت روی آرام. هیچ Production write انجام نشد.
+**P0 — 2026-12-26:** main=cc22ac6a0412e797d61ffb897fced205c9c5246f؛ #387/#388 merged؛ Quality/Security/Release موفق. Pages deploy موفق بود؛ verifier به‌علت SIGPIPE در printf|grep زیر pipefail کاذباً شکست خورد. PR #392 آن را با فایل موقت و SHA-256 اصلاح می‌کند و Range Service Worker نسخه‌دار می‌افزاید. روی آرام، GET کامل گاهی پس از 32KB می‌ایستد؛ Range 206 در قطعات 32KB حدود 0.45s موفق است؛ If-Range پاسخ 200 ناقص می‌دهد و حذف شد. Worker، 24 فایل استاتیک بزرگ را قطعه‌ای می‌گیرد؛ Auth/API/داده مالی cache نمی‌شود و خطا fail-closed است. محلی: Pages/Range 11/11 (829–1006ms)، login 41/41، stamp 5/5، syntax 61 JS+80 MJS، workflow 5/5. PR باز؛ ورود زنده مالک هنوز تأیید نشده. بعدی: exact-head CI، merge/deploy، سپس cold Chrome login و کنترل شرکت روی آرام. هیچ Production write انجام نشد.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |

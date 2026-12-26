@@ -167,12 +167,6 @@ const buildStamp=stampHash.digest('hex').slice(0,12);
 html=html.replace('content="__FINORA_BUILD__"','content="'+buildStamp+'"');
 if(!fs.existsSync(path.join(out,'js','finora-range-bootstrap.js'))||!fs.existsSync(path.join(out,'finora-range-sw.js')))
   throw new Error('Missing Finora range-recovery bootstrap/service worker');
-const rangeBootstrapTag='<script src="js/finora-range-bootstrap.js?v='+buildStamp+'"></script>';
-html=html.replace(/(<meta http-equiv="Content-Security-Policy"[^>]*>)/i,'$1\n'+rangeBootstrapTag);
-fs.writeFileSync(path.join(out,'js','build-stamp.js'),
-  '// ساخته‌شده در build-pages.mjs — نسخهٔ همین خروجی Pages.\n'+
-  'window.FinoraBuildStamp="'+buildStamp+'";\n');
-fs.writeFileSync(path.join(out,'index.html'),html);
 const rangePaths=['/','/index.html'];
 function collectStaticFiles(dir,relative=''){
   for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
@@ -188,11 +182,23 @@ function collectStaticFiles(dir,relative=''){
 collectStaticFiles(out);
 const rangeWorkerPath=path.join(out,'finora-range-sw.js');
 const rangeWorkerSource=fs.readFileSync(rangeWorkerPath,'utf8');
-if(!rangeWorkerSource.includes('__FINORA_RANGE_BUILD__')||!rangeWorkerSource.includes('__FINORA_RANGE_PATHS__'))
+if(!rangeWorkerSource.includes('__FINORA_RANGE_BUILD__')||
+   !rangeWorkerSource.includes('__FINORA_RANGE_WORKER_VERSION__')||
+   !rangeWorkerSource.includes('__FINORA_RANGE_PATHS__'))
   throw new Error('Invalid range-recovery worker template');
+const rangePathsJson=JSON.stringify([...new Set(rangePaths)]);
+const rangeWorkerVersion=createHash('sha256')
+  .update(rangeWorkerSource).update(rangePathsJson).digest('hex').slice(0,12);
+const rangeBootstrapTag='<script src="js/finora-range-bootstrap.js?v='+buildStamp+'&sw='+rangeWorkerVersion+'"></script>';
+html=html.replace(/(<meta http-equiv="Content-Security-Policy"[^>]*>)/i,'$1\n'+rangeBootstrapTag);
+fs.writeFileSync(path.join(out,'js','build-stamp.js'),
+  '// ساخته‌شده در build-pages.mjs — نسخهٔ همین خروجی Pages.\n'+
+  'window.FinoraBuildStamp="'+buildStamp+'";\n');
+fs.writeFileSync(path.join(out,'index.html'),html);
 const rangeWorker=rangeWorkerSource
   .replace('__FINORA_RANGE_BUILD__',buildStamp)
-  .replace('__FINORA_RANGE_PATHS__',JSON.stringify([...new Set(rangePaths)]));
+  .replace('__FINORA_RANGE_WORKER_VERSION__',rangeWorkerVersion)
+  .replace('__FINORA_RANGE_PATHS__',rangePathsJson);
 if(Buffer.byteLength(rangeWorker)>24576)throw new Error('Range-recovery worker exceeds the small-file delivery limit');
 fs.writeFileSync(rangeWorkerPath,rangeWorker);
 console.log('Pages build stamp: '+buildStamp);

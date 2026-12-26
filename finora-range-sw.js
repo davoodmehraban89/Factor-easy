@@ -1,7 +1,8 @@
 /* Finora static-asset range recovery. Public assets only; no API/auth data is cached. */
 const FINORA_RANGE_BUILD = "__FINORA_RANGE_BUILD__";
+const FINORA_RANGE_WORKER_VERSION = "__FINORA_RANGE_WORKER_VERSION__";
 const FINORA_RANGE_PATHS = new Set(__FINORA_RANGE_PATHS__);
-const FINORA_RANGE_CACHE = "finora-range-" + FINORA_RANGE_BUILD;
+const FINORA_RANGE_CACHE = "finora-range-" + FINORA_RANGE_BUILD + "-" + FINORA_RANGE_WORKER_VERSION;
 const FINORA_RANGE_CHUNK = 32768;
 const FINORA_RANGE_PARALLEL = 4;
 const FINORA_RANGE_RETRIES = 2;

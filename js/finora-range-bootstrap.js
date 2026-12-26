@@ -11,7 +11,10 @@
   const meta = document.querySelector('meta[name="finora-build"]');
   const build = meta && meta.content;
   if (!build || build === "dev") return;
-  const workerUrl = new URL("/finora-range-sw.js?v=" + encodeURIComponent(build), location.origin).href;
+  const bootstrapUrl = document.currentScript && document.currentScript.src;
+  const workerVersion = bootstrapUrl ? new URL(bootstrapUrl).searchParams.get("sw") : "";
+  if (!workerVersion) return;
+  const workerUrl = new URL("/finora-range-sw.js?v=" + encodeURIComponent(build) + "&sw=" + encodeURIComponent(workerVersion), location.origin).href;
   const isCurrentWorker = () => navigator.serviceWorker.controller &&
     navigator.serviceWorker.controller.scriptURL === workerUrl;
 

@@ -90,6 +90,7 @@ test('range recovery reloads a stalled Pages document and completes login assets
 
   const state=await page.evaluate(()=>({
     build:document.querySelector('meta[name="finora-build"]')?.content,
+    workerVersion:new URL(document.querySelector('script[src*="finora-range-bootstrap.js"]').src).searchParams.get('sw'),
     controller:navigator.serviceWorker.controller?.scriptURL||'',
     ready:document.readyState,
     auth:window.FinoraStartupStatus?.authFormReady,
@@ -97,14 +98,15 @@ test('range recovery reloads a stalled Pages document and completes login assets
     failed:window.FinoraStartupStatus?.failedExtensionCount,
     loginActions:window.FinoraLoginActionsBound===true
   }));
-  const cacheState=await page.evaluate(async build=>{
-    const cache=await caches.open('finora-range-'+build);
+  const cacheState=await page.evaluate(async version=>{
+    const cache=await caches.open('finora-range-'+version.build+'-'+version.workerVersion);
     const keys=await cache.keys();
     const paths=keys.map(request=>new URL(request.url).pathname);
     return {rootCached:paths.includes('/'),bundleCached:paths.includes('/js/finora-extension-bundle.js')};
-  },state.build);
+  },{build:state.build,workerVersion:state.workerVersion});
   expect(state.build).toMatch(/^[a-f0-9]{12}$/);
-  expect(state.controller).toContain('finora-range-sw.js?v='+state.build);
+  expect(state.workerVersion).toMatch(/^[a-f0-9]{12}$/);
+  expect(state.controller).toContain('finora-range-sw.js?v='+state.build+'&sw='+state.workerVersion);
   expect(state.auth).toBe(true);
   expect(state.extensions).toBe(true);
   expect(state.failed).toBe(0);
