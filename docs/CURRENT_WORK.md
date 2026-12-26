@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۶ · GitHub و transport دستگاه آرام بازخوانی شد؛ وضعیت Supabase Production در این نشست مجدداً خوانده نشد؛ هیچ Production write انجام نشد.
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۶ · GitHub و transport دستگاه آرام بازخوانی شد؛ Supabase Production فقط با SELECT روی catalog/history بازخوانی شد؛ هیچ Production write انجام نشد.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -22,7 +22,7 @@
 | PR #373 | بسته، merge نشده؛ قبل از هر بازگشایی با #392 تطبیق داده شود |
 | PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
 | PR #352 / #291 | Draft و وابسته به پذیرش/وابستگی‌های قبلی؛ ادغام خودکار ممنوع |
-| Supabase Production | آخرین بررسی read-only در ۲۰۲۶-۱۲-۱۶: ۸۳ migration؛ آخرین `20261212120733_finora_working_books`; RPCهای چرخهٔ جدید در schema زنده یافت نشدند |
+| Supabase Production | ۲۰۲۶-۱۲-۲۶ read-only: ۸۳ migration، آخرین version `20261212120733`، تعداد FK عمومی NOT VALID = ۰؛ RPCهای جدید در این نشست دوباره بررسی نشده‌اند؛ این شاهد معادل پذیرش candidate نیست |
 | Migration drift | آخرین ممیزی: ۱۳۳ فایل، ۱۳۲ نسخه متمایز؛ ۷۵ نسخهٔ مخزن در تاریخچه Production نیست؛ ۲۶ نسخهٔ Production فایل دقیق متناظر ندارد؛ timestamp `20261207000000` تکراری |
 | گزارش نهایی ایجنت Phase 1 | Voucher RPC Security = BLOCKED / پذیرفته‌نشده؛ blockerها در `docs/audits/2026-12-16/phase1-agent-final-report.md` |
 | Production تغییرکرده | خیر؛ صفر DDL/DML، صفر db push/repair، صفر تغییر Auth/RLS/role/grant یا داده مالی |
@@ -62,6 +62,8 @@
 **پس از آن:** triage PRهای مستقل، #370 WIP بدون merge، #352/#291 و Expected-RED وابسته. تطبیق هر Issue با commit/CI قبل از بسته‌شدن. Phase 2–5 طبق playbook پس از پذیرش Phase 1؛ کارهای مستقل امن قابل اجرا هستند.
 
 ### ۲.۳ صف بعدی
+
+اتصال GitHub، Aram (online) و Supabase Production در ۲۰۲۶-۱۲-۲۶ با ابزار واقعی تأیید شد. محیط آزمون مستقل Finora در فهرست پروژه‌های ابری مشاهده نشد؛ از CI disposable موجود استفاده شود. دستور ابزارها در `docs/AGENT_START_FA.md` §۴؛ بدون ساخت سرویس پولی یا نوشتن روی Production.
 
 | # | کار | وضعیت |
 |---|---|---|

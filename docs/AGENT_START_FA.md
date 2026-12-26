@@ -94,6 +94,15 @@ npx playwright test <spec> --reporter=line    # مرورگر واقعی
 node scripts/build-pages.mjs                  # پس از هر ویرایش js/ الزامی است
 ```
 
+### ابزارهای بیرونی مسیر بحرانی V1
+
+- GitHub: خواندن مخزن و Actions، نوشتن محدود به branch/PR؛ نه admin/secrets. اتصال را هر نشست با خواندن SHA و PR زنده بررسی کن.
+- Remote Desktop Commander: آزمون شبکه و مرورگر Aram؛ فقط در محدوده مجاز مالک، بدون ثبت credential یا تغییر فایل/تنظیمات دستگاه. ورود واقعی توسط مالک.
+- Supabase Production: فقط SELECT روی catalog/history و لاگ مجاز (R06/R17)؛ دسترسی ابزار به معنی مجوز نوشتن نیست.
+- تست PostgreSQL/Supabase CLI/PostgREST/JWT و Playwright: محیط disposable موجود در CI، نه Production؛ پروژه تست ابری پولی لازم نیست.
+- Deep Research: ممیزی مستقل؛ خروجی تحقیق شاهد اجرای commit/test نیست. دسترسی هر محیط را جداگانه بررسی کن.
+- Cloudflare فقط برای خطای مستند DNS/edge و Figma برای فاز UI؛ هیچ‌کدام پیش‌نیاز Phase 1 نیست.
+
 ---
 
 ## ۵. وقتی دستور «ادامه» آمد
