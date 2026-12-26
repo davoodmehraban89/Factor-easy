@@ -615,3 +615,13 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - main پس از ادغام: `421653e68c6086f54c564d132712c83b10af85b0`. در اولین بازخوانی push checks، static-quality و CodeQL هنوز در حال اجرا بودند؛ نتیجهٔ نهایی باید جداگانه بازخوانی شود.
 - PR #377 به‌دلیل جلو رفتن main دیگر mergeable نیست؛ checkpoint مستندات روی branch تازهٔ مبتنی بر main فعلی بازسازی و به‌صورت PR جایگزین ارائه می‌شود. هیچ history rewrite یا force-push انجام نمی‌شود.
 - اجرای اصلاحات کد از این checkpoint آغاز می‌شود: ابتدا #374 روی مبنای فعلی با آزمون دقیق، سپس #376 همراه بررسی قراردادهای SQL/RPC و رفع blockerهای امنیتی Phase 1. PRهایی که صریحاً Draft/DO NOT MERGE یا وابسته‌اند بدون بستن وابستگی‌ها ادغام نمی‌شوند.
+
+
+## 2026-12-26 — پیگیری انتشار Pages و تشخیص شکست کنترل بسته ورود
+
+- درخواست مالک: پیگیری رفع کندی/عدم ورود در `factoreasy.ir` تا پذیرش روی دستگاه آرام؛ این checkpoint پیش از اصلاح pipeline ثبت می‌شود.
+- وضعیت زنده: PR #387 و PR #388 ادغام شده‌اند. `main` برابر `cc22ac6a0412e797d61ffb897fced205c9c5246f` است. Quality run `51862034328` و Security run `51862034296` روی همین SHA موفق؛ Release gate `51863087280` موفق.
+- Pages deploy run `51863142728`: خود `actions/deploy-pages` با موفقیت deployment همین SHA را ثبت کرده و Pages وضعیت success داده است؛ مرحلهٔ پس از انتشارِ تأیید bundle شکست خورده. Build stamp عمومی روی آرام `fe57a2a921e7` و bootstrap به `js/finora-extension-bundle.js?v=802c45ae02e75447` اشاره می‌کند؛ بنابراین فایل‌های HTML/JS جدید روی دامنه دیده می‌شوند.
+- تشخیص محتمل و قابل آزمون: در verifier، `set -euo pipefail` همراه `printf ... | grep -Fq` می‌تواند به‌علت خروج زودهنگام grep و SIGPIPE به printf، با وجود وجود marker، pipeline را fail کند. لاگ همان run بلافاصله پیش از پیام «marker missing» خطای `printf: write error: Broken pipe` ثبت کرده است. ساخت artifact نیز در `scripts/build-pages.mjs` وجود دقیق یک marker را قبل از deploy کنترل می‌کند. باید verifier به دانلود فایل موقت، تطبیق SHA-256 artifact/public و grep روی فایل تغییر کند؛ هیچ gate حذف یا ضعیف نشود.
+- نقص مستقل شبکه آرام: دریافت bundle عمومی از آرام پس از دقیقاً 32,768 بایت از 218,530 بایت متوقف و پس از 25 ثانیه timeout شد؛ build stamp و bootstrap کوچک پاسخ 200 دادند. این شاهد، اشکال pipeline را توضیح نمی‌دهد و به‌عنوان مشکل transport/CDN یا مسیر شبکه جداگانه بررسی می‌شود.
+- هنوز ورود واقعی، بارگذاری کامل bundle، آماده‌شدن workspace و انتخاب شرکت روی دستگاه مالک تأیید نشده است. Production database/Auth/RLS/roles/financial data تغییر نکرده است.
