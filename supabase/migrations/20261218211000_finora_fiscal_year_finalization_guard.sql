@@ -157,6 +157,8 @@ begin
 end $guard$;
 comment on function public.finora_official_date_guard() is
  'Universal server-derived fiscal-date gate for manual and source-event voucher finalization.';
+-- Trigger-only SECURITY DEFINER function; no client role needs direct EXECUTE.
+revoke all on function public.finora_official_date_guard() from public, anon, authenticated, service_role;
 
 create or replace function public.finora_voucher_transition(
   p_voucher_id text,

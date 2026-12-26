@@ -31,5 +31,10 @@ begin
  if position('finora_company_year_grace' in v_def)>0 then
   raise exception 'FAIL: pre-candidate transition function was not restored';
  end if;
+ if has_function_privilege('anon','public.finora_official_date_guard()','EXECUTE')
+    or has_function_privilege('authenticated','public.finora_official_date_guard()','EXECUTE')
+    or has_function_privilege('service_role','public.finora_official_date_guard()','EXECUTE') then
+  raise exception 'FAIL: trigger-only official-date guard is externally executable after rollback';
+ end if;
  raise notice 'PASS: fiscal rollback restored transition, capability constraints and official-date trigger; no fiscal artifacts remain';
 end $$;
