@@ -697,12 +697,13 @@ check('MU-20F','لایسنس منقضی RPC حذف سند را متوقف می�
   !expiredDelete.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredDelete.error)&&deleteStillThere===1,
   `${expiredDelete.error||'unexpected success'} remaining=${deleteStillThere}`);
 
-await licenseVoucher('V-LICENSE-RETURN','posted');
+// Keep this fixture draft: the license gate must run before the later posted-state guard.
+await licenseVoucher('V-LICENSE-RETURN');
 const expiredReturn=await asAuthenticated(PREPARER,()=>attempt(()=>db.query(
   `select public.finora_voucher_return_to_draft($1,$2)`,['V-LICENSE-RETURN','expired license'])), 'off');
 const returnStatus=await statusOf('V-LICENSE-RETURN');
 check('MU-20G','لایسنس منقضی بازگشایی سند قطعی را متوقف می‌کند',
-  !expiredReturn.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredReturn.error)&&returnStatus.s==='posted',
+  !expiredReturn.ok&&/FINORA_CAPABILITY_REQUIRED/.test(expiredReturn.error)&&returnStatus.s==='draft',
   `${expiredReturn.error||'unexpected success'} status=${returnStatus.s}`);
 
 await licenseVoucher('V-LICENSE-DIRECT');
