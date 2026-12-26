@@ -117,6 +117,16 @@ begin
      or has_function_privilege('service_role','public.finora_voucher_company_boundary_guard()','EXECUTE') then
     raise exception 'ROLLBACK_FAILED: trigger-only company-boundary guard is externally executable';
   end if;
+  if has_function_privilege('anon','public.finora_company_allowed(uuid,uuid,uuid)','EXECUTE')
+     or has_function_privilege('authenticated','public.finora_company_allowed(uuid,uuid,uuid)','EXECUTE')
+     or has_function_privilege('service_role','public.finora_company_allowed(uuid,uuid,uuid)','EXECUTE') then
+    raise exception 'ROLLBACK_FAILED: arbitrary-user company_allowed helper is externally executable';
+  end if;
+  if not coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_require_company_access(uuid,uuid,text)'::regprocedure),array[]::text[]) @> array['search_path=""']::text[]
+     or not coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_company_allowed(uuid,uuid,uuid)'::regprocedure),array[]::text[]) @> array['search_path=""']::text[]
+     or not coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_voucher_company_boundary_guard()'::regprocedure),array[]::text[]) @> array['search_path=""']::text[] then
+    raise exception 'ROLLBACK_FAILED: company boundary helper search_path hardening was not preserved';
+  end if;
   -- Keep the candidate's intentional least-privilege ACLs for user-facing
   -- voucher RPCs; rollback restores definitions but must not re-expose anon/PUBLIC.
   if not has_function_privilege('authenticated',
