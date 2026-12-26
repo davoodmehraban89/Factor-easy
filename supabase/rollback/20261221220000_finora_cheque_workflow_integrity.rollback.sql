@@ -84,6 +84,9 @@ begin
    for update of r;
 
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   -- سندهای منبع باید از دروازهٔ همان ماژول عبور کنند؛ این RPC وضعیت سند
   -- دفتر را تغییر می‌دهد و نباید invoice/payment/cheque را نیمه‌قطعی رها کند.
@@ -434,6 +437,9 @@ begin
         where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
@@ -593,6 +599,9 @@ begin
         where m.organization_id=r.organization_id and m.user_id=v_uid and m.status='active')
    for update of r;
   if not found then raise exception 'FINORA_VOUCHER_NOT_FOUND'; end if;
+  if private.organization_has_module_entitlement(v_rec.org,'accounting',true) is distinct from true then
+    raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';
+  end if;
 
   if not public.finora_voucher_has_any(v_rec.org,v_uid,'accounting',array['configure','finalize']) then
     raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:configure|finalize';
