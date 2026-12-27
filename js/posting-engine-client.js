@@ -95,6 +95,19 @@
     if(!result||result.ok!==true)throw engineError('FINORA_RPC_FAILED','unexpected payload');
     return {...result,engine:ENGINE};
   }
+  // ثبت چک از مسیر RPC اختصاصی؛ کلاینت حق ساخت محلی سند ثبت چک را ندارد.
+  // رکورد چک باید ابتدا از sync تأییدشده روی سرور موجود باشد.
+  async function registerChequeDraft(chequeId,date,opts){
+    const id=String(chequeId||'').trim();
+    if(!id)throw engineError('FINORA_CHEQUE_ID_REQUIRED');
+    requireFinoraCapability('create');
+    const result=await rpc('finora_cheque_register_draft',{
+      p_cheque_id:id,p_date:date?normalizeDigits(date):null
+    },opts&&opts.timeoutMs);
+    if(!result||result.ok!==true||!result.voucherId||!['draft','submitted','reviewed','posted','reversed'].includes(result.status))
+      throw engineError('FINORA_CHEQUE_REGISTRATION_UNCONFIRMED','server did not confirm the linked voucher');
+    return {...result,engine:ENGINE,atomic:true};
+  }
   // برگشت با سند جبرانی. دلیل اجباری است (ADR-004).
   // ------------------------------------------------------------------------
   // ثبت منبع از مسیر اتمیک سرور (فاز ۰ هستهٔ مالی).
@@ -113,11 +126,15 @@
     // بدون تصمیم‌گیر در دامنهٔ برنامه (مثلاً آزمون واحد لایه): مالکیت و مجوز را
     // سرور می‌سنجد. گارد محلی فقط با شاهد واقعی RBAC اعمال می‌شود.
     if(typeof decide!=='function')return true;
+    const actions=Array.isArray(action)?action:[action];
     let allowed=false;
-    try{allowed=decide(action)===true;}catch(_){allowed=false;}
+    try{allowed=actions.some(a=>decide(a)===true);}catch(_){allowed=false;}
     if(!allowed){
-      const e=engineError('FINORA_CAPABILITY_REQUIRED',action);
-      e.persian='برای این کار در حسابداری دسترسی «'+(action==='edit'?'ویرایش':'ایجاد')+'» لازم است؛ از مدیر سازمان درخواست شود.';
+      const labels={edit:'ویرایش',create:'ایجاد',review:'بازبینی',approve:'تأیید',
+        finalize:'قطعی‌سازی',configure:'مدیریت'};
+      const label=actions.map(a=>labels[a]||a).join(' یا ');
+      const e=engineError('FINORA_CAPABILITY_REQUIRED',actions.join('|'));
+      e.persian='برای این کار در حسابداری دسترسی «'+label+'» لازم است؛ از مدیر سازمان درخواست شود.';
       throw e;
     }
     return true;
@@ -151,14 +168,92 @@
     const id=String(voucherId||'');const why=String(reason||'').trim();
     if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
     if(!why)throw engineError('FINORA_REVERSAL_REASON_REQUIRED');
-    const result=await rpc('finora_reverse_voucher',{
-      p_voucher_id:id,
-      p_date:String(date||(typeof getJalaliNumeric==='function'?getJalaliNumeric():'')),
-      p_reason:why
-    },opts&&opts.timeoutMs);
+    // برگشت نیز از همان state machine سازمانی می‌گذرد؛ RPC قدیمیِ owner-only
+    // دیگر مسیر مجاز نیست. تاریخ برگشت در سرور از سیاست سند/دوره تعیین می‌شود.
+    const result=await transitionVoucher(id,'reverse',why,opts);
     if(!result||result.ok!==true)throw engineError('FINORA_RPC_FAILED','unexpected payload');
-    return {...result,engine:ENGINE};
+    return {...result,voucherId:result.reversalVoucherId||null,engine:ENGINE,atomic:true};
   }
+
+  // چرخهٔ سند حسابداری: وضعیت فقط از دروازهٔ سرور تغییر می‌کند.
+  // نبود Migration/RPC باید fail-closed باشد؛ هیچ مسیر محلی جایگزین ندارد.
+  const VOUCHER_ACTION_CAPABILITIES={
+    submit:['create'],
+    review:['review','approve'],
+    reject:['review','approve','finalize','configure'],
+    finalize:['finalize','configure'],
+    reverse:['finalize','configure'],
+    return_to_draft:['create','configure']
+  };
+  const VOUCHER_ACTION_TARGET={
+    submit:'submitted',review:'reviewed',reject:'rejected',
+    finalize:'posted',reverse:'reversed',return_to_draft:'draft'
+  };
+  function voucherWorkflowNotApplied(e,fn,code){
+    const msg=String((e&&(e.detail||e.message))||'');
+    if(/PGRST202|could not find|schema cache|does not exist/i.test(msg))
+      return engineError(code,fn);
+    return e;
+  }
+  async function transitionVoucher(voucherId,action,reason,opts){
+    const id=String(voucherId||''),act=String(action||''),why=String(reason||'').trim();
+    if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
+    const caps=VOUCHER_ACTION_CAPABILITIES[act],target=VOUCHER_ACTION_TARGET[act];
+    if(!caps||!target)throw engineError('FINORA_OPERATION_INVALID',act);
+    if(act==='reverse'&&!why)throw engineError('FINORA_REVERSAL_REASON_REQUIRED');
+    requireFinoraCapability(caps);
+    let result;
+    try{
+      result=await rpc('finora_voucher_transition',{
+        p_voucher_id:id,p_action:act,p_reason:why||null
+      },opts&&opts.timeoutMs);
+    }catch(e){throw voucherWorkflowNotApplied(e,'finora_voucher_transition','FINORA_VOUCHER_WORKFLOW_NOT_APPLIED');}
+    if(!result||result.ok!==true||result.to!==target)
+      throw engineError('FINORA_VOUCHER_TRANSITION_UNCONFIRMED','server did not confirm '+act+' → '+target);
+    return {...result,engine:ENGINE,atomic:true};
+  }
+  async function returnVoucherToDraft(voucherId,reason,opts){
+    const id=String(voucherId||''),why=String(reason||'').trim();
+    if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
+    if(!why)throw engineError('FINORA_REASON_REQUIRED');
+    requireFinoraCapability(['configure','finalize']);
+    let result;
+    try{
+      result=await rpc('finora_voucher_return_to_draft',{p_voucher_id:id,p_reason:why},opts&&opts.timeoutMs);
+    }catch(e){throw voucherWorkflowNotApplied(e,'finora_voucher_return_to_draft','FINORA_VOUCHER_REOPEN_NOT_APPLIED');}
+    if(!result||result.ok!==true||result.voucherId!==id||result.to!=='draft')
+      throw engineError('FINORA_VOUCHER_REOPEN_UNCONFIRMED','server did not confirm return to draft');
+    return {...result,engine:ENGINE,atomic:true};
+  }
+  async function deleteVoucher(voucherId,reason,opts){
+    const id=String(voucherId||''),why=String(reason||'').trim();
+    if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
+    if(!why)throw engineError('FINORA_REASON_REQUIRED');
+    requireFinoraCapability(['create','configure']);
+    let result;
+    try{
+      result=await rpc('finora_voucher_delete',{p_voucher_id:id,p_reason:why},opts&&opts.timeoutMs);
+    }catch(e){throw voucherWorkflowNotApplied(e,'finora_voucher_delete','FINORA_VOUCHER_DELETE_NOT_APPLIED');}
+    if(!result||result.ok!==true||result.deleted!==id)
+      throw engineError('FINORA_VOUCHER_DELETE_UNCONFIRMED','server did not confirm deletion');
+    return {...result,engine:ENGINE,atomic:true};
+  }
+  async function deleteVoucherDirect(voucherId,reason,opts){
+    const id=String(voucherId||''),why=String(reason||'').trim();
+    if(!id)throw engineError('FINORA_VOUCHER_ID_REQUIRED');
+    if(!why)throw engineError('FINORA_REASON_REQUIRED');
+    requireFinoraCapability(['configure','finalize']);
+    let result;
+    try{
+      result=await rpc('finora_voucher_direct_delete',{p_voucher_id:id,p_reason:why},opts&&opts.timeoutMs);
+    }catch(e){throw voucherWorkflowNotApplied(e,'finora_voucher_direct_delete','FINORA_VOUCHER_DELETE_NOT_APPLIED');}
+    if(!result||result.ok!==true||result.deleted!==id)
+      throw engineError('FINORA_VOUCHER_DELETE_UNCONFIRMED','server did not confirm deletion');
+    return {...result,engine:ENGINE,atomic:true};
+  }
+  // Alias retained for the journal UI. The alias is always an RPC call, never a
+  // local status mutation.
+  window.jeServerTransition=transitionVoucher;
   // پیش‌بررسی سبک سمت کلاینت: فقط برای پیام‌دادن سریع به کاربر، نه جای اعتبارسنجی سرور.
   function preflight(input){
     try{buildEvent(input);return {ok:true};}
@@ -346,5 +441,5 @@
       throw engineError('FINORA_SOURCE_EDIT_UNCONFIRMED','server did not confirm the edit');
     return {...result,engine:ENGINE,atomic:true};
   }
-  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,postSourceEvent,postSale,updateSourceEvent,stockMove,inventoryApprove,inventoryApproveError,reverseVoucher,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
+  window.FinoraPostingEngine={version:ENGINE,normalizeDigits,postEvent,registerChequeDraft,postSourceEvent,postSale,updateSourceEvent,stockMove,inventoryApprove,inventoryApproveError,reverseVoucher,transitionVoucher,returnVoucherToDraft,deleteVoucher,deleteVoucherDirect,preflight,buildEvent,checkAllocation,invoiceAllocatedTotal,chequeTransition,preflightCheque,REAL_UNAVAILABLE};
 })();

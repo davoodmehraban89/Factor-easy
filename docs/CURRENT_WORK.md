@@ -12,12 +12,15 @@
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `cc22ac6a0412e797d61ffb897fced205c9c5246f` — PR #387/#388 ادغام؛ Quality/Security و Release gate موفق؛ Pages deploy success، verifier با SIGPIPE شکست کاذب؛ PR #392 برای verifier + Range recovery باز است |
-| PR #392 | باز؛ head جدید پس از اصلاح Production host gate و ETag؛ exact-head Quality/Security و پذیرش Chrome پس از انتشار لازم |
+| `main` | `a23618da3131d490f1261a2a5df113475381e1da` — PR #392 ادغام و Pages مستقر؛ Quality/Security/Release/Deploy موفق؛ تطبیق SHA-256 شش فایل عمومی موفق؛ پذیرش cold Chrome روی آرام هنوز باز |
+| PR #392 | ادغام‌شده در `a23618da3131d490f1261a2a5df113475381e1da`؛ Pages deploy موفق؛ cold Chrome/ورود مالک هنوز تأیید نشده |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
-| CI روی main | در اولین بازخوانی push: ۴ DB job و release safety موفق؛ `static-quality` و `CodeQL` در حال اجرا؛ promotion gate و dependency review و Supabase Preview skipped |
-| PR #374 | باز؛ head قدیمی `0d689745c62a0df962658658148cc5fd38d30b3c`؛ Quality/Security روی base قبلی موفق، اما باید روی main فعلی بازپایه/بازساخته و دوباره آزموده شود |
-| PR #376 | باز؛ head `fcf478f37f755abe45b2b466e77b5a724eba63fb`؛ Quality/Security قبلی موفق؛ باید diff و RPC/Migration compatibility روی مبنای فعلی بازبینی شود |
+| CI روی main | Quality و Security موفق؛ Release Gate و Deploy exact SHA موفق؛ verifier عمومی ۶/۶ |
+| PR #374 | بسته و ادغام‌نشده؛ جایگزین #380 بسته شد و #381 با موفقیت ادغام شد (`5528160`) |
+| PR #376 | بسته و ادغام‌نشده؛ مسیر ادامه در PR #382 و جایگزین #393 (Draft/HOLD) پیگیری می‌شود |
+| PR #382 | بسته به‌عنوان superseded by #393؛ بدون merge و deploy |
+| PR #383 | بسته به‌عنوان superseded؛ شواهد تاریخی ورود/شبکه منتقل شد |
+| PR #393 | باز، Draft/HOLD؛ code-bearing head `9e00c2422a3f1ac1fcd1fc7cc867882b0890653a`، base `a23618d`، ۷۸ فایل؛ Quality/Security exact-head موفق؛ بازبینی مستقل و cold Chrome باز |
 | PR #377 | branch قدیمی بعد از ادغام #378 از main عقب است؛ جایگزین مستندات روی branch جدید ساخته می‌شود |
 | PR #373 | باز، base قدیمی و Quality قبلی قرمز؛ rebase و تشخیص شکست لازم |
 | PR #370 | Draft/WIP؛ Quality قبلی قرمز؛ نامزد ادغام نیست تا اصلاح و گیت جدید |
@@ -42,34 +45,34 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-26:** main=cc22ac6a0412e797d61ffb897fced205c9c5246f؛ #387/#388 merged؛ CI/Release موفق. PR #392 verifier را با SHA-256 و بازیابی Range اصلاح می‌کند. بازبینی، double-escape دامنه و پذیرش ETag مفقود را کشف و رفع کرد؛ آزمون Production host بدون FORCE اضافه شد. محلی: Pages/Range 13/13، stamp 5/5، start 8/8، AS-05 6/6، syntax 61 JS+80 MJS، workflow 5/5؛ readiness=909ms؛ verifier انتشار SHA-256 شش فایل حیاتی را می‌سنجد. exact-head CI جدید و cold Chrome/ورود مالک هنوز باز است. Production بدون تغییر.
+**P0 — 2026-12-26:** main=`a23618da3131d490f1261a2a5df113475381e1da`؛ #392 ادغام و Pages مستقر؛ Quality/Security/Release/Deploy موفق و SHA-256 شش فایل عمومی ۶/۶. PR #393 روی code-bearing head `9e00c2422a3f1ac1fcd1fc7cc867882b0890653a` exact-head Quality/Security موفق: ۶/۶ job Quality و CodeQL/Release safety؛ ۱۴۱/۱۴۱ migration و tracker، rollback ۲/۲، PostgREST/JWT ۱۸/۱۸، sale-ledger ۲۸/۲۸ و Real DOM/Login/F02/About همگی PASS. PR Draft/HOLD؛ بازبینی مستقل شخص ثالث و cold Chrome روی آرام هنوز باز. R16 تأیید ۱۷ دسامبر با گزارش مجدد مشکل ورود در ۲۱ دسامبر supersede شده است. Production بدون تغییر.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
 |---|---|---|
-| Phase 1 — Voucher RPC Security | 🔴 فعال و BLOCKED؛ کار باید ادامه یابد | بستن blockerهای گزارش ایجنت: CLI/tracker و duplicate version، rollback واقعی Migration، PostgREST/JWT با snapshot/cleanup، Browser، security caller/tenant/search_path، concurrency و بازبینی مستقل |
+| Phase 1 — Voucher RPC Security | 🟡 candidate #393 با Quality/Security سبز؛ بازبینی مستقل شخص ثالث و پذیرش دستگاه مالک باز | بازبینی مستقل، PostgREST/JWT و migration/rollback evidence موجود؛ Production read-only |
 | Phase 2 | 🟡 در صف وابسته؛ لغو نشده | پس از پذیرش رسمی Phase 1؛ کارهای مستقل و امن در این فاصله متوقف نمی‌شوند |
 | Migration روی Supabase Production | 🔴 ممنوع تا مجوز جداگانه | تطبیق SQL و tracker، حل duplicate بدون rewrite تاریخچه، rollback و disposable evidence، preflight و مجوز صریح همان پروژه/پنجره |
 | پذیرش نهایی حسابداری/چندکاربره | 🔴 باز | تطبیق دفتر با اسناد منبع و آزمون چندشرکتی/چندکاربره روی Supabase آزمایشی |
-| پذیرش ورود روی دستگاه مالک (R16) | 🔴 باز و مستقل | ورود واقعی مالک، شرکت درست و اولین نمای کاری قابل‌استفاده |
+| پذیرش ورود روی دستگاه مالک (R16) | 🔴 بازگشایی‌شده پس از گزارش مجدد ۲۱ دسامبر؛ CI artifact PASS جایگزین دستگاه مالک نیست | cold Chrome، ورود واقعی، شرکت درست و اولین نمای کاری |
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**اولویت P0 — PR #392:** exact-head CI، بازبینی نهایی، protected merge/deploy و cold Chrome روی آرام؛ سپس بازگشت به Phase 1/#374/#376.
+**اولویت P0 — PR #393:** بازبینی مستقل شخص ثالث روی ۱۲ Migration/rollback، SECURITY DEFINER، RLS/ACL، owner/tenant/company scope، search_path، concurrency و قراردادهای caller؛ سپس cold Chrome روی آرام و تأیید ورود/شرکت مالک. تا تکمیل هر دو، Draft/HOLD؛ بدون merge/deploy یا Production write.
 
-- مبنای تاریخی این بند `421653e68c6086f54c564d132712c83b10af85b0` بود؛ پیش از اجرا main زنده را بازخوانی کن. #374 روی base قبلی `887c479` ساخته شده؛ تغییر main از آن نقطه تا `f69f8bd` فقط مستندات بود و #378 فقط ابزار CI/Migration را تغییر داد. با این حال، نسخهٔ تازهٔ #374 باید از main فعلی شاخه بگیرد و exact-head CI را بگذراند.
-- دامنهٔ #374: `index.html`، `js/drilldown.js` و `scripts/accounting-document-workflow.spec.js`. هدف: اثر چک ثبت‌شده در ماندهٔ عملیاتی و دفتر طرف‌حساب، جداسازی company، رد سند rejected و بُعد غیر COUNTERPARTY. قبل از ادغام، برگشت چک و جلوگیری از دوباره‌شماری پرداخت/چک را هم در مدل واقعی کنترل کن.
-- پس از CI و بازبینی مستقل، PR قدیمی فقط وقتی بسته می‌شود که PR جایگزین روی main فعلی موجود و قابل ردیابی باشد.
+- PRهای قدیمی #374/#376 دیگر باز نیستند: #374 با جایگزین #381 ادغام شد؛ #376 بسته و مسیر server-authoritative آن در #382 ادامه یافت. #393 جایگزین بازپایه‌سازی‌شدهٔ #382 است؛ #382 تا تکمیل گیت‌های #393 باز می‌ماند.
+- نتیجهٔ #381: تغییرات ماندهٔ چک/طرف‌حساب ادغام شده‌اند؛ #374 و #380 بسته و ادغام‌نشده‌اند. برای ادامهٔ چرخهٔ سند، candidate اصلی #382 است.
+- PR #382 روی base قدیمی و mergeable=false باقی مانده؛ PR #393 با یک commit روی main فعلی و ۰ behind ساخته شد. #393 هنوز Draft/HOLD است و CI exact-head آن مشاهده نشده است.
 
-**سپس — PR #376، تکمیل چرخهٔ سه‌مرحله‌ای server-authoritative.**
+**PR #382 — چرخهٔ server-authoritative سند:**
 
-- #376 به توابع موجود در Migrationهای main مانند `finora_voucher_transition`، `finora_voucher_return_to_draft`، `finora_voucher_delete` و `finora_voucher_direct_delete` متصل می‌شود؛ وجود فایل Migration در مخزن به معنی نصب آن در Production نیست.
-- کل diff و caller contract، sync flush، fail-closed، atomicity حذف/بازگشایی، SoD، company/org scope، snapshot/audit و برگشت سند باید بازبینی شوند. CI باید روی base/head فعلی تکرار شود.
+- #382 شامل hardening چرخهٔ voucher، ثبت چک، بازگشت/حذف، scope سازمان/شرکت، concurrency، Migrationهای افزایشی و rollbackهای متناظر است؛ تغییرات کاندیدا هنوز در Production نصب نشده‌اند.
+- شکست‌های exact-head قبلی: PostgREST/JWT در بازگشت چک پیوندی با `FINORA_CHEQUE_SOURCE_LINKED`؛ rollback واقعی نیز تعریف تابع `finora_voucher_return_to_draft(text,text)` را به نسخهٔ pre-migration برنمی‌گرداند. روی branch اصلاح، GUC `finora.cheque_source_mutation='reopen'` بازیابی و rollback به تعریف قبل از Migration برگردانده شد؛ این اصلاحات هنوز CI سبز ندارند.
 - تا حل drift و مجوز جداگانه، هیچ Migration در Production اعمال و هیچ cutover/فعال‌سازی Production انجام نشود.
 
 **بستهٔ Phase 1 — بستن blockerها با شاهد مستقل.**
 
-- Remote Desktop در این نشست دستگاه متصل در دسترس نداشت؛ worktree و raw evidence package گزارش‌شده بازیابی نشدند. patch ۱۸ فایل tracked و ۱۸ فایل untracked را از روی خلاصه حدس نزن.
+- Remote Desktop Commander دستگاه آرام را Online فهرست می‌کند اما `start_process` و `read_file` از این نشست timeout می‌شوند؛ worktree و raw evidence محلی در دسترس نیست. راهنمای رسمی: یک گفت‌وگوی تازه با یک درخواست ساده برای دستگاه امتحان شود؛ اگر همچنان timeout بود، اتصال افزونه قطع و دوباره وصل شود.
 - با کد و Migrationهای موجود در main، ابتدا inventory دقیق RPC/overload/grant/SECURITY DEFINER و migration order بساز؛ به‌خصوص caller-bound بودن `finora_period_status` و `finora_official_date_for`، امضاهای قدیمی test-mode/reopen، search_path، org/company scope و owner boundary را بررسی کن.
 - سپس CLI/tracker روی DB disposable، rollback واقعی هر Migration روی clone، PostgREST/JWT با command/env/exit و snapshot پیش/پس، Browser، source workflow concurrency و HTTP replay را اجرا کن. raw apply ۱۳۳/۱۳۳ به‌تنهایی جای tracker یا rollback را نمی‌گیرد.
 - هر اصلاح schema فقط به‌صورت Migration candidate در branch و با تست disposable؛ Production read-only باقی بماند.
@@ -83,14 +86,10 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | PR #392: exact-head Quality/Security، Release gate، merge مجاز، Pages deploy و پذیرش واقعی روی آرام | اولین اقدام P0 |
-| ۲ | ساخت PR جایگزین #374 از main فعلی و exact-head CI | بعد از P0 |
-| ۳ | بازبینی مستقل #376 و اتصال آن به قراردادهای SQL موجود | باز |
-| ۴ | ممیزی caller-bound/search_path و overloadهای قدیمی Phase 1 | باز |
-| ۵ | Supabase CLI/tracker و duplicate migration version در disposable | باز |
-| ۶ | rollback واقعی Migration و PostgREST/JWT/Browser/concurrency | باز |
-| ۷ | triage دسته‌ای همه PRهای باز و بستن موارد superseded با شاهد | باز |
-| ۸ | Phase 2–5 و پذیرش نهایی V1 | وابسته به پذیرش Phase 1 |
+| ۱ | بازبینی مستقل شخص ثالث PR #393 روی SQL/RPC/RLS/ACL و یافته‌های مالی | اولین اقدام باقی‌مانده |
+| ۲ | cold Chrome روی آرام: Service Worker، فرم ورود، ۱۴ افزونه، ورود مجاز و شرکت صحیح | باز؛ نیازمند اتصال دستگاه |
+| ۳ | Supabase Production فقط read-only؛ drift/tracker/rollback و مجوز صریح جداگانه | باز |
+| ۴ | پس از پذیرش Phase 1، ادامهٔ Phase 2–5 و UAT مالی | وابسته به پذیرش |
 
 ## ۳. انجام فنی / وضعیت Issue (نه صف اجرا)
 

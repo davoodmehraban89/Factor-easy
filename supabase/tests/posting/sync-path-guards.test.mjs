@@ -55,7 +55,9 @@ async function boot() {
   if (SHARED) return SHARED;
   const db = new PGlite();
   await installSupabaseCompat(db, {ownerId: U});
-  await installRecordsSchema(db);
+  // Replay these historical sync/engine migrations on their owner-key schema;
+  // organization-aware suites use the default Production tenant key instead.
+  await installRecordsSchema(db, {legacyOwnerKey:true});
   await installExistingRepoGuards(db);
   await installProfilesSchema(db); await installOrganizationSchema(db);
   await db.exec(SYNC);

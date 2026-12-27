@@ -56,3 +56,20 @@ test('journal row copy preserves account, amount and analytic selection',async({
  await expect(copied.locator('.je-line-desc')).toHaveValue('شرح ردیف');
  await expect(copied.locator('.je-dim[data-type="D1"]')).toHaveValue('C1');
 });
+
+test('out-of-period adjustment requires a documented reason and preserves it in the draft contract',async({page})=>{
+ await boot(page);
+ const type=page.locator('#je-voucher-type');
+ const fields=page.locator('#je-adjustment-fields');
+ const reason=page.locator('#je-adjustment-reason');
+ await expect(fields).toBeHidden();
+ await type.selectOption('adjustment');
+ await expect(fields).toBeVisible();
+ page.on('dialog',dialog=>dialog.accept());
+ await page.locator('#je-save-draft-button').click();
+ await expect.poll(()=>page.evaluate(()=>window.lastDraft)).toBeUndefined();
+ await reason.fill('اصلاح مستند مانده ابتدای دوره با ارجاع به صورتجلسه');
+ await page.locator('#je-save-draft-button').click();
+ await expect.poll(()=>page.evaluate(()=>window.lastDraft?.isAdjustment)).toBe(true);
+ expect(await page.evaluate(()=>window.lastDraft.adjustmentReason)).toBe('اصلاح مستند مانده ابتدای دوره با ارجاع به صورتجلسه');
+});

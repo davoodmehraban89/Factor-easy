@@ -18,6 +18,7 @@ const U2 = '33333333-3333-4333-8333-333333333333';
 const CO = 'CO-NUM';
 const FY = '44444444-4444-4444-8444-444444444444';
 const FY2 = '55555555-5555-4555-8555-555555555555';
+const ORG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 const results = [];
 const check = (id, title, ok, detail = '') => {
@@ -37,6 +38,8 @@ async function fresh() {
   for (const u of [U, U2]) {
     await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [u]);
   }
+  await db.query(`insert into public.organizations(id,owner_user_id,name) values($1,$2,'numbering-test')`, [ORG,U]);
+  await db.query(`insert into public.organization_members(organization_id,user_id,is_owner,status) values($1,$2,true,'active')`, [ORG,U]);
   await setSession(db, {uid: U, license: 'on'});
   return db;
 }

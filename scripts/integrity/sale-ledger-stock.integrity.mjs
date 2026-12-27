@@ -218,6 +218,30 @@ async function main(){
     const moveCount=async(id)=>Number(await fresh(`select count(*) from public.finora_stock_movements where source_id='${id}';`));
     const qtyOf=async(item)=>Number(await fresh(`select coalesce(sum(case when kind in ('in','opening','adjustment_in','transfer_in') then qty else -qty end),0) from public.finora_stock_movements where item_code='${item}';`));
 
+    // The public event RPC may create drafts, but posted mode must be reached
+    // only through a source-validating wrapper (sale/source event).
+    const directPost=await rpc('finora_post_event',{p_event:{
+      companyId:COMPANY,fiscalYearId:FY,date:'1405/02/01',
+      description:'تلاش مستقیم آزمون',reference:'DIRECT-BYPASS',voucherType:'sale',
+      sourceType:'sale',sourceId:'DIRECT-BYPASS',sourceVersion:1,
+      sourceCollection:'invoices',mode:'posted',lines:saleLines}});
+    check('مسیر مستقیم finora_post_event برای posted بدون wrapper منبع رد می‌شود',
+      directPost.status>=400&&/FINORA_POST_SOURCE_EVENT_REQUIRED/.test(JSON.stringify(directPost.body)),
+      JSON.stringify(directPost.body).slice(0,160));
+    check('تلاش مستقیم posted هیچ سندی ایجاد نکرده است',
+      (await voucherCount('DIRECT-BYPASS'))===0,
+      `vouchers=${await voucherCount('DIRECT-BYPASS')}`);
+
+    const helperAcl=await psql(env,'integrity',`select
+      has_function_privilege('authenticated','private.finora_post_event_finalize(text,uuid,text,numeric,numeric)','EXECUTE')::text
+      || '|' ||
+      has_function_privilege('anon','private.finora_post_event_finalize(text,uuid,text,numeric,numeric)','EXECUTE')::text;`);
+    check('finalizer داخلی فقط برای authenticated قابل اجراست و برای anon بسته است',
+      helperAcl.code===0&&helperAcl.out.trim()==='true|false',
+      helperAcl.out.trim()||helperAcl.err.slice(0,160));
+
+
+
     // =====================================================================
     // سناریو ۱ (بدون خطا): فروش دوکالایی در وضعیت سالم.
     // =====================================================================

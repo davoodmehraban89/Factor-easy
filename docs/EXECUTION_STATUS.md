@@ -1067,3 +1067,124 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
 - **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
 - R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
+
+
+## ۲۰۲۶-۱۲-۲۱ — PR #382: Fixture چندسازمانی PASS و RED تقویم جلالی روی PostgreSQL واقعی
+
+- Code/test candidate: `92edc7961a45fb901df1ff4aa8d4e0b90f11c297`; PR #382 باز و Draft/HOLD.
+- Quality run [50893640577](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50893640577): migration apply و tracker موفق؛ `voucher_reopen_sequence_real_pg.sql`، two-backend concurrency، سناریوی سند بیرونی چندسازمانی و آزمون سه actor/grace/adjustment PASS. تنها شکست `migration-apply-database` در calendar block و دقیقاً مطابق RED مورد انتظار بود.
+- پیام PASS در `voucher_fiscal_workflow_real_pg.sql:502`: بازگشایی سازمان اول با `FINORA_COUNTER_SCOPE_AMBIGUOUS` رد شد و اسناد، events و counter بدون تغییر ماندند.
+- RED در `voucher_fiscal_workflow_real_pg.sql:551`: تابع regex-only تاریخ غیرکبیسه `1404/12/30`، ماه ۱۳، روز ۳۲، ماه صفر و سال صفر را پذیرفت؛ `finora_period_status` نیز `FINORA_DATE_FORMAT` نداد. `1403/12/30` و ورودی unpadded درست بودند.
+- Asia/Tehran midnight boundary و وجود `statement_timestamp()` همراه `at time zone v_zone` در transition PASS شدند.
+- Security run [50893640433](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50893640433): SUCCESS. چهار Job دیگر Quality موفق؛ `static-quality` هنگام ثبت این snapshot هنوز running بود.
+- هیچ Production write، migration push، merge یا deploy انجام نشده است.
+
+
+
+## ۲۰۲۶-۱۲-۲۱ — Quality/Security سبز روی PR #382 و بازبینی موارد مستقل
+
+- Code/test candidate: `e7c4d258878edd4fcd4d9e497054b76a0fae8121`; PR #382 باز و Draft/HOLD.
+- [Quality run 50895690740](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50895690740): هر ۶ Job SUCCESS؛ [Security run 50895690704](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50895690704): SUCCESS؛ Supabase CLI migration tracker `140/140`.
+- شواهد: PostgreSQL 17 migration apply/rollback؛ Jalali validation و rollback؛ cross-org counter scope؛ دو-backend concurrency؛ PostgREST/JWT؛ HTTP replay؛ tenant/security negative tests؛ Real DOM smoke و login acceptance.
+- بازبینی کد موارد review قبلی: sync success boolean/test؛ owner-only test-mode و return/delete حتی برای non-owner دارای configure/finalize؛ draft-only direct delete؛ owner-scoped linked-source reset؛ reversal draft counter single increment؛ organization-scoped queue RPC؛ migration rollback candidate `20261216210000`. کد bulk reopen در `20261221100000` برای `sourceType='reversal'` شاخهٔ مستقل دارد، ولی regression واقعی PostgreSQL برای ساخت reversal و bulk reopen هنوز اضافه نشده است.
+- هیچ Production write، merge یا deploy انجام نشده است.
+
+
+
+## ۲۰۲۶-۱۲-۲۱ — Real PostgreSQL reversal regression: fixture اصلاح شد، سپس نقص واقعی guard آشکار شد
+
+- Candidate: `863fca794cd2c6d16c6fb4c6adda73a8e0053471`; PR #382 Draft/HOLD.
+- اجرای اول run `50898849262`: خطای fixture به‌دلیل طول زیاد ID دو journalLine؛ شناسه‌ها به UUID مستقل تغییر یافتند.
+- اجرای بعدی run `50899351419`: fixture از مرحلهٔ insert عبور کرد و مسیر رسمی reverse به خطای واقعی `posted/reversed journal voucher is immutable` رسید.
+- علت: `finora_voucher_transition('reverse')` چهار فیلد status/reversalVoucherId/reversedAt/statusChangedAt را تغییر می‌دهد، ولی guard فعلی فقط سه فیلد اول را از diff خارج می‌کند. همچنین استثنای posted→reversed باید به مسیر SECURITY DEFINER و reversal row متناظر محدود شود؛ افزودن سادهٔ allowlist امن نیست.
+- تصمیم: migration `20261222020000` با GUC تراکنشی مقید به voucher+organization+actor، trusted current_user، تأیید reversal row متناظر، diff محدود و update مقید به org/owner؛ آزمون منفی direct UPDATE با GUC جعلی؛ rollback واقعی و snapshot test. `migration-apply-check.mjs` به دو rollback candidate گسترش یابد.
+- هیچ Production write، merge یا deploy انجام نشده است.
+
+
+
+## تکمیل ممیزی مسیر reversal — helper قدیمی هنوز در مسیر اصلی فراخوانی می‌شد
+
+- `finora_voucher_transition` در HEAD قبلی هنوز `finora_post_reversal_event(text,text)` را صدا می‌زد؛ این helper draft allocator را دو بار اجرا می‌کند و sourceType/sourceId استاندارد را ثبت نمی‌کند.
+- helper چهارآرگومانیِ tenant-scoped در migration `20261216210000` موجود است، یک بار draft number می‌گیرد و sourceType/sourceId/voucherType را ثبت می‌کند، اما به transition متصل نشده بود.
+- migration بعدی باید transition را به helper چهارآرگومانی وصل کند، reversalVoucherId را در پاسخ برگرداند و helper قدیمی را از نقش‌های client revoke کند. این تغییر همراه با guard server-authoritative و آزمون منفی direct SQL انجام می‌شود.
+
+
+
+## تصحیح ممیزی helper reversal
+
+- تعریف مؤثر transition در migration `20261216210000` از قبل helper چهارآرگومانی tenant-scoped را فراخوانی می‌کند، update را با owner/org محدود می‌کند، row-count را کنترل می‌کند و reversalVoucherId را برمی‌گرداند. Helper دوآرگومانی legacy نیز در همان migration از PUBLIC/anon/authenticated revoke شده است.
+- یادداشت قبلی مبنی بر استفادهٔ transition از helper قدیمی، بر اساس migration قدیمی `20261213110000` بود و پس گرفته می‌شود. هیچ تغییر helper/counter لازم نیست.
+- دامنهٔ اصلاح جدید فقط guard است: server-authorized GUC، trusted current_user، اعتبارسنجی reversal row متناظر و diff چهارکلیدی؛ همراه با آزمون منفی trusted direct SQL بدون GUC و rollback واقعی.
+
+
+
+## منبع تابع مؤثر و حفظ cheque-source guard
+
+- تابع مؤثر transition از migration `20261221220000_finora_cheque_workflow_integrity.sql` می‌آید و GUC `finora.cheque_source_mutation` را برای حفاظت منبع چک تنظیم/بازیابی می‌کند.
+- اولین migration candidate به‌اشتباه از تعریف قدیمی‌تر `20261216210000` استفاده کرد؛ همین باعث rollback snapshot mismatch و شکست cheque finalize شد. آن candidate پذیرفته نیست.
+- نسخهٔ اصلاحی باید روی تعریف مؤثر 20261221220000 patch شود و گیت cheque-source را بدون تغییر حفظ کند؛ rollback دقیقاً همان تابع مؤثر را بازگرداند.
+
+
+
+## ریشهٔ شکست دوم: delimiter-aware SQL extraction
+
+- `finora_guard_posted_journal` با delimiter `$fn$` تعریف شده است؛ extractor قبلی به‌اشتباه تا `end $$;` ادامه داد و تابع مجاور `finora_voucher_return_to_draft` را نیز در migration/rollback کپی کرد.
+- این جایگزینی ناخواسته cheque-reopen را خراب کرد و rollback snapshot برای `finora_voucher_return_to_draft` را mismatch داد.
+- نسخهٔ بعدی باید delimiter را از `AS $tag$` تشخیص دهد و فقط guard و transition را patch/restore کند؛ return_to_draft و reset_linked_source بدون تغییر باقی بمانند.
+
+
+## ۲۰۲۶-۱۲-۲۲ — بازخوانی مبنا و علت مشترک دو RED
+
+93379865003fffde5c134aec5e4694eadd0ac7ce: [Quality 50903034293](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50903034293) چهار Job موفق و دو شکست؛ [Security 50903034305](https://github.com/davoodmehraban89/Factor-easy/actions/runs/50903034305) موفق. تابع return_to_draft قدیمی به‌صورت ناخواسته در رفت و برگشت 20261222020000 وارد شده؛ فایل مؤثر 20261221220000 دارای cheque_source_mutation است. clone ایزوله Aram موفق، اجرای محلی بعدی Timeout. Production فقط‌خواندنی؛ tracker ۸۳، ۵۷ مشترک، ۸۴ فقط مخزن، ۲۶ فقط Production. بازبینی مستقل و ادغام باز.
+
+## ۲۰۲۶-۱۲-۲۲ — نامزد اصلاح محدود محفوظ، گیت اجرای محلی باز
+
+نامزد detached `9030e1061f6587c6b69198f239900c88e35f4570`، سه فایل اصلاحی؛ بررسی ایستا و بازخوانی GitHub موفق. اجرای محلی PostgreSQL/PostgREST و CI نامزد تأیید نشده به دلیل Timeout دستگاه. هیچ تغییر کد در شاخه فعال، merge، deploy یا Production write انجام نشد. مرور مستقل باز؛ جزئیات خصوصی مالی خارج از مخزن.
+
+## تاریخچهٔ پذیرش ورود ۲۰۲۶-۱۲-۱۷ (قدیمی؛ با گزارش مجدد ۲۱ دسامبر باز شد)
+
+## 2026-12-17 — P0 login: exact device report, Pages readback and DNS evidence
+
+- Baseline: `main=552816015e3fb76dc7420f92247cacebb2fd0460`.
+- Main CI: Quality `49864651346` (6/6 jobs success); Security `49864651244` (CodeQL and Release/QA safety success; Dependency review skipped).
+- Release gate `49866247434` success; Deploy gated Pages `49866316433` success. Deploy log: Pages build stamp `763dd5f26471`, Pages build version `552816015e3fb76dc7420f92247cacebb2fd0460`. Public page meta readback returned the same stamp.
+- Owner screenshot: `LOGIN_BOOTSTRAP_TIMEOUT`; `SITE_JS_TIMEOUT=12003ms`; `MANIFEST_TIMEOUT=12003ms`; `AUTH_OK=1640ms`; `REST_HTTP_401=1268ms`; `SIMPLE_HTTP_200=1632ms`.
+- The REST 401 is from an unauthenticated GET to the REST root; it confirms gateway response only and is not evidence of failed Auth or tenant RLS.
+- Exact core.js and manifest URLs including the report's `finora_diag` query were fetched successfully from an independent network (approximately 506ms and 719ms). This does not verify the owner's mobile network.
+- Cloudflare DNS readback: four correct GitHub Pages A records, DNS-only (`proxied=false`); no apex AAAA; www CNAME redirects back to apex. No service-worker registration/file was found in the repository. Most likely remaining category is the owner's network/browser path to GitHub Pages, not a missing artifact; final cause is unverified.
+- PR #382 remains Draft/HOLD at `8053f7f546b666587cad1f539a62e22037b09615`; Quality `49894137897` and Security `49894140337` success do not satisfy Phase 1 blockers. PR #373 remains on old base `c362405`, static-quality RED, not merge-ready.
+- R16 remains NOT VERIFIED pending owner-device login and company/workspace confirmation. No Production writes, DNS changes, hosting changes, PR merges or migrations were performed in this checkpoint.
+- Next runnable item: independently review PR #382 and build the disposable-DB evidence package. The single live queue is `docs/CURRENT_WORK.md §2`.
+
+
+## 2026-12-17 — Independent review of PR #382 (BLOCKED / HOLD)
+
+- Reviewed exact PR head `8053f7f546b666587cad1f539a62e22037b09615` (12 changed files). Quality `49894137897` and Security `49894140337` are green on that SHA; the PR remains Draft/HOLD.
+- Submitted seven review findings: organization `runSync()` wrapper returns undefined on success; destructive test-mode RPCs do not enforce active-owner authorization; direct delete lacks a draft-only status guard; linked-source reset is not owner-scoped; reversal consumes draft numbering twice; queue RPC lacks explicit organization scope; migration rollback is prose, not executable.
+- Also confirmed two pre-existing Phase 1 blockers: bulk reopen source reset omits owner scope, and reversal vouchers can be passed into a source-type mapper with no reversal mapping.
+- Existing evidence limits: PGlite multi-user/test-mode, fake-server browser tests, and raw PostgreSQL migration apply do not prove Supabase CLI/tracker behavior, executable rollback, PostgREST/JWT, production browser, or source concurrency/replay.
+- No Production database, Auth/RLS/roles/grants, financial records, DNS, or hosting writes were performed. PR #382 remains unmerged and un-deployed.
+- Documentation PR #383 initially passed Quality `49996196655` and Security `49996196413`; its head was subsequently updated to include the review result, so CI must be checked again for the new head.
+- R16 owner-device login remains NOT VERIFIED. The single live queue is `docs/CURRENT_WORK.md §2`.
+
+
+## 2026-12-17 — R16 owner confirmation and PR #382 remediation
+
+- R16: **PASS / OWNER-CONFIRMED** after the owner's explicit successful-login confirmation.
+- Independent PR #382 review findings were converted into code/test changes on the candidate branch: organization sync return contract, owner-only test-mode reopen/delete, draft-only direct deletion, one-time reversal number allocation, explicit organization queue, reversal-safe bulk reopen, executable rollback and production-faithful tenant-key fixtures.
+- Production `records` key was read-only verified as `(organization_id, collection, id)`; old migration/sync suites use an explicit legacy owner-key fixture only where they replay historical pre-organization migrations.
+- Duplicate repository migration version `20261207000000` was split in the candidate branch by renaming the stock privileges migration to `20261207000001`; neither old duplicate version was present in the read-only Production migration history.
+- CI on the latest candidate head is pending. No Production writes, migration application, DNS change, merge, or deployment occurred.
+
+
+### Login PR cleanup — 2026-12-17
+- PR #373, #384, and #385 were closed as superseded after the owner confirmed login success on the deployed main build.
+- None of those login candidate branches was merged or deployed. Their commits and review history remain available; reopen only if a fresh device/network trace reproduces the failure.
+
+## 2026-12-26 — exact-head Quality/Security for PR #393
+
+- Exact code-bearing head: 9e00c2422a3f1ac1fcd1fc7cc867882b0890653a; base: a23618da3131d490f1261a2a5df113475381e1da.
+- Quality checks: all six jobs PASS (static-quality, migration-apply-database, sale-ledger-stock-integrity, identity-wave5a-database, c8-policy-database, d1-request-database). Security checks: CodeQL and Release/QA safety PASS; dependency review skipped by opt-in condition.
+- Database evidence: raw migration apply 141/141; Supabase CLI migration tracker 141/141; rollback_checks=2/2; PostgREST/JWT 18/18; sale-ledger-stock integrity 28/28. LIFO reopen, independent-backend concurrency, fiscal finalization, source atomicity, organization/company isolation and rollback snapshot tests passed.
+- Browser evidence on generated Pages artifact: Real DOM smoke PASS; login acceptance PASS; access-control F02 PASS; About support PASS. This is CI artifact acceptance, not owner-device acceptance.
+- PR #393 remains Draft/HOLD pending independent third-party SQL/RPC/RLS/ACL review and cold Chrome on Aram. Remote Desktop Commander shows the device Online but remote read/execute calls time out. Supabase Production remained read-only; no DDL/DML, Auth/RLS/role/grant, db push/repair, financial-data write, merge or cutover occurred.

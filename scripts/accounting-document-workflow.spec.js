@@ -8,9 +8,11 @@ function fakeServer(){
  for(const [collection,id,data] of [
   ['companies','QA_CO',{name:'شرکت آزمون ایزوله',entityType:'legal'}],
   ['contacts','QA_CONTACT',{name:'خریدار آزمایشی',role:'both'}],
+  ['dimensionTypes','DT_CP_QA',{ownerUserId:USER,companyId:'QA_CO',code:'COUNTERPARTY',name:'طرف حساب',title:'طرف حساب',sourceEntity:'contact',active:true}],
+  ['dimensionValues','QA_CONTACT',{ownerUserId:USER,companyId:'QA_CO',dimensionTypeId:'DT_CP_QA',title:'خریدار آزمایشی',active:true,postable:true}],
   ['products','QA_PROD',{name:'بلوک سیمانی',code:'BLK-001',unit:'عدد',sale_price:1500}],
   ['settings','main',{invoice_kind:'formal',vat_mode:'none',vat_rate:10,default_company_id:'QA_CO',currency_mode:'rial'}],
-  ['fiscalYears','FY_QA',{name:'۱۴۰۵',startDate:'1405/01/01',endDate:'1405/12/29',status:'open'}],
+  ['fiscalYears','FY_QA',{companyId:'QA_CO',name:'۱۴۰۵',startDate:'1405/01/01',endDate:'1405/12/29',status:'open'}],
   ['accounts','A_CASH',{code:'1101',title:'صندوق',systemRole:'cash_default',postingAllowed:true,active:true}],
   ['accounts','A_AR',{code:'1102',title:'دریافتنی',systemRole:'receivable_control',postingAllowed:true,active:true}],
   ['accounts','A_REV',{code:'4101',title:'درآمد فروش',systemRole:'revenue_default',postingAllowed:true,active:true}],
@@ -18,7 +20,7 @@ function fakeServer(){
   ['accounts','A_BUY',{code:'5101',title:'خرید',systemRole:'purchase_default',postingAllowed:true,active:true}],
   ['accounts','A_AP',{code:'2101',title:'پرداختنی',systemRole:'payable_control',postingAllowed:true,active:true}],
  ])records.set(collection+'|'+id,{collection,id,data:copy(data)});
- return {records,failNext:false,failCount:0,rpcCount:0};
+ return {records,failNext:false,failCount:0,rpcCount:0,chequeRegistrationCalls:0,voucherEvents:[],testMode:false};
 }
 // سرور واقعی آرتیکل و تفصیلی آرتیکل را با هم ذخیره می‌کند؛ بدون تفصیلی،
 // برگشت/اصلاح سند پس از بازخوانی با «تفصیلی الزامی» شکست می‌خورد.
@@ -95,6 +97,53 @@ async function installHarness(page,server){
    if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='draft';src.data.accountingStatus='draft';}
    return {ok:true,idempotent:false,voucherId,status:ev.mode==='draft'?'draft':'posted',number:String(seq)};
  });
+ // قرارداد واقعی ثبت چک: رکورد منبع ابتدا با sync ذخیره شده، سپس RPC سند موقت و آرتیکل‌ها را می‌سازد.
+ await page.exposeFunction('qaF0RegisterChequeDraft',async args=>{
+   server.rpcCount++;server.chequeRegistrationCalls++;
+   const id=String(args.p_cheque_id||'');
+   const source=server.records.get('cheques|'+id);
+   if(!source)return {error:{message:'FINORA_CHEQUE_NOT_FOUND',code:'P0002'}};
+   const existing=[...server.records.values()].find(r=>r.collection==='journalVouchers'&&
+     r.data.sourceType==='cheque_event'&&r.data.sourceId===id+':registration');
+   if(existing){
+     const posted=['posted','reversed'].includes(existing.data.status);
+     source.data.journalVoucherId=existing.id;source.data.accountingStatus=posted?'posted':'draft';
+     source.data.documentStatus=posted?'posted':'draft';
+     return {ok:true,voucherId:existing.id,status:existing.data.status,idempotent:true};
+   }
+   const q=source.data,companyId=String(q.companyId||''),contactId=String(q.contactId||'');
+   const inbound=['received','inbound'].includes(String(q.direction||'').toLowerCase());
+   const outbound=['paid','outbound'].includes(String(q.direction||'').toLowerCase());
+   if(!inbound&&!outbound)return {error:{message:'FINORA_CHEQUE_DIRECTION_INVALID',code:'P0001'}};
+   const amount=Number(q.amount||0);
+   if(!(amount>0))return {error:{message:'FINORA_CHEQUE_AMOUNT_INVALID',code:'P0001'}};
+   const code=inbound?{notes:'1114',control:'1102'}:{notes:'2111',control:'2101'};
+   const account=accountCode=>[...server.records.values()].find(r=>r.collection==='accounts'&&
+     r.data.code===accountCode&&r.data.companyId===companyId);
+   const notes=account(code.notes),control=account(code.control);
+   if(!notes||!control)return {error:{message:'FINORA_CHEQUE_ACCOUNT_MISSING',code:'P0001'}};
+   const type=[...server.records.values()].find(r=>r.collection==='dimensionTypes'&&
+     r.data.code==='COUNTERPARTY'&&r.data.companyId===companyId);
+   const value=server.records.get('dimensionValues|'+contactId);
+   if(!contactId||!type||!value||value.data.dimensionTypeId!==type.id)
+     return {error:{message:'FINORA_CHEQUE_CONTACT_DIMENSION_MISSING',code:'P0001'}};
+   const dims=[{dimensionTypeId:type.id,dimensionValueId:contactId}];
+   const lines=inbound
+     ?[{accountId:notes.id,debit:amount,credit:0,description:'ثبت چک — بدهکار',dimensions:[]},
+       {accountId:control.id,debit:0,credit:amount,description:'ثبت چک — بستانکار',dimensions:dims}]
+     :[{accountId:control.id,debit:amount,credit:0,description:'ثبت چک — بدهکار',dimensions:dims},
+       {accountId:notes.id,debit:0,credit:amount,description:'ثبت چک — بستانکار',dimensions:[]}];
+   const voucherId='JV-CHQ-'+id,number=String([...server.records.values()].filter(r=>r.collection==='journalVouchers').length+1);
+   server.records.set('journalVouchers|'+voucherId,{collection:'journalVouchers',id:voucherId,data:copy({
+     id:voucherId,companyId,fiscalYearId:q.fiscalYearId||'FY_QA',date:String(args.p_date||q.due_date||'1405/01/01'),
+     description:'ثبت چک '+id,reference:id,number,draftNumber:number,status:'draft',
+     voucherType:'cheque',sourceType:'cheque_event',sourceId:id+':registration',sourceVersion:1,
+     totalDebit:amount,totalCredit:amount})});
+   writeLines(server,{companyId,lines},voucherId);
+   source.data.journalVoucherId=voucherId;source.data.accountingStatus='draft';source.data.documentStatus='draft';
+   return {ok:true,voucherId,status:'draft',idempotent:false,direction:q.direction,amount};
+ });
+ await page.exposeFunction('qaF0ChequeRegistrationCalls',async()=>server.chequeRegistrationCalls);
  // قطعی‌سازی پیش‌نویس متصل: همان سند موقت posted می‌شود، سند دومی ساخته نمی‌شود.
  await page.exposeFunction('qaF0UpdateSource',async args=>{
    const ev=args.p_event||{};
@@ -108,6 +157,123 @@ async function installHarness(page,server){
    const src=server.records.get(sourceKey);
    if(src){src.data.journalVoucherId=voucherId;src.data.documentStatus='posted';src.data.accountingStatus='posted';}
    return {ok:true,edited:true,voucherId,status:'posted'};
+ });
+ // RPCهای گردش voucher در این شبیه‌ساز نیز server-authoritative هستند.
+ await page.exposeFunction('qaF0VoucherTransition',async args=>{
+   server.rpcCount++;
+   if(server.failNext){server.failNext=false;server.failCount++;return {error:{message:'Network unavailable — isolated QA failure',code:'QA_NETWORK'}};}
+   const id=String(args.p_voucher_id||''),action=String(args.p_action||''),reason=String(args.p_reason||'').trim();
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row)return {error:{message:'FINORA_VOUCHER_NOT_FOUND',code:'P0002'}};
+   const from=String(row.data.status||'');
+   const next={submit:'submitted',review:'reviewed',reject:'rejected',finalize:'posted',reverse:'reversed',return_to_draft:'draft'}[action];
+   const allowed={submit:['draft'],review:['submitted'],reject:['submitted','reviewed'],finalize:['reviewed'],reverse:['posted'],return_to_draft:['submitted','rejected']}[action]||[];
+   if(!next||!allowed.includes(from))return {error:{message:'FINORA_VOUCHER_TRANSITION_INVALID',code:'P0001'}};
+   if(action==='reverse'&&!reason)return {error:{message:'FINORA_REVERSAL_REASON_REQUIRED',code:'P0001'}};
+   const snapshot=copy(row.data);
+   if(action==='reverse'){
+     const originalLines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id);
+     const reversalId='RV-'+id+'-'+(server.voucherEvents.length+1);
+     const reversalNumber='RV-'+(server.voucherEvents.length+1);
+     server.records.set('journalVouchers|'+reversalId,{collection:'journalVouchers',id:reversalId,data:copy({
+       ...row.data,id:reversalId,number:reversalNumber,finalNumber:reversalNumber,status:'posted',
+       sourceType:'reversal',sourceId:id,sourceVersion:1,voucherType:'reversal',isReversal:true,
+       reversalOf:id,reversalReason:reason,postedAt:new Date().toISOString()
+     })});
+     originalLines.forEach((line,i)=>{
+       const lineId=reversalId+'-'+(i+1);
+       server.records.set('journalLines|'+lineId,{collection:'journalLines',id:lineId,data:copy({
+         ...line.data,id:lineId,voucherId:reversalId,lineNo:i+1,
+         debit:Number(line.data.credit||0),credit:Number(line.data.debit||0),
+         description:'برگشت: '+String(line.data.description||'')
+       })});
+       [...server.records.values()].filter(x=>x.collection==='journalLineDimensions'&&x.data.journalLineId===line.id)
+         .forEach((dimension,j)=>{
+           const dimId=lineId+'-D'+(j+1);
+           server.records.set('journalLineDimensions|'+dimId,{collection:'journalLineDimensions',id:dimId,data:copy({
+             ...dimension.data,id:dimId,voucherId:reversalId,journalLineId:lineId
+           })});
+         });
+     });
+     row.data.status='reversed';row.data.reversalVoucherId=reversalId;
+     row.data.reversedAt=new Date().toISOString();row.data.statusReason=reason;
+     server.voucherEvents.push({action,voucherId:id,reason,snapshot,reversalVoucherId:reversalId});
+     return {ok:true,from,to:'reversed',reversalVoucherId:reversalId};
+   }
+   row.data.status=next;row.data.statusChangedAt=new Date().toISOString();
+   if(row.data.sourceType==='cheque_event'&&String(row.data.sourceId||'').endsWith(':registration')){
+     const source=server.records.get('cheques|'+String(row.data.sourceId).split(':')[0]);
+     if(source){source.data.accountingStatus=action==='finalize'?'posted':'draft';
+       source.data.documentStatus=action==='finalize'?'posted':'draft';
+       if(action==='finalize')source.data.accountingPostedAt=new Date().toISOString();
+       else delete source.data.accountingPostedAt;}
+   }
+   if(action==='submit'){row.data.submittedBy='FINORA_F0_FIXTURE_ONLY';row.data.submittedAt=new Date().toISOString();}
+   if(action==='review'){row.data.reviewedBy='FINORA_F0_FIXTURE_ONLY';row.data.reviewedAt=new Date().toISOString();}
+   if(action==='reject'){row.data.statusReason=reason;row.data.rejectedBy='FINORA_F0_FIXTURE_ONLY';}
+   if(action==='return_to_draft'){['submittedBy','submittedAt','reviewedBy','reviewedAt','rejectedBy'].forEach(k=>delete row.data[k]);row.data.statusReason=reason;}
+   if(action==='finalize'){
+     row.data.finalizedBy='FINORA_F0_FIXTURE_ONLY';row.data.postedAt=new Date().toISOString();
+     row.data.finalNumber='F-'+(server.voucherEvents.length+1);row.data.number=row.data.finalNumber;
+   }
+   server.voucherEvents.push({action,voucherId:id,reason,snapshot});
+   return {ok:true,from,to:next,finalNumber:row.data.finalNumber||null};
+ });
+ await page.exposeFunction('qaF0ReturnVoucherToDraft',async args=>{
+   server.rpcCount++;
+   if(!server.testMode)return {error:{message:'FINORA_TEST_MODE_REQUIRED',code:'P0001'}};
+   const id=String(args.p_voucher_id||''),reason=String(args.p_reason||'').trim();
+   if(!reason)return {error:{message:'FINORA_REASON_REQUIRED',code:'P0001'}};
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row||row.data.status!=='posted')return {error:{message:'FINORA_VOUCHER_NOT_REOPENABLE',code:'P0001'}};
+   const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id).map(copy);
+   const snapshot={voucher:copy(row.data),lines};
+   row.data.status='draft';
+   ['finalNumber','postedAt','postedBy','finalizedBy','reviewedBy','reviewedAt','submittedBy','submittedAt'].forEach(k=>delete row.data[k]);
+   const sourceMap={sale:'invoices',purchase:'purchases',payment:'payments',receipt:'payments',expense:'expenses',income:'expenses'};
+   const source=sourceMap[row.data.sourceType]&&row.data.sourceId
+     ?server.records.get(sourceMap[row.data.sourceType]+'|'+row.data.sourceId):null;
+   if(source){source.data.accountingStatus='draft';source.data.documentStatus='draft';source.data.journalVoucherId=id;}
+   const snapshotBytes=JSON.stringify(snapshot).length;
+   server.voucherEvents.push({action:'return_to_draft',voucherId:id,reason,snapshot,snapshotBytes});
+   return {ok:true,voucherId:id,to:'draft',sourceReset:!!source,snapshotBytes};
+ });
+ await page.exposeFunction('qaF0DeleteDraftVoucher',async args=>{
+   server.rpcCount++;
+   const id=String(args.p_voucher_id||''),reason=String(args.p_reason||'').trim();
+   if(!reason)return {error:{message:'FINORA_REASON_REQUIRED',code:'P0001'}};
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row||!['draft','submitted','reviewed','rejected'].includes(row.data.status))
+     return {error:{message:'FINORA_VOUCHER_NOT_DELETABLE',code:'P0001'}};
+   const from=row.data.status;
+   const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id);
+   const dims=[...server.records.values()].filter(x=>x.collection==='journalLineDimensions'&&x.data.voucherId===id);
+   server.records.delete('journalVouchers|'+id);
+   lines.forEach(x=>server.records.delete('journalLines|'+x.id));
+   dims.forEach(x=>server.records.delete('journalLineDimensions|'+x.id));
+   server.voucherEvents.push({action:'delete',voucherId:id,from,reason});
+   return {ok:true,deleted:id,from,linesDeleted:lines.length};
+ });
+ await page.exposeFunction('qaF0DeleteVoucher',async args=>{
+   server.rpcCount++;
+   if(!server.testMode)return {error:{message:'FINORA_TEST_MODE_REQUIRED',code:'P0001'}};
+   const id=String(args.p_voucher_id||''),reason=String(args.p_reason||'').trim();
+   if(!reason)return {error:{message:'FINORA_REASON_REQUIRED',code:'P0001'}};
+   const row=server.records.get('journalVouchers|'+id);
+   if(!row||row.data.status!=='draft')return {error:{message:'FINORA_VOUCHER_NOT_DELETABLE',code:'P0001'}};
+   const lines=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===id).map(copy);
+   const dims=[...server.records.values()].filter(x=>x.collection==='journalLineDimensions'&&x.data.voucherId===id).map(copy);
+   const snapshot={voucher:copy(row.data),lines,dimensions:dims};
+   const sourceMap={sale:'invoices',purchase:'purchases',payment:'payments',receipt:'payments',expense:'expenses',income:'expenses'};
+   const source=sourceMap[row.data.sourceType]&&row.data.sourceId
+     ?server.records.get(sourceMap[row.data.sourceType]+'|'+row.data.sourceId):null;
+   server.records.delete('journalVouchers|'+id);
+   [...server.records.values()].filter(x=>(x.collection==='journalLines'||x.collection==='journalLineDimensions')&&x.data.voucherId===id)
+     .forEach(x=>server.records.delete(x.collection+'|'+x.id));
+   if(source){source.data.accountingStatus='draft';source.data.documentStatus='draft';source.data.journalVoucherId=null;}
+   const snapshotBytes=JSON.stringify(snapshot).length;
+   server.voucherEvents.push({action:'delete',voucherId:id,reason,snapshot,snapshotBytes});
+   return {ok:true,deleted:id,sourceReset:!!source,snapshotBytes};
  });
  await page.exposeFunction('qaF0Stock',async args=>{
    server.stockMoves=server.stockMoves||[];
@@ -155,6 +321,7 @@ async function authenticatedMockBrowser(page){
      // رعایت کند، وگرنه موتور ثبت پاسخ خالی می‌بیند.
      if(name==='finora_post_source_event'){const r=await window.qaF0PostSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name==='finora_post_event'){const r=await window.qaF0PostEvent(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_cheque_register_draft'){const r=await window.qaF0RegisterChequeDraft(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name==='finora_update_source_event'){const r=await window.qaF0UpdateSource(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      // قرارداد فروش اتمیک: گردش انبار و سند در یک درخواست. در این آزمون موجودی
      // همیشه کافی است؛ هدف، شمارش سند و یکتایی آن است.
@@ -173,6 +340,10 @@ async function authenticatedMockBrowser(page){
        if(r.error)return {data:null,error:r.error};
        return {data:Object.assign({},r,{ok:true,movements}),error:null};
      }
+     if(name==='finora_voucher_transition'){const r=await window.qaF0VoucherTransition(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_voucher_return_to_draft'){const r=await window.qaF0ReturnVoucherToDraft(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_voucher_delete'){const r=await window.qaF0DeleteDraftVoucher(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
+     if(name==='finora_voucher_direct_delete'){const r=await window.qaF0DeleteVoucher(args);return r.error?{data:null,error:r.error}:{data:r,error:null};}
      if(name!=='finora_sync_records')throw Error('Unexpected RPC '+name);
      const w=await window.qaF0Write(args);return {data:null,error:w.error||null};
    };
@@ -391,32 +562,41 @@ test('posted sale can be returned to an editable corrective draft; original vouc
  expect(persisted.drafts).toEqual(['posted']);
 });
 
-test('pilot manual journal correction permits draft edits, balanced repost and auditable cancellation',async({page})=>{
+test('pilot manual journal correction uses server transitions, balanced repost and auditable cancellation',async({page})=>{
  const server=fakeServer();await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  const first=await page.evaluate(()=>{
-  // فاز ۱: ساخت سند نیازمند عطف/موقت از سرور است؛ آزمون هر سه را صریح می‌دهد.
   const v=jeCreateDraft({number:'8801',refNumber:'8801',draftNumber:'8801',date:'1405/07/19',description:'ثبت آزمایشی',sourceType:'manual',
    lines:[{accountId:'A_CASH',debit:1000,credit:0},{accountId:'A_REV',debit:0,credit:1000}]});
-  // شمارهٔ قطعی از سرور می‌آید، نه از max+1 محلی (آن مسیر برداشته شد).
-  // هارنس، پاسخ سرور را همان‌جوری که سرور می‌داد فراهم می‌کند.
-  datastore.voucherFinalPreview='9001';
-  jePost(v.id);return v.id;
+  return v.id;
  });
- await expect.poll(()=>[...server.records.values()].filter(r=>r.collection==='journalVouchers').length,{timeout:13000}).toBe(1);
+ // Submit immediately after local draft creation: the UI must flush the
+ // debounced datastore write before the server-authoritative transition RPC.
+ await page.evaluate(async id=>{
+  if(!await jePostUi(id))throw new Error('submit RPC failed');
+  if(!await jeReviewUi(id))throw new Error('review RPC failed');
+  if(!await jeFinalizeUi(id))throw new Error('finalize RPC failed');
+ },first);
  const oldLineData=[...server.records.values()].filter(x=>x.collection==='journalLines'&&x.data.voucherId===first).map(copy);
- const ids=await page.evaluate(id=>{
-  const out=jeReturnPostedToDraft(id,'اشتباه مبلغ آزمایشی','1405/07/19');
-  return {draft:out.draft.id,reversal:out.reversal.id,old:out.original.id};
+ const ids=await page.evaluate(async id=>{
+  if(!await jeTransitionUi(id,'reverse','اشتباه مبلغ آزمایشی'))throw new Error('reverse RPC failed');
+  const reversal=getMyJournalVouchers().find(x=>x.reversalOf===id);
+  if(!reversal)throw new Error('server reversal voucher missing after refresh');
+  const draft=jeCopyVoucherToDraft(id);
+  draft.correctionOfVoucherId=id;draft.correctionReversalId=reversal.id;draft.correctionReason='اشتباه مبلغ آزمایشی';
+  saveDatastore();
+  return {draft:draft.id,reversal:reversal.id,old:id};
  },first);
  await page.evaluate(id=>jeUpdateDraft(id,{date:'1405/07/19',description:'اصلاح مبلغ به ۲۰۰۰',
   lines:[{accountId:'A_CASH',debit:2000,credit:0},{accountId:'A_REV',debit:0,credit:2000}]}),ids.draft);
- const details=await page.evaluate(({draft,old})=>{
-  datastore.voucherFinalPreview='9002';
-  jePost(draft);return {old:getMyJournalVouchers().find(x=>x.id===old).status,new:getMyJournalVouchers().find(x=>x.id===draft).status,trial:jeTrialBalance()};
+ const details=await page.evaluate(async({draft,old})=>{
+  if(!await jePostUi(draft))throw new Error('corrective draft submit RPC failed');
+  if(!await jeReviewUi(draft))throw new Error('corrective draft review RPC failed');
+  if(!await jeFinalizeUi(draft))throw new Error('corrective draft finalize RPC failed');
+  return {old:getMyJournalVouchers().find(x=>x.id===old).status,new:getMyJournalVouchers().find(x=>x.id===draft).status,trial:jeTrialBalance()};
  },ids);
  expect(details.old).toBe('reversed');expect(details.new).toBe('posted');
  expect(details.trial.find(x=>x.accountId==='A_CASH').balance).toBe(2000);
- await page.evaluate(id=>jeCancelPostedManual(id,'ابطال بعد از تست','1405/07/19'),ids.draft);
+ await page.evaluate(async id=>{if(!await jeTransitionUi(id,'reverse','ابطال پس از آزمون'))throw new Error('cancellation RPC failed');},ids.draft);
  await expect.poll(()=>[...server.records.values()].filter(x=>x.collection==='journalVouchers').length,{timeout:13000}).toBe(4);
  const final=await page.evaluate(()=>jeTrialBalance());
  expect(final.reduce((sum,row)=>sum+row.debit-row.credit,0)).toBe(0);
@@ -425,8 +605,185 @@ test('pilot manual journal correction permits draft edits, balanced repost and a
  const rows=[...server.records.values()].filter(x=>x.collection==='journalVouchers');
  expect(rows.find(x=>x.id===first).data.status).toBe('reversed');
  expect(rows.find(x=>x.id===ids.draft).data.status).toBe('reversed');
+ expect(server.voucherEvents.map(x=>x.action)).toEqual(['submit','review','finalize','reverse','submit','review','finalize','reverse']);
  await page.reload({waitUntil:'domcontentloaded'});await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
  expect(await page.evaluate(()=>jeTrialBalance().find(x=>x.accountId==='A_CASH').balance)).toBe(0);
+});
+test('journal lifecycle fails closed when the server transition bridge is absent',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-FAIL-CLOSED',{collection:'journalVouchers',id:'JV-FAIL-CLOSED',data:{
+  id:'JV-FAIL-CLOSED',companyId:'QA_CO',status:'draft',sourceType:'manual',sourceId:'',ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
+ await page.evaluate(()=>{window.jeServerTransition=undefined;});
+ const result=await page.evaluate(async()=>await jeSubmitUi('JV-FAIL-CLOSED'));
+ expect(result).toBe(false);
+ expect(server.records.get('journalVouchers|JV-FAIL-CLOSED').data.status).toBe('draft');
+ expect(server.rpcCount).toBe(0);
+ expect(await page.evaluate(()=>getMyJournalVouchers().find(x=>x.id==='JV-FAIL-CLOSED').status)).toBe('draft');
+});
+
+test('journal lifecycle blocks transition when pending draft sync fails',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-SYNC-FAIL',{collection:'journalVouchers',id:'JV-SYNC-FAIL',data:{
+  id:'JV-SYNC-FAIL',companyId:'QA_CO',status:'draft',sourceType:'manual',sourceId:'',ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{
+  syncPending=true;syncRunning=false;syncLastError=null;
+  runSync=async()=>{syncPending=false;syncLastError=new Error('QA sync denied');return false;};
+ });
+ const result=await page.evaluate(async()=>await jeSubmitUi('JV-SYNC-FAIL'));
+ expect(result).toBe(false);
+ expect(server.rpcCount).toBe(0);
+ expect(server.records.get('journalVouchers|JV-SYNC-FAIL').data.status).toBe('draft');
+});
+
+test('journal transition aborts when organization changes during pending-write flush',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-ORG-SWITCH',{collection:'journalVouchers',id:'JV-ORG-SWITCH',data:{
+  id:'JV-ORG-SWITCH',companyId:'QA_CO',fiscalYearId:'FY_QA',status:'draft',sourceType:'manual',sourceId:'',
+  ownerUserId:'FINORA_F0_FIXTURE_ONLY',createdBy:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ const observed=await page.evaluate(async()=>{
+  const oldFlush=window.jeFlushPendingWrites;
+  window.__contextAlert='';
+  window.alert=(message)=>{window.__contextAlert=String(message);};
+  currentUser.organizationId='QA_ORG';
+  window.jeFlushPendingWrites=async()=>{currentUser.organizationId='QA_OTHER';return true;};
+  try{
+   const result=await jeSubmitUi('JV-ORG-SWITCH');
+   return {result,org:currentUser.organizationId,alert:window.__contextAlert};
+  }finally{window.jeFlushPendingWrites=oldFlush;}
+ });
+ expect(observed.result).toBe(false);
+ expect(observed.org).toBe('QA_OTHER');
+ expect(observed.alert).toMatch(/سازمان فعال/);
+ expect(server.rpcCount).toBe(0);
+ expect(server.records.get('journalVouchers|JV-ORG-SWITCH').data.status).toBe('draft');
+});
+
+test('organization-scoped runSync reports success when server accepts pending writes',async({page})=>{
+ const server=fakeServer();
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ const observed=await page.evaluate(async()=>{
+  currentUser.organizationId='QA_ORG';
+  syncPending=true;syncRunning=false;syncLastError=null;
+  if(typeof syncTimer!=='undefined')clearTimeout(syncTimer);
+  const oldCompute=computeDiff,oldRpc=sb.rpc;
+  let computeCalls=0,syncCalls=0,syncOrgId=null;
+  computeDiff=()=>++computeCalls===1
+   ? {up:[{coll:'contacts',id:'QA_CONTACT',key:'contacts|QA_CONTACT',s:'server-accepted',payload:{id:'QA_CONTACT'}}],del:[]}
+   : {up:[],del:[]};
+  sb.rpc=async(name,args)=>{
+   if(name==='finora_sync_records'){syncCalls++;syncOrgId=args.p_organization_id;return {data:{ok:true},error:null};}
+   return oldRpc(name,args);
+  };
+  try{
+   await jeFlushPendingWrites(1200);
+   return {ok:true,syncCalls,syncOrgId,syncPending,error:String(syncLastError||'')};
+  }catch(error){
+   return {ok:false,syncCalls,syncPending,error:String(error?.message||error)};
+  }finally{computeDiff=oldCompute;sb.rpc=oldRpc;}
+ });
+ expect(observed).toMatchObject({ok:true,syncCalls:1,syncOrgId:'QA_ORG',syncPending:false,error:''});
+});
+
+test('rejected voucher returns to draft through the transition RPC',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-WITHDRAW',{collection:'journalVouchers',id:'JV-WITHDRAW',data:{
+  id:'JV-WITHDRAW',companyId:'QA_CO',status:'rejected',sourceType:'manual',sourceId:'',
+  ownerUserId:'FINORA_F0_FIXTURE_ONLY',statusReason:'نیازمند اصلاح'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{window.prompt=()=>'اصلاح مورد درخواست بازبین';});
+ const result=await page.evaluate(async()=>await jeReturnRejectedToDraftUi('JV-WITHDRAW'));
+ expect(result).toBe(true);
+ expect(server.records.get('journalVouchers|JV-WITHDRAW').data.status).toBe('draft');
+ expect(server.voucherEvents.map(x=>x.action)).toEqual(['return_to_draft']);
+ expect(await page.evaluate(()=>getMyJournalVouchers().find(x=>x.id==='JV-WITHDRAW').status)).toBe('draft');
+});
+
+test('test-mode voucher reopen uses the server snapshot and resets the linked source status',async({page})=>{
+ const server=fakeServer();server.testMode=true;
+ server.records.set('journalVouchers|JV-REOPEN',{collection:'journalVouchers',id:'JV-REOPEN',data:{
+  id:'JV-REOPEN',companyId:'QA_CO',status:'posted',sourceType:'payment',sourceId:'PAY-REOPEN',
+  finalNumber:'F-REOPEN',ownerUserId:'FINORA_F0_FIXTURE_ONLY'
+ }});
+ server.records.set('payments|PAY-REOPEN',{collection:'payments',id:'PAY-REOPEN',data:{
+  id:'PAY-REOPEN',companyId:'QA_CO',accountingStatus:'posted',documentStatus:'posted',journalVoucherId:'JV-REOPEN'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{window.finoraTestModeState=async()=>({known:true,enabled:true});window.prompt=()=>'بازگشایی آزمایشی';window.confirm=()=>true;});
+ const result=await page.evaluate(async()=>await jeReturnToDraftUi('JV-REOPEN'));
+ expect(result).toBe(true);
+ expect(server.records.get('journalVouchers|JV-REOPEN').data.status).toBe('draft');
+ expect(server.records.get('payments|PAY-REOPEN').data.accountingStatus).toBe('draft');
+ expect(server.records.get('payments|PAY-REOPEN').data.documentStatus).toBe('draft');
+ expect(server.voucherEvents).toHaveLength(1);
+ expect(server.voucherEvents[0].snapshotBytes).toBeGreaterThan(0);
+});
+
+test('ordinary draft deletion uses the audited pre-posting RPC without requiring test mode',async({page})=>{
+ const server=fakeServer();
+ server.records.set('journalVouchers|JV-DELETE',{collection:'journalVouchers',id:'JV-DELETE',data:{
+  id:'JV-DELETE',companyId:'QA_CO',status:'draft',sourceType:'manual',sourceId:'',
+  createdBy:USER,ownerUserId:USER
+ }});
+ server.records.set('journalLines|JL-DELETE',{collection:'journalLines',id:'JL-DELETE',data:{
+  id:'JL-DELETE',voucherId:'JV-DELETE',accountId:'A_CASH',debit:100,credit:0
+ }});
+ server.records.set('journalLineDimensions|JD-DELETE',{collection:'journalLineDimensions',id:'JD-DELETE',data:{
+  id:'JD-DELETE',voucherId:'JV-DELETE',journalLineId:'JL-DELETE',dimensionType:'counterparty',dimensionId:'QA_CONTACT'
+ }});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>{
+  window.prompt=()=>'حذف پیش‌نویس';window.confirm=()=>true;
+  window.__deleteFlushCalls=0;
+  window.jeFlushPendingWrites=async()=>{window.__deleteFlushCalls++;return true;};
+ });
+ const result=await page.evaluate(async()=>await jeDeleteUi('JV-DELETE'));
+ expect(result).toBe(true);
+ expect(await page.evaluate(()=>window.__deleteFlushCalls)).toBe(1);
+ expect(server.records.has('journalVouchers|JV-DELETE')).toBe(false);
+ expect(server.records.has('journalLines|JL-DELETE')).toBe(false);
+ expect(server.records.has('journalLineDimensions|JD-DELETE')).toBe(false);
+ expect(server.voucherEvents).toHaveLength(1);
+ expect(server.voucherEvents[0].action).toBe('delete');
+ expect(server.voucherEvents[0].reason).toBe('حذف پیش‌نویس');
+});
+
+
+test('source-linked vouchers stay in their source module and cannot be deleted from the manual journal queue',async({page})=>{
+ const server=fakeServer();
+ const voucher=(id,status,sourceType,sourceId)=>({id,companyId:'QA_CO',fiscalYearId:'FY_QA',status,
+  sourceType,sourceId,number:id,description:id,totalDebit:100,totalCredit:100,ownerUserId:USER,createdBy:USER});
+ for(const v of [
+  voucher('JV-MANUAL-DRAFT','draft','manual',''),
+  voucher('JV-SOURCE-DRAFT','draft','sale','INV-SOURCE'),
+  voucher('JV-MANUAL-SUBMITTED','submitted','manual',''),
+  voucher('JV-SOURCE-SUBMITTED','submitted','sale','INV-SOURCE-2'),
+  {...voucher('JV-INVALID-REVERSAL','draft','reversal','JV-ORIGINAL'),voucherType:'manual',isReversal:true}
+ ])server.records.set('journalVouchers|'+v.id,{collection:'journalVouchers',id:v.id,data:copy(v)});
+ await installServerlessInit(page);await installHarness(page,server);await authenticatedMockBrowser(page);await declareServerlessNumbering(page);
+ await page.evaluate(()=>{window.alert=()=>{};renderJournal();switchView('view-journal');});
+ const sourceRow=page.locator('#je-vouchers tr[data-voucher="JV-SOURCE-DRAFT"]');
+ await expect(sourceRow).toContainText('مدیریت از ماژول سند منبع');
+ await expect(sourceRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(0);
+ await expect(sourceRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(0);
+ const invalidReversalRow=page.locator('#je-vouchers tr[data-voucher="JV-INVALID-REVERSAL"]');
+ await expect(invalidReversalRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(0);
+ await expect(invalidReversalRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(0);
+ const manualRow=page.locator('#je-vouchers tr[data-voucher="JV-MANUAL-DRAFT"]');
+ await expect(manualRow.getByRole('button',{name:'ارسال برای بازبینی'})).toHaveCount(1);
+ await expect(manualRow.getByRole('button',{name:'حذف موقت'})).toHaveCount(1);
+ await expect(page.locator('#je-review-queue')).not.toContainText('JV-SOURCE-SUBMITTED');
+ await expect(page.locator('#je-review-queue')).toContainText('JV-MANUAL-SUBMITTED');
+ const before=server.rpcCount;
+ const blocked=await page.evaluate(async()=>await jeDeleteUi('JV-SOURCE-DRAFT'));
+ expect(blocked).toBe(false);
+ expect(server.rpcCount).toBe(before);
 });
 
 test('pilot cancellation preserves posted invoice record while only unposted drafts can be deleted',async({page})=>{
@@ -1051,4 +1408,90 @@ test('registered issued cheque reduces payable in with-drafts before finalizatio
  expect(after.listNet).toBe(-400);expect(after.operationalNet).toBe(-400);
  expect(after.withDrafts).toBe(-400);expect(after.final).toBe(-400);
  expect(after.draftCheques).toBe(0);
+});
+
+
+// Exercise the actual registration form, not a preconstructed cheque/voucher.
+for(const direction of ['outbound','inbound'])test('cheque form creates one balanced temporary voucher and rejects repeated Sayad '+direction,async({page})=>{
+ const server=fakeServer();
+ for(const [id,code,title,role] of [['QA_NR','1114','اسناد دریافتنی','receivable_notes'],['QA_NP','2111','اسناد پرداختنی','payable_notes']])
+  server.records.set('accounts|'+id,{collection:'accounts',id,data:{ownerUserId:USER,companyId:'QA_CO',code,title,systemRole:role,active:true,postingAllowed:true}});
+ // The cheque control accounts used by jeRegisterChequeDraft must also be
+ // visible in the selected QA company; fakeServer's generic seed omits scope.
+ for(const id of ['A_AR','A_AP']){
+  const row=server.records.get('accounts|'+id);
+  row.data.ownerUserId=USER;row.data.companyId='QA_CO';
+ }
+ // Opening balance is a posted invoice/purchase with a real counterparty dimension.
+ const inbound=direction==='inbound',baseId=inbound?'BASE-SALE-CHQ':'BASE-PUR-CHQ';
+ server.records.set('journalVouchers|'+baseId,{collection:'journalVouchers',id:baseId,data:copy({
+  id:baseId,companyId:'QA_CO',fiscalYearId:'FY_QA',status:'posted',
+  sourceType:inbound?'sale':'purchase',sourceId:inbound?'INV-BASE-CHQ':'PUR-BASE-CHQ',
+  voucherType:inbound?'sale':'purchase',number:'BASE',totalDebit:500,totalCredit:500})});
+ const baseLineId=baseId+'-L1';
+ server.records.set('journalLines|'+baseLineId,{collection:'journalLines',id:baseLineId,data:copy({
+  id:baseLineId,voucherId:baseId,companyId:'QA_CO',accountId:inbound?'A_AR':'A_AP',
+  debit:inbound?500:0,credit:inbound?0:500,lineNo:1,description:'ماندهٔ افتتاحی آزمون'})});
+ server.records.set('journalLineDimensions|'+baseLineId+'-D1',{collection:'journalLineDimensions',id:baseLineId+'-D1',data:copy({
+  id:baseLineId+'-D1',voucherId:baseId,journalLineId:baseLineId,companyId:'QA_CO',
+  dimensionTypeId:'DT_CP_QA',dimensionValueId:'QA_CONTACT'})});
+ await installHarness(page,server);await authenticatedMockBrowser(page);
+ await page.evaluate(()=>switchView('view-cheques'));
+ const fill=async()=>{
+  await page.locator('#chq-direction-input').selectOption(direction);
+  const combo=page.locator('.finora-combobox').filter({has:page.locator('#chq-contact-select')});
+  await combo.locator('.finora-combobox-input').fill('خریدار');
+  await combo.locator('.finora-combobox-option[data-value="QA_CONTACT"]').click();
+  await expect(page.locator('#chq-contact-select')).toHaveValue('QA_CONTACT');
+  await page.locator('#chq-sayad-input').fill('1234567890123456');
+  await page.locator('#chq-bank-input').fill('QA Bank');
+  await page.locator('#chq-amount-input').fill('100');
+  await page.locator('#chq-due-input').fill('1405/12/20');
+ };
+ const read=()=>page.evaluate(()=>{
+  const cheques=getMyCheques().filter(q=>q.sayad_id==='1234567890123456');
+  const vouchers=getMyJournalVouchers().filter(v=>v.sourceType==='cheque_event'&&cheques.some(q=>v.sourceId===q.id+':registration'));
+  const lines=getMyJournalLines().filter(l=>vouchers.some(v=>v.id===l.voucherId));
+  return {cheques:cheques.length,vouchers:vouchers.length,status:vouchers[0]?.status,linked:!!vouchers[0]?.id&&cheques[0]?.journalVoucherId===vouchers[0]?.id,
+   debit:lines.reduce((s,l)=>s+Number(l.debit||0),0),credit:lines.reduce((s,l)=>s+Number(l.credit||0),0),error:window.__finoraChequeDraftError||''};
+ });
+ await fill();await page.locator('#cheque-save-btn').click();
+ await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'draft',linked:true,debit:100,credit:100,error:''});
+ expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
+ const voucherId=await page.evaluate(()=>getMyJournalVouchers().find(v=>v.sourceType==='cheque_event'&&String(v.sourceId||'').endsWith(':registration'))?.id);
+ await page.evaluate(()=>{renderContacts();openContactLedger('QA_CONTACT')});
+ const before=await page.evaluate(()=>{
+  const ledger=document.querySelector('#finora-drill-body [data-cp-ledger]');
+  return {withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),
+   draftCheques:Number(ledger?.dataset.draftCheques),draftChequeEffect:Number(ledger?.dataset.draftChequeEffect)};
+ });
+ expect(before.withDrafts).toBe(direction==='inbound'?400:-400);
+ expect(before.final).toBe(direction==='inbound'?500:-500);
+ expect(before.draftCheques).toBe(1);
+ expect(before.draftChequeEffect).toBe(direction==='inbound'?-100:100);
+ await page.evaluate(()=>{closeFinoraDrill();switchView('view-journal');renderJournal()});
+ expect(await page.evaluate(id=>jeWorkflowManagedVoucher(getMyJournalVouchers().find(v=>v.id===id)),voucherId)).toBe(true);
+ await expect(page.locator('#je-vouchers')).toContainText('ثبت چک');
+ await page.evaluate(async id=>{if(!await jeSubmitUi(id))throw new Error('cheque submit UI failed')},voucherId);
+ await expect(page.locator('#je-review-queue')).toContainText('ثبت چک');
+ await page.evaluate(async id=>{if(!await jeReviewUi(id))throw new Error('cheque review UI failed')},voucherId);
+ await expect(page.locator('#je-finalize-queue')).toContainText('ثبت چک');
+ await page.evaluate(async id=>{if(!await jeFinalizeUi(id))throw new Error('cheque finalize UI failed')},voucherId);
+ await page.evaluate(()=>{switchView('view-contacts');renderContacts();openContactLedger('QA_CONTACT')});
+ const after=await page.evaluate(()=>{
+  const ledger=document.querySelector('#finora-drill-body [data-cp-ledger]');
+  const cheque=getMyCheques().find(q=>q.sayad_id==='1234567890123456');
+  return {withDrafts:Number(ledger?.dataset.withDrafts),final:Number(ledger?.dataset.final),
+   draftCheques:Number(ledger?.dataset.draftCheques),accountingStatus:cheque?.accountingStatus,
+   documentStatus:cheque?.documentStatus};
+ });
+ expect(after.withDrafts).toBe(direction==='inbound'?400:-400);
+ expect(after.final).toBe(direction==='inbound'?400:-400);
+ expect(after.draftCheques).toBe(0);
+ expect(after.accountingStatus).toBe('posted');expect(after.documentStatus).toBe('posted');
+ await page.evaluate(()=>{closeFinoraDrill();switchView('view-cheques')});
+ await fill();await page.locator('#cheque-save-btn').click();
+ await expect.poll(read).toEqual({cheques:1,vouchers:1,status:'posted',linked:true,debit:100,credit:100,error:''});
+ expect(await page.evaluate(()=>window.qaF0ChequeRegistrationCalls())).toBe(1);
+ expect(await page.evaluate(()=>window.__f0Alerts.some(x=>x.includes('شناسهٔ صیادی تکراری')))).toBe(true);
 });

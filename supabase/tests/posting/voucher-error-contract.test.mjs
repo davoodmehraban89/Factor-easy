@@ -37,6 +37,7 @@ const CONTRACT = [
   'FINORA_VOUCHER_BORN_POSTED',
   'FINORA_VOUCHER_NOT_FOUND',
   'FINORA_VOUCHER_NOT_DRAFT',
+  'FINORA_VOUCHER_NOT_DELETABLE',
   'FINORA_REVERSAL_REASON_REQUIRED',
   'FINORA_AUTH_REQUIRED',
   'FINORA_OPERATION_INVALID',
@@ -60,6 +61,7 @@ await installOrganizationSchema(db);
 await db.exec(M('20261212120000_finora_voucher_numbering.sql'));
 await db.exec(M('20261212130000_finora_voucher_number_backfill.sql'));
 await db.exec(M('20261212140000_finora_voucher_lifecycle.sql'));
+await db.exec(M('20261213110000_finora_voucher_review_finalize.sql'));
 for (const u of [OWNER, OUTSIDER]) {
   await db.query(`insert into public.profiles(id,username,role) values($1,'u','user') on conflict (id) do nothing`, [u]);
   await db.query(`insert into public.organizations(id,name,status,owner_user_id)
@@ -97,6 +99,7 @@ await err(() => db.query(`select public.finora_voucher_assign_numbers('NO-SUCH')
 await as(OWNER);
 await putVoucher('VE-POSTED', {status: 'posted', isReversal: true, reversalOf: 'X'});
 await err(() => db.query(`select public.finora_voucher_delete_draft('VE-POSTED', null)`));
+await err(() => db.query(`select public.finora_voucher_delete('VE-POSTED', null)`));
 
 // ---- ۶) VOUCHER_BORN_POSTED — درج سند posted
 await err(() => putVoucher('VE-BORN', {status: 'posted'}));
@@ -119,11 +122,11 @@ await err(() => db.query(`select public.finora_voucher_transition('VE1','telepor
 // بیرونی) باقی می‌ماند و آزمون به‌جای قراردادِ مورد نظر، CAPABILITY می‌گیرد —
 // همین یک‌بار آزمون را گمراه کرد.
 
-// ---- ۹) TRANSITION_INVALID — پرش وضعیت (submitted → posted)
+// ---- ۹) TRANSITION_INVALID — ارسال دوبارهٔ سند قطعی (posted → submitted)
 await as(OWNER);
 await putVoucher('VE2');
-await db.query(`update public.records set data = data || '{"status":"submitted"}'::jsonb where id='VE2'`);
-await err(() => db.query(`select public.finora_voucher_transition('VE2','finalize','دلیل')`));
+await db.query(`update public.records set data = data || '{"status":"posted"}'::jsonb where id='VE2'`);
+await err(() => db.query(`select public.finora_voucher_transition('VE2','submit',null)`));
 
 // ---- ۱۰) REVIEW_REQUIRED — قطعی‌سازی سند بازبینی‌نشده توسط قطعی‌کنندهٔ جدا
 // نکتهٔ کشف‌شده: اگر قطعی‌کننده خودِ تهیه‌کننده باشد، SoD **اول** می‌گیرد
@@ -138,9 +141,10 @@ await as(OUTSIDER);
 await err(() => db.query(`select public.finora_voucher_transition('VE3','finalize','دلیل')`));
 
 // ---- ۱۱) REVERSAL_REASON_REQUIRED — برگشت بدون دلیل
+await putVoucher('VE6', {createdBy: OUTSIDER});
+await db.query(`update public.records set data = data || '{"status":"posted"}'::jsonb where id='VE6'`);
 await as(OWNER);
-await db.query(`update public.records set data = data || '{"status":"posted"}'::jsonb where id='VE3'`);
-await err(() => db.query(`select public.finora_voucher_transition('VE3','reverse','')`));
+await err(() => db.query(`select public.finora_voucher_transition('VE6','reverse','')`));
 
 // ---- ۱۱ب) ORGANIZATION_MEMBERSHIP_REQUIRED — کاربر بیرون از سازمان
 // OUTSIDER تا اینجا عضو ORG بود (برای دیدن کدهای مجوز و SoD). عضویتش حذف

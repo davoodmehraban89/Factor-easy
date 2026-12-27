@@ -30,7 +30,7 @@ export async function setSession(db, { uid, license = 'on' }) {
 }
 
 // اسکیمای پایهٔ records دقیقاً مطابق مخزن (جدول + محدودیت collection فعلی + owner_id/updated_at)
-export async function installRecordsSchema(db) {
+export async function installRecordsSchema(db, {legacyOwnerKey = false} = {}) {
   await db.exec(`
     create table if not exists public.records (
       owner_id uuid not null default auth.uid(),
@@ -38,8 +38,9 @@ export async function installRecordsSchema(db) {
       id text not null check (id ~ '^[A-Za-z0-9_-]{1,64}$'),
       data jsonb not null check (octet_length(data::text) < 1000000),
       updated_at timestamptz not null default now(),
-      organization_id uuid,
-      primary key (owner_id, collection, id)
+      -- Test-only default for legacy fixtures; Production requires an explicit organization_id.
+      organization_id uuid not null default '00000000-0000-4000-8000-000000000000',
+      primary key (${legacyOwnerKey ? 'owner_id, collection, id' : 'organization_id, collection, id'})
     );
 
     -- همان فهرست collectionهای آخرین مهاجرت مخزن (20260930025546)
@@ -169,10 +170,10 @@ create table if not exists public.organization_member_roles (
   role_id text not null, active boolean default true
 );
     create or replace function private.current_organization_ids() returns setof uuid
-    language sql stable security definer set search_path = '' as $$
+    language sql stable security definer set search_path = '' as $orgids$
       select m.organization_id from public.organization_members m
        where m.user_id = (select auth.uid()) and m.status = 'active'
-    $$;
+    $orgids$;
     create or replace function private.default_organization_id() returns uuid
     language sql stable security definer set search_path = '' as $$
       select m.organization_id from public.organization_members m
@@ -180,9 +181,19 @@ create table if not exists public.organization_member_roles (
        order by m.created_at, m.organization_id limit 1
     $$;
     create or replace function private.my_organization_ids() returns setof uuid
-    language sql stable security definer set search_path = '' as $$
+    language sql stable security definer set search_path = '' as $pgcompat$
       select m.organization_id from public.organization_members m
        where m.user_id = (select auth.uid()) and m.status = 'active'
-    $$;
+    $pgcompat$;
+    -- Test-only entitlement shim: active module writes follow the session
+    -- license flag; production uses the real organization license row.
+    create or replace function private.organization_has_module_entitlement(
+      p_organization_id uuid,p_module_key text,p_require_active boolean default false)
+    returns boolean language sql stable security definer set search_path = '' as $entitlement$
+      select not coalesce(p_require_active,false) or public.has_active_license()
+    $entitlement$;
   `);
+  // Match Production: records created after the active membership exists inherit
+  // the caller's default organization instead of the legacy zero-UUID fixture.
+  await db.exec(`alter table public.records alter column organization_id set default private.default_organization_id();`);
 }

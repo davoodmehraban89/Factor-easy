@@ -38,12 +38,61 @@ function makeSandbox() {
     settings: {default_company_id: CO, default_currency: 'IRR'},
   };
   const saved = {n: 0};
+  // سرورِ آزمون جدا از datastore مرورگر: RPC روی این مخزن دوردست می‌نویسد
+  // و فقط pullAll اجازه دارد snapshot را به کلاینت برگرداند.
+  const remote = {vouchers: [], lines: [], dimensions: [], rules: []};
+  let remoteSequence = 0;
   const sandbox = {
     console: {log() {}, warn() {}, error() {}},
     datastore: store,
     currentUser: {id: U, username: 'u'},
     requireWrite: () => true,
     saveDatastore: () => { saved.n++; },
+    runSync: async () => true,
+    FinoraPostingEngine: {
+      registerChequeDraft: async (chequeId) => {
+        const cheque = store.cheques.find(x => x.id === chequeId);
+        if (!cheque) throw new Error('cheque missing');
+        const prior = remote.vouchers.find(v => v.sourceType === 'cheque_event'
+          && v.sourceId === chequeId + ':registration');
+        if (prior) return {voucherId: prior.id, idempotent: true};
+        const incoming = ['inbound','received'].includes(cheque.direction);
+        const note = store.accounts.find(a => a.code === (incoming ? '1114' : '2111'));
+        const control = store.accounts.find(a => a.code === (incoming ? '1102' : '2101'));
+        if (!note || !control) throw new Error('حساب اسناد دریافتنی/پرداختنی تعریف نشده است.');
+        const id = 'REMOTE-V-' + (++remoteSequence);
+        const amount = Number(cheque.amount);
+        const voucher = {id, ownerUserId: U, companyId: CO, fiscalYearId: FY,
+          status: 'draft', sourceType: 'cheque_event', sourceId: chequeId + ':registration',
+          date: cheque.date, issueDate: cheque.date, totalDebit: amount, totalCredit: amount};
+        const noteLine = {ownerUserId: U, companyId: CO, id: id + '-L1', voucherId: id, accountId: note.id,
+          debit: incoming ? amount : 0, credit: incoming ? 0 : amount};
+        const controlLine = {ownerUserId: U, companyId: CO, id: id + '-L2', voucherId: id, accountId: control.id,
+          debit: incoming ? 0 : amount, credit: incoming ? amount : 0};
+        remote.vouchers.push(voucher);
+        remote.lines.push(noteLine, controlLine);
+        if (cheque.contactId) {
+          const type = store.dimensionTypes.find(t => t.code === 'COUNTERPARTY');
+          if (type) {
+            remote.dimensions.push({ownerUserId: U, companyId: CO, id: id + '-D1', voucherId: id,
+              journalLineId: controlLine.id, dimensionTypeId: type.id,
+              dimensionValueId: cheque.contactId});
+            remote.rules.push({ownerUserId: U, companyId: CO, id: id + '-R1', accountId: control.id,
+              dimensionTypeId: type.id});
+          }
+        }
+        remote.cheques = remote.cheques || {};
+        remote.cheques[chequeId] = {...cheque, journalVoucherId: id, accountingStatus: 'draft'};
+        return {voucherId: id, idempotent: false};
+      },
+    },
+    pullAll: async () => {
+      store.journalVouchers = remote.vouchers.map(v => ({...v}));
+      store.journalLines = remote.lines.map(v => ({...v}));
+      store.journalLineDimensions = remote.dimensions.map(v => ({...v}));
+      store.accountDimensionRules = remote.rules.map(v => ({...v}));
+      store.cheques = store.cheques.map(q => remote.cheques?.[q.id] ? {...q, ...remote.cheques[q.id]} : q);
+    },
     getMyCompanies: () => store.companies,
     getMyFiscalYears: () => store.fiscalYears,
     getMyAccounts: () => store.accounts,
@@ -113,7 +162,7 @@ const chqIn = {id: 'CHQ-IN', ownerUserId: U, companyId: CO, direction: 'inbound'
   date: '1405/02/01', status: 'registered'};
 s1.datastore.cheques.push(chqIn);
 let vIn = null, inErr = '';
-try { vIn = s1.jeRegisterChequeDraft(chqIn); } catch (e) { inErr = String(e.message || e); }
+try { vIn = await s1.jeRegisterChequeDraft(chqIn); } catch (e) { inErr = String(e.message || e); }
 check('CL-REG-01', 'ثبت چک دریافتی سند می‌سازد و سند موقت است',
   !!vIn && vIn.status === 'draft' && vIn.sourceType === 'cheque_event'
   && vIn.sourceId === 'CHQ-IN:registration',
@@ -139,7 +188,7 @@ check('CL-REG-03a', 'قاعدهٔ بُعد هم فقط برای حساب کنت�
   JSON.stringify(chequeDimensionRules.map(r => r.accountId)));
 
 // ---------- ۲) idempotency ----------
-const again = s1.jeRegisterChequeDraft(chqIn);
+const again = await s1.jeRegisterChequeDraft(chqIn);
 check('CL-REG-04', 'ثبت دوبارهٔ همان چک سند دوم نمی‌سازد (idempotent)',
   again.id === vIn.id && s1.datastore.journalVouchers.length === 1,
   `vouchers=${s1.datastore.journalVouchers.length}`);
@@ -147,7 +196,7 @@ check('CL-REG-04', 'ثبت دوبارهٔ همان چک سند دوم نمی‌�
 // ---------- ۳) ثبت چک پرداختی جهت معکوس ----------
 const chqOut = {...chqIn, id: 'CHQ-OUT', direction: 'outbound', amount: 900000, sayad_id: 'SAYAD-OUT'};
 s1.datastore.cheques.push(chqOut);
-const vOut = s1.jeRegisterChequeDraft(chqOut);
+const vOut = await s1.jeRegisterChequeDraft(chqOut);
 const linesOut = s1.datastore.journalLines.filter(l => l.voucherId === vOut.id);
 const dr2 = linesOut.find(l => l.accountId === 'A-PC'), cr2 = linesOut.find(l => l.accountId === 'A-NP');
 check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار و اسناد پرداختنی بستانکار است',
@@ -155,11 +204,27 @@ check('CL-REG-05', 'پرداختنی: کنترل پرداختنی بدهکار �
   `2101 debit=${dr2?.debit} 2111 credit=${cr2?.credit}`);
 
 // ---------- ۴) دفتر طرف‌حساب: شامل موقت / فقط قطعی / اختلاف ----------
-const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true);
-const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false);
+const ledgerRowsForContact = s1.FinoraCounterpartyLedger.lines('CT1', CO);
+const ledgerType=s1.datastore.dimensionTypes.find(t=>t.code==='COUNTERPARTY');
+const ledgerDims=s1.datastore.journalLineDimensions.filter(d=>d.dimensionTypeId===ledgerType?.id
+  &&d.dimensionValueId==='CT1'&&(!d.companyId||d.companyId===CO));
+const ledgerVoucherIds=new Set(s1.datastore.journalVouchers.filter(v=>v.companyId===CO).map(v=>v.id));
+const ledgerLineMatches=s1.datastore.journalLines.filter(l=>ledgerDims.some(d=>d.journalLineId===l.id)
+  &&ledgerVoucherIds.has(l.voucherId)&&(!l.companyId||l.companyId===CO));
+console.log('CHEQUE_LEDGER_FIXTURE '+JSON.stringify({
+  company:CO,companyRows:s1.datastore.companies.map(x=>x.id),type:ledgerType,
+  values:s1.datastore.dimensionValues,contacts:s1.datastore.contacts,
+  vouchers:s1.datastore.journalVouchers.map(v=>({id:v.id,companyId:v.companyId,status:v.status})),
+  lines:s1.datastore.journalLines.map(v=>({id:v.id,voucherId:v.voucherId,companyId:v.companyId})),
+  dimensions:s1.datastore.journalLineDimensions,matchingDims:ledgerDims.length,
+  matchingVouchers:ledgerVoucherIds.size,matchingLines:ledgerLineMatches.length,
+  ledgerRows:ledgerRowsForContact.length
+}));
+const withDrafts = s1.FinoraCounterpartyLedger.summary('CT1', true, CO);
+const finalOnly = s1.FinoraCounterpartyLedger.summary('CT1', false, CO);
 check('CL-LED-01', 'ماندهٔ «شامل موقت» غیرصفر است: ثبت چک در دفتر طرف‌حساب اثر دارد',
   withDrafts.lineCount === 2 && withDrafts.totalDebit !== withDrafts.totalCredit
-  && withDrafts.balance !== 0,
+  && withDrafts.balance === -600000,
   `lines=${withDrafts.lineCount} debit=${withDrafts.totalDebit} credit=${withDrafts.totalCredit} balance=${withDrafts.balance}`);
 check('CL-LED-02', 'ماندهٔ «فقط قطعی» تا قطعی‌سازی صفر است',
   finalOnly.lineCount === 0 && finalOnly.balance === 0,
@@ -171,12 +236,62 @@ check('CL-LED-03', 'اختلاف دو مانده اثر اسناد موقت اس
 
 // ---------- ۵) پس از قطعی‌سازی، «فقط قطعی» حرکت می‌کند ----------
 s1.datastore.journalVouchers.forEach(v => { v.status = 'posted'; });
-const finalAfter = s1.FinoraCounterpartyLedger.summary('CT1', false);
-const withAfter = s1.FinoraCounterpartyLedger.summary('CT1', true);
+const finalAfter = s1.FinoraCounterpartyLedger.summary('CT1', false, CO);
+const withAfter = s1.FinoraCounterpartyLedger.summary('CT1', true, CO);
 check('CL-LED-04', 'پس از قطعی‌سازی، ماندهٔ فقط‌قطعی همان ماندهٔ قبلیِ شامل‌موقت است',
   finalAfter.lineCount === 2 && finalAfter.balance === withDrafts.balance
   && finalAfter.balance !== 0,
   `final lines=${finalAfter.lineCount} balance=${finalAfter.balance}`);
+
+// ---------- ۵-الف) بدهی ۵۰۰ و چک پرداختنی ۱۰۰ از فرم تا گزارش ----------
+const biz500Sandbox = makeSandbox();
+const biz500Cheque = {...chqIn, id:'CHQ-PAY-100', direction:'outbound', amount:100, sayad_id:'SAYAD-PAY-100'};
+biz500Sandbox.datastore.cheques.push(biz500Cheque);
+const biz500Voucher = await biz500Sandbox.jeRegisterChequeDraft(biz500Cheque);
+const biz500Retry = await biz500Sandbox.jeRegisterChequeDraft(biz500Cheque);
+check('CL-BIZ-01', 'فرم چک پرداختنی ۱۰۰ را به یک سند موقت پیوند می‌دهد و retry سند دوم نمی‌سازد',
+  !!biz500Voucher && biz500Voucher.status==='draft' && biz500Voucher.sourceType==='cheque_event'
+    && biz500Retry.id===biz500Voucher.id && biz500Sandbox.datastore.journalVouchers.length===1,
+  `voucherCount=${biz500Sandbox.datastore.journalVouchers.length} status=${biz500Voucher?.status}`);
+
+// یک بدهی قطعی ۵۰۰ به همان شخص: بستانکار کنترل پرداختنی با بُعد طرف‌حساب.
+biz500Sandbox.datastore.journalVouchers.push({
+  id:'DEBT-500',ownerUserId:U,companyId:CO,status:'posted',sourceType:'manual',
+  date:'1405/01/01',totalDebit:500,totalCredit:500,description:'Posted payable debt 500'
+});
+biz500Sandbox.datastore.journalLines.push(
+  {id:'DEBT-500-DR',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',accountId:'A-NP',debit:500,credit:0},
+  {id:'DEBT-500-CR',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',accountId:'A-PC',debit:0,credit:500}
+);
+biz500Sandbox.datastore.journalLineDimensions.push({
+  id:'DEBT-500-DIM',ownerUserId:U,companyId:CO,voucherId:'DEBT-500',
+  journalLineId:'DEBT-500-CR',dimensionTypeId:'DT-CP',dimensionValueId:'CT1'
+});
+const biz500WithDraft=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',true,CO);
+const biz500FinalOnly=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',false,CO);
+check('CL-BIZ-02', 'پیش از قطعی‌سازی: بدهی قطعی ۵۰۰ منهای چک موقت ۱۰۰ برابر ۴۰۰ است',
+  biz500WithDraft.lineCount===2 && biz500WithDraft.totalDebit===100
+    && biz500WithDraft.totalCredit===500 && biz500WithDraft.balance===-400,
+  JSON.stringify(biz500WithDraft));
+check('CL-BIZ-03', 'پیش از قطعی‌سازی: گزارش فقط قطعی همچنان بدهی ۵۰۰ را نشان می‌دهد',
+  biz500FinalOnly.lineCount===1 && biz500FinalOnly.totalDebit===0
+    && biz500FinalOnly.totalCredit===500 && biz500FinalOnly.balance===-500,
+  JSON.stringify(biz500FinalOnly));
+
+biz500Sandbox.datastore.journalVouchers.find(v=>v.id===biz500Voucher.id).status='posted';
+const biz500AfterDrafts=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',true,CO);
+const biz500AfterFinal=biz500Sandbox.FinoraCounterpartyLedger.summary('CT1',false,CO);
+const biz500Contact=biz500Sandbox.datastore.contacts.find(c=>c.id==='CT1');
+const biz500Dimension=biz500Sandbox.datastore.dimensionValues.find(v=>v.id==='CT1'&&v.dimensionTypeId==='DT-CP');
+const biz500LedgerRows=biz500Sandbox.FinoraCounterpartyLedger.lines('CT1',CO);
+check('CL-BIZ-04', 'پس از قطعی‌سازی: هر دو گزارش ماندهٔ ۴۰۰ را نشان می‌دهند',
+  biz500AfterDrafts.balance===-400 && biz500AfterFinal.balance===-400
+    && biz500AfterDrafts.lineCount===2 && biz500AfterFinal.lineCount===2,
+  `withDrafts=${biz500AfterDrafts.balance} final=${biz500AfterFinal.balance}`);
+check('CL-BIZ-05', 'فهرست اشخاص، بُعد دفتر و دو ردیف دفتر طرف‌حساب روی یک شناسه هم‌خوان‌اند',
+  !!biz500Contact && !!biz500Dimension && biz500LedgerRows.length===2
+    && biz500Sandbox.datastore.journalLineDimensions.filter(d=>d.dimensionValueId==='CT1'&&d.dimensionTypeId==='DT-CP').length===2,
+  JSON.stringify({contact:biz500Contact?.id,dimension:biz500Dimension?.id,ledgerRows:biz500LedgerRows.length}));
 
 // ---------- ۶) صف سندهای منتظر ----------
 const s2 = makeSandbox();
@@ -212,7 +327,7 @@ check('CL-LED-06', 'بلوک، اختلاف اثر اسناد موقت را تو
 // ---------- ۹) بُعد تعریف‌نشده: صریح گزارش، نه صفر گمراه‌کننده ----------
 const s3 = makeSandbox();
 s3.datastore.dimensionTypes = [];
-const noDim = s3.FinoraCounterpartyLedger.summary('CT1', true);
+const noDim = s3.FinoraCounterpartyLedger.summary('CT1', true, CO);
 const noDimBlock = s3.FinoraCounterpartyLedger.block({
   ledgerWithDrafts: noDim, ledgerFinal: noDim, ledgerDifference: 0});
 check('CL-LED-07', 'نبود بُعد طرف‌حساب صریح گزارش می‌شود، نه ماندهٔ صفر',
@@ -232,10 +347,32 @@ check('CL-QUEUE-03', 'صف بازبینی فقط سندهای ارسال‌شد�
   `count=${reviewQueue.count}`);
 check('CL-QUEUE-04', 'صف قطعی‌سازی فقط سندهای بازبینی‌شده را می‌شمارد',
   finalQueue.count === 1 && /Q4/.test(finalQueue.html), `count=${finalQueue.count}`);
-check('CL-QUEUE-05', 'اقدام صف از گراف محلی درست عبور می‌کند',
-  s5.jeTransitionUi('Q2','review','بازبینی شد') === true
-  && s5.datastore.journalVouchers.find(v=>v.id==='Q2').status === 'reviewed',
-  'submitted → reviewed');
+// گردش سند در نسخهٔ جاری server-authoritative است؛ UI نباید وضعیت را
+// خودش عوض کند. پاسخ RPC و بازخوانی سرور تنها منبع تغییر وضعیت‌اند.
+let queueTransition = null, statusAtRpc = null;
+s5.syncPending = false; s5.syncRunning = false; s5.syncLastError = null;
+s5.runSync = async () => true;
+s5.computeDiff = () => ({up: [], del: []});
+s5.jeServerTransition = async (id, action, reason) => {
+  queueTransition = {id, action, reason};
+  statusAtRpc = s5.datastore.journalVouchers.find(v => v.id === id)?.status;
+  return {ok: true};
+};
+s5.pullAll = async () => {
+  // بازخوانی شبیه‌سازی‌شدهٔ وضعیت authoritative که سرور ذخیره کرده است.
+  if (queueTransition?.id === 'Q2' && queueTransition.action === 'review')
+    s5.datastore.journalVouchers.find(v => v.id === 'Q2').status = 'reviewed';
+};
+let journalRenderCount=0;
+s5.renderJournal=()=>{journalRenderCount++;};
+const queueTransitionOk = await s5.jeReviewUi('Q2');
+check('CL-QUEUE-05', 'اقدام صف فقط از RPC سرور عبور می‌کند و وضعیت پس از بازخوانی تغییر می‌کند',
+  queueTransitionOk === true && queueTransition?.id === 'Q2'
+  && queueTransition.action === 'review' && queueTransition.reason === 'بازبینی شد'
+  && statusAtRpc === 'submitted'
+  && s5.datastore.journalVouchers.find(v => v.id === 'Q2').status === 'reviewed'
+  && journalRenderCount === 1,
+  `rpc=${JSON.stringify(queueTransition)} statusAtRpc=${statusAtRpc} final=${s5.datastore.journalVouchers.find(v=>v.id==='Q2')?.status}`);
 
 // ---------- ۱۱) نمایش هر دو تاریخ ----------
 // تصمیم مالک: تاریخ رسمی = روز قطعی‌سازی، تاریخ صدور حفظ و نمایش داده می‌شود.
@@ -253,11 +390,82 @@ check('CL-DATE-02', 'وقتی تاریخ‌ها یکی‌اند، فقط یک ت
 
 // ---------- ۱۲) ثبت چک بدون کدینگ: خطای صریح ----------
 const s4 = makeSandbox();
+s4.datastore.cheques.push({...chqIn});
 s4.datastore.accounts = s4.datastore.accounts.filter(a => a.id !== 'A-NR' && a.id !== 'A-RC');
 let noAcct = '';
-try { s4.jeRegisterChequeDraft({...chqIn}); } catch (e) { noAcct = String(e.message || e); }
+try { await s4.jeRegisterChequeDraft({...chqIn}); } catch (e) { noAcct = String(e.message || e); }
 check('CL-REG-06', 'نبود حساب اسناد دریافتنی صریح خطا می‌دهد',
   /حساب اسناد دریافتنی/.test(noAcct), noAcct);
+
+// ---------- ۱۳) آداپتر وضعیت دقیقاً با قرارداد واقعی موتور/RPC هم‌شکل است ----------
+const s6 = makeSandbox();
+const transitionRpcCalls = [];
+s6.sb = {rpc: async (fn, args) => {
+  transitionRpcCalls.push({fn, args});
+  return {data:{ok:true,from:'registered',to:'deposited',toStatus:'deposited'},error:null};
+}};
+vm.runInContext(SRC('posting-engine-client.js'), s6, {filename:'posting-engine-client.js'});
+vm.runInContext(SRC('cheque-server-adapter.js'), s6, {filename:'cheque-server-adapter.js'});
+const transitionResult = await s6.FinoraChequeAdapter.changeChequeStatus(
+  'CHQ-IN','deposited',{from:'registered',direction:'inbound'});
+check('CL-STATUS-01', 'تغییر وضعیت از آداپتر با from/to واقعی به RPC می‌رسد',
+  transitionResult?.ok===true && transitionRpcCalls.length===1
+    && transitionRpcCalls[0].fn==='finora_cheque_transition'
+    && transitionRpcCalls[0].args.p_cheque_id==='CHQ-IN'
+    && transitionRpcCalls[0].args.p_to_status==='deposited',
+  JSON.stringify(transitionRpcCalls));
+
+let wrongDirectionError='';
+try {
+  await s6.FinoraChequeAdapter.changeChequeStatus(
+    'CHQ-OUT','deposited',{from:'registered',direction:'outbound'});
+} catch(e) { wrongDirectionError=String(e.message||e); }
+check('CL-STATUS-02', 'جهت پرداختی برای خواباندن پیش از RPC رد می‌شود',
+  /FINORA_CHEQUE_TRANSITION_INVALID/.test(wrongDirectionError)
+    && transitionRpcCalls.length===1,
+  wrongDirectionError);
+
+let missingFromError='';
+try {
+  await s6.FinoraChequeAdapter.changeChequeStatus(
+    'CHQ-IN','deposited',{direction:'inbound'});
+} catch(e) { missingFromError=String(e.message||e); }
+check('CL-STATUS-03', 'بدون وضعیت مبدأ، تغییر وضعیت به RPC فرستاده نمی‌شود',
+  /FINORA_CHEQUE_STATUS_REQUIRED/.test(missingFromError)
+    && transitionRpcCalls.length===1,
+  missingFromError);
+
+let invalidDirectionError='', nullFormError='';
+try { s6.FinoraChequeAdapter.initialChequeRecord({direction:'typo',sayad_id:'SAYAD-X',amount:1}); }
+catch(e) { invalidDirectionError=String(e.message||e); }
+try { s6.FinoraChequeAdapter.initialChequeRecord(null); }
+catch(e) { nullFormError=String(e.message||e); }
+check('CL-INPUT-01', 'جهت ناشناخته و فرم خالی fail-closed هستند',
+  /FINORA_CHEQUE_INPUT_INVALID/.test(invalidDirectionError)
+    && /FINORA_CHEQUE_INPUT_INVALID/.test(nullFormError),
+  invalidDirectionError+' | '+nullFormError);
+
+const linkedDraftCheque = {status:'registered',journalVoucherId:'V-LINKED',
+  accountingStatus:'draft',documentStatus:'draft',amount:1500000};
+check('CL-EDIT-03', 'چک دارای سند موقت حتی با status=registered ویرایش‌پذیر نیست',
+  !s6.FinoraChequeAdapter.isChequeEditable(linkedDraftCheque),
+  JSON.stringify(linkedDraftCheque));
+let linkedEditError='';
+try { s6.FinoraChequeAdapter.applyEditableFields(linkedDraftCheque,{amount:1}); }
+catch(e) { linkedEditError=String(e.message||e); }
+check('CL-EDIT-04', 'ویرایش منبعِ پیوندخورده با خطای صریح متوقف می‌شود',
+  /FINORA_CHEQUE_LOCKED/.test(linkedEditError), linkedEditError);
+check('CL-EDIT-05', 'چک ثبت‌شدهٔ بدون پیوند همچنان قابل اصلاح است',
+  s6.FinoraChequeAdapter.isChequeEditable({status:'registered'}),
+  'unlinked registered cheque');
+check('CL-EDIT-06', 'وضعیت accounting غیرمرتبط به‌تنهایی چک را قفل نمی‌کند',
+  s6.FinoraChequeAdapter.isChequeEditable({status:'registered',accountingStatus:'none'}),
+  'unlinked accountingStatus=none');
+
+const operationsSource=readFileSync(new URL('../js/operations.js',import.meta.url),'utf8');
+check('CL-DELETE-01', 'رابط حذف پیش از حذف، پیوند سند را fail-closed بررسی می‌کند',
+  /window\.deleteCheque=function\(id\)[\s\S]*?isChequeEditable\(q\)/.test(operationsSource),
+  'linked cheque deletion is blocked in UI');
 
 console.log('\n================ SUMMARY ================');
 const failed = results.filter(r => !r.ok);

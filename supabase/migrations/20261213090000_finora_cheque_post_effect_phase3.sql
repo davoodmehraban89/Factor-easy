@@ -10,8 +10,8 @@
 --     بازبینش با او فرق کند؛ پس قطعی‌سازی خودکار یا SoD را دور می‌زد یا نیاز به
 --     استثنای مستند داشت. قطعی‌سازی با انسان و از finora_voucher_transition است.
 --     (گزینهٔ «موقت بماند؛ انسان قطعی کند».)
---   * بُعد COUNTERPARTY از contactId چک روی **هر دو** سطر نوشته می‌شود؛
---     چک یک طرف‌حساب است و دفتر باید هر دو سطر را ببیند.
+--   * بُعد COUNTERPARTY فقط روی سطر حساب کنترل طرف‌حساب نوشته می‌شود؛
+--     سطرهای انتقال بین اسناد/بانک نباید ماندهٔ طرف‌حساب را خنثی یا جابه‌جا کنند.
 --     اگر نوع بُعد یا مقدار متناظر موجود/فعال نباشد، بُعدی نوشته نمی‌شود و سند
 --     سالم می‌ماند (خروجی: counterpartyDimensionLines=false) — نه سقوط خاموش.
 --
@@ -81,7 +81,7 @@ begin
   if v_dr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_effect.debit_role; end if;
   if v_cr_id is null then raise exception 'FINORA_CHEQUE_ACCOUNT_MISSING: %', v_effect.credit_role; end if;
 
-  -- بُعد طرف‌حساب (یافتهٔ c): نوع COUNTERPARTY شرکت + مقدار متناظر با contactId.
+  -- بُعد طرف‌حساب فقط برای سطر حساب کنترل طرف‌حساب درج می‌شود؛ سطرهای انتقال بین اسناد/بانک نباید ماندهٔ طرف‌حساب را خنثی یا جابه‌جا کنند.
   if v_contact <> '' then
     select jsonb_build_array(jsonb_build_object(
              'dimensionTypeId', t.id, 'dimensionValueId', vl.id))
@@ -115,9 +115,13 @@ begin
     'mode', 'draft',   -- یافتهٔ b: تولد موقت؛ قطعی‌سازی اقدام جداست
     'lines', jsonb_build_array(
       jsonb_build_object('accountId', v_dr_id, 'debit', v_amount, 'credit', 0,
-                         'description', p_from || '→' || p_to, 'dimensions', v_dims),
+                         'description', p_from || '→' || p_to,
+                         'dimensions', case when v_effect.debit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end),
       jsonb_build_object('accountId', v_cr_id, 'debit', 0, 'credit', v_amount,
-                         'description', p_from || '→' || p_to, 'dimensions', v_dims)
+                         'description', p_from || '→' || p_to,
+                         'dimensions', case when v_effect.credit_role in ('counterpartyReceivable','counterpartyPayable')
+                                            then v_dims else '[]'::jsonb end)
     )
   );
 
@@ -133,6 +137,8 @@ begin
     'debitRole', v_effect.debit_role,
     'creditRole', v_effect.credit_role,
     'counterpartyDimensionLines', jsonb_array_length(v_dims) > 0
+      and (v_effect.debit_role in ('counterpartyReceivable','counterpartyPayable')
+        or v_effect.credit_role in ('counterpartyReceivable','counterpartyPayable'))
   );
 end $$;
 

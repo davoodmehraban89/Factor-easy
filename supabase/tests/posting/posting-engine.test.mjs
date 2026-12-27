@@ -39,7 +39,10 @@ async function bootDb() {
   if (SHARED_DB) return SHARED_DB;
   const db = new PGlite();
   await installSupabaseCompat(db, {ownerId: OWNER});
-  await installRecordsSchema(db);
+  // This suite replays the pre-organization migration 20261206000000 against
+  // its historical owner-key schema. New organization-aware suites use the
+  // production-faithful organization_id primary key by default.
+  await installRecordsSchema(db, {legacyOwnerKey:true});
   await installExistingRepoGuards(db);
   await db.exec(MIGRATION);
   await db.exec(`set statement_timeout = '10s'; set lock_timeout = '10s'`);
