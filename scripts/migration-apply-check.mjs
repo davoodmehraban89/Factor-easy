@@ -131,49 +131,89 @@ function schemaSnapshot() {
     .trimEnd();
 }
 
+function canonicalizeSchemaDump(snapshot, omittedAclFunctions = []) {
+  const starts = [...snapshot.matchAll(/^--\r?\n-- Name: /gm)].map(match => match.index);
+  if (!starts.length) return snapshot;
+  const prefix = snapshot.slice(0, starts[0]);
+  const blocks = starts.map((start, index) =>
+    snapshot.slice(start, starts[index + 1] ?? snapshot.length)
+  ).filter(block => {
+    const header = block.split(/\r?\n/)[1] || '';
+    return !(header.includes('Type: ACL') &&
+      omittedAclFunctions.some(name => header.includes(name)));
+  });
+  blocks.sort((left, right) => {
+    const a = left.split(/\r?\n/)[1] || '';
+    const b = right.split(/\r?\n/)[1] || '';
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  return prefix + blocks.join('\n');
+}
+
 function rewriteFunctionDump(snapshot, marker, transform) {
   const start = snapshot.indexOf(marker);
   if (start < 0) throw new Error('schema snapshot missing expected function: ' + marker);
-  const end = snapshot.indexOf('\n$$;', start);
-  if (end < 0) throw new Error('schema snapshot has unterminated function: ' + marker);
-  const blockEnd = end + 4;
+  const close = /\n\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$;/m.exec(snapshot.slice(start));
+  if (!close) throw new Error('schema snapshot has unterminated function: ' + marker);
+  const blockEnd = start + close.index + close[0].length;
   const block = snapshot.slice(start, blockEnd);
   return snapshot.slice(0, start) + transform(block) + snapshot.slice(blockEnd);
 }
 
 function normalizeRollbackSnapshot(snapshot, migration) {
   let normalized = snapshot;
+  const omittedAclFunctions = [];
   if (migration === '20261216210000_finora_voucher_workflow_hardening.sql') {
-    // Rollback intentionally retains the company helper's empty search_path
-    // and client-denied ACL; assert those hardenings separately below.
+    // Rollback intentionally retains these empty search_paths and least-privilege
+    // ACLs; each is asserted below or by the rollback's own fail-closed DO block.
     for (const marker of [
       'CREATE FUNCTION public.finora_require_company_access(',
       'CREATE FUNCTION public.finora_company_allowed(',
-      'CREATE FUNCTION public.finora_voucher_company_boundary_guard('
+      'CREATE FUNCTION public.finora_voucher_company_boundary_guard(',
+      'CREATE FUNCTION public.finora_require_org_owner('
     ]) {
       normalized = rewriteFunctionDump(normalized, marker,
         block => block.replace("SET search_path TO 'public'", "SET search_path TO ''"));
     }
-    normalized = normalized.split('\n').filter(line =>
-      !/^(?:GRANT|REVOKE) .* ON FUNCTION public\.finora_company_allowed\(/.test(line) &&
-      !/^(?:GRANT|REVOKE) .* ON FUNCTION public\.finora_voucher_company_boundary_guard\(/.test(line)
-    ).join('\n');
+    omittedAclFunctions.push(
+      'finora_company_allowed',
+      'finora_voucher_company_boundary_guard',
+      'finora_assert_numbering_installed',
+      'finora_voucher_transition',
+      'finora_voucher_delete',
+      'finora_voucher_return_to_draft',
+      'finora_voucher_direct_delete',
+      'finora_post_reversal_event',
+      'finora_voucher_has_any',
+      'finora_reset_linked_source'
+    );
+  }
+  if (migration === '20261218211000_finora_fiscal_year_finalization_guard.sql') {
+    // The trigger-only official-date guard remains non-executable by clients after rollback.
+    omittedAclFunctions.push('finora_official_date_guard');
   }
   if (migration === '20261221220000_finora_cheque_workflow_integrity.sql') {
-    // The rollback intentionally keeps the active-accounting-license gate.
-    // Normalize only this exact gate and assert it remains present.
-    normalized = rewriteFunctionDump(normalized, 'CREATE FUNCTION public.finora_voucher_return_to_draft(',
-      block => block.replace(/^[ \t]*if private\.organization_has_module_entitlement\(v_rec\.org,'accounting',true\) is distinct from true then\r?\n[ \t]*raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';\r?\n[ \t]*end if;\r?\n/gm, ''));
+    // Rollback intentionally keeps the active-accounting-license gate in both
+    // voucher workflow entry points; assert both gates remain present below.
+    const licenseGate = /^[ \t]*if private\.organization_has_module_entitlement\(v_rec\.org,'accounting',true\) is distinct from true then\r?\n[ \t]*raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';\r?\n[ \t]*end if;\r?\n/gm;
+    for (const marker of [
+      'CREATE FUNCTION public.finora_voucher_transition(',
+      'CREATE FUNCTION public.finora_voucher_return_to_draft('
+    ]) {
+      normalized = rewriteFunctionDump(normalized, marker, block => block.replace(licenseGate, ''));
+    }
   }
-  return normalized;
+  return canonicalizeSchemaDump(normalized, omittedAclFunctions);
 }
 
 function assertIntentionalRollbackHardening(migration) {
   let query = null;
   if (migration === '20261216210000_finora_voucher_workflow_hardening.sql') {
-    query = "select (coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_require_company_access(uuid,text,text)'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_company_allowed(uuid,uuid,text)'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_voucher_company_boundary_guard()'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and not has_function_privilege('anon','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('authenticated','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('service_role','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_company_boundary_guard()','EXECUTE') and not has_function_privilege('authenticated','public.finora_voucher_company_boundary_guard()','EXECUTE') and not has_function_privilege('service_role','public.finora_voucher_company_boundary_guard()','EXECUTE'))"
+    query = "select (coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_require_company_access(uuid,text,text)'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_company_allowed(uuid,uuid,text)'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_voucher_company_boundary_guard()'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_require_org_owner(uuid,text)'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and not has_function_privilege('anon','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('authenticated','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('service_role','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_company_boundary_guard()','EXECUTE') and not has_function_privilege('authenticated','public.finora_voucher_company_boundary_guard()','EXECUTE') and not has_function_privilege('service_role','public.finora_voucher_company_boundary_guard()','EXECUTE') and not has_function_privilege('anon','public.finora_assert_numbering_installed()','EXECUTE') and not has_function_privilege('authenticated','public.finora_assert_numbering_installed()','EXECUTE') and not has_function_privilege('service_role','public.finora_assert_numbering_installed()','EXECUTE') and has_function_privilege('authenticated','public.finora_voucher_transition(text,text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_transition(text,text,text)','EXECUTE') and has_function_privilege('authenticated','public.finora_voucher_delete(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_delete(text,text)','EXECUTE') and has_function_privilege('authenticated','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and has_function_privilege('authenticated','public.finora_voucher_direct_delete(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_direct_delete(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_post_reversal_event(text,text)','EXECUTE') and not has_function_privilege('authenticated','public.finora_post_reversal_event(text,text)','EXECUTE') and not has_function_privilege('service_role','public.finora_post_reversal_event(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_has_any(uuid,uuid,text,text[])','EXECUTE') and not has_function_privilege('authenticated','public.finora_voucher_has_any(uuid,uuid,text,text[])','EXECUTE') and not has_function_privilege('service_role','public.finora_voucher_has_any(uuid,uuid,text,text[])','EXECUTE') and not has_function_privilege('anon','public.finora_reset_linked_source(text,text,uuid,uuid)','EXECUTE') and not has_function_privilege('authenticated','public.finora_reset_linked_source(text,text,uuid,uuid)','EXECUTE') and not has_function_privilege('service_role','public.finora_reset_linked_source(text,text,uuid,uuid)','EXECUTE'))";
+  } else if (migration === '20261218211000_finora_fiscal_year_finalization_guard.sql') {
+    query = "select (coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_official_date_guard()'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and not has_function_privilege('anon','public.finora_official_date_guard()','EXECUTE') and not has_function_privilege('authenticated','public.finora_official_date_guard()','EXECUTE') and not has_function_privilege('service_role','public.finora_official_date_guard()','EXECUTE'))";
   } else if (migration === '20261221220000_finora_cheque_workflow_integrity.sql') {
-    query = "select (position('FINORA_CAPABILITY_REQUIRED: accounting:active_license' in pg_catalog.pg_get_functiondef('public.finora_voucher_return_to_draft(text,text)'::regprocedure)) > 0 and has_function_privilege('authenticated','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and not exists (select 1 from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a where p.oid='public.finora_voucher_return_to_draft(text,text)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE'))";
+    query = "select (position('FINORA_CAPABILITY_REQUIRED: accounting:active_license' in pg_catalog.pg_get_functiondef('public.finora_voucher_transition(text,text,text)'::regprocedure)) > 0 and position('FINORA_CAPABILITY_REQUIRED: accounting:active_license' in pg_catalog.pg_get_functiondef('public.finora_voucher_return_to_draft(text,text)'::regprocedure)) > 0 and has_function_privilege('authenticated','public.finora_voucher_transition(text,text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_transition(text,text,text)','EXECUTE') and has_function_privilege('authenticated','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and not exists (select 1 from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a where p.oid in ('public.finora_voucher_transition(text,text,text)'::regprocedure,'public.finora_voucher_return_to_draft(text,text)'::regprocedure) and a.grantee=0 and a.privilege_type='EXECUTE'))";
   }
   if (!query) return;
   const result = psql(['-tAc', query]);
