@@ -89,84 +89,58 @@ for (const [version, group] of versions) {
   }
 }
 
+// Every migration/rollback pair introduced by this finance workflow branch is
+// exercised at its exact point in the ordered chain. The snapshot is a full
+// pg_dump schema-only image, not a hand-picked list of functions.
 const rollbackCandidates = [
-  {
-    migration: '20261216210000_finora_voucher_workflow_hardening.sql',
-    rollbackFile: 'supabase/rollback/20261216210000_finora_voucher_workflow_hardening.rollback.sql'
-  },
-  {
-    migration: '20261222020000_finora_reverse_transition_guard.sql',
-    rollbackFile: 'supabase/rollback/20261222020000_finora_reverse_transition_guard.rollback.sql'
-  }
-];
+  ['20261207000001_finora_stock_contract_privileges.sql', '20261207000001_finora_stock_contract_privileges.rollback.sql'],
+  ['20261213090000_finora_cheque_post_effect_phase3.sql', '20261213090000_finora_cheque_post_effect_phase3.rollback.sql'],
+  ['20261213100000_finora_cheque_registration_draft.sql', '20261213100000_finora_cheque_registration_draft.rollback.sql'],
+  ['20261213160000_finora_cheque_zero_sum.sql', '20261213160000_finora_cheque_zero_sum.rollback.sql'],
+  ['20261216210000_finora_voucher_workflow_hardening.sql', '20261216210000_finora_voucher_workflow_hardening.rollback.sql'],
+  ['20261218211000_finora_fiscal_year_finalization_guard.sql', '20261218211000_finora_fiscal_year_finalization_guard.rollback.sql'],
+  ['20261221100000_finora_voucher_reopen_lifo_guard.sql', '20261221100000_finora_voucher_reopen_lifo_guard.rollback.sql'],
+  ['20261221220000_finora_cheque_workflow_integrity.sql', '20261221220000_finora_cheque_workflow_integrity.rollback.sql'],
+  ['20261221230000_finora_org_sync_update_before_insert.sql', '20261221230000_finora_org_sync_update_before_insert.rollback.sql'],
+  ['20261222000000_finora_posted_source_reopen_timestamp_guard.sql', '20261222000000_finora_posted_source_reopen_timestamp_guard.rollback.sql'],
+  ['20261222010000_finora_jalali_calendar_validation.sql', '20261222010000_finora_jalali_calendar_validation.rollback.sql'],
+  ['20261222020000_finora_reverse_transition_guard.sql', '20261222020000_finora_reverse_transition_guard.rollback.sql']
+].map(([migration, rollback]) => ({
+  migration,
+  rollbackFile: 'supabase/rollback/' + rollback
+}));
 const rollbackNames = new Set(readdirSync('supabase/rollback'));
-const snapshotSql = `
-with target(sig,compare_acl) as (values
- ('public.finora_voucher_transition(text,text,text)',false),
- ('public.finora_guard_posted_journal()',true),
- ('public.finora_voucher_queue(uuid,text,text)',true),
- ('public.finora_voucher_queue(uuid,uuid,text,text)',true),
- ('public.finora_voucher_delete(text,text)',false),
- ('public.finora_voucher_return_to_draft(text,text)',false),
- ('public.finora_voucher_direct_delete(text,text)',false),
- ('public.finora_reset_linked_source(text,text,uuid,uuid)',true),
- ('public.finora_post_event(jsonb)',true),
- ('public.finora_voucher_write_guard()',true),
- ('public.finora_cheque_transition(text,text,text)',false),
- ('public.finora_official_date_guard()',false),
- ('public.finora_reopen_all_posted(uuid,boolean,text,text)',true),
- ('public.finora_test_mode_set(uuid,text,boolean,text)',true),
- ('public.finora_post_reversal_event(text,uuid,uuid,text)',true),
- ('public.finora_voucher_assign_final_number_for(text,uuid,uuid)',true),
- ('public.finora_assert_numbering_installed()',false),
- ('public.finora_require_org_owner(uuid,text)',true),
- ('public.finora_reopen_plan(uuid)',true),
- ('public.finora_reopen_verify(uuid)',true),
- ('public.finora_test_mode_enabled(uuid,text)',true),
- ('public.finora_require_test_mode(uuid,text,text)',true),
- ('private.finora_post_event_finalize(text,uuid,text,numeric,numeric)',true),
- ('public.finora_stock_move(jsonb)',true)
-),
-resolved as (
-  select t.sig,t.compare_acl,p.oid,p.proowner,p.proacl
-    from target t
-    left join pg_catalog.pg_proc p
-      on p.oid=pg_catalog.to_regprocedure(t.sig)::oid
-)
-select string_agg(
-  sig || chr(31) ||
-  coalesce(pg_catalog.pg_get_functiondef(oid),'MISSING') || chr(31) ||
-  case when oid is null then 'MISSING'
-       when not compare_acl then 'INTENTIONALLY_TIGHTENED'
-       else coalesce((
-         select string_agg(
-           a.grantee::text || ':' || a.grantor::text || ':' ||
-           a.privilege_type || ':' || a.is_grantable::text,
-           ',' order by a.grantee,a.grantor,a.privilege_type,a.is_grantable
-         )
-         from pg_catalog.aclexplode(
-           coalesce(proacl,pg_catalog.acldefault('f',proowner))
-         ) a
-       ),'')
-  end,
-  chr(30) order by sig
-) from resolved
-`;
-
-function functionSnapshot() {
-  const result = psql(['-tAc', snapshotSql]);
+function schemaSnapshot() {
+  const result = spawnSync('pg_dump', [
+    '--schema-only',
+    '-h', target.host, '-p', target.port, '-U', target.user, '-d', target.database
+  ], { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) {
-    throw new Error(result.stderr || result.stdout || 'function snapshot failed');
+    throw new Error(result.stderr || result.stdout || 'pg_dump schema snapshot failed');
   }
-  return (result.stdout || '').trim();
+  // PostgreSQL 17 adds a random psql \restrict key to each dump. Remove only
+  // those transport guards; retain all DDL, ACL, policy, trigger and comment data.
+  return (result.stdout || '')
+    .replace(/^\\restrict [^\r\n]*\r?\n/gm, '')
+    .replace(/^\\unrestrict(?: [^\r\n]*)?\r?\n/gm, '')
+    .trimEnd();
 }
 
-function parseFunctionSnapshot(snapshot) {
-  return new Map((snapshot || '').split('\x1e').filter(Boolean).map((part) => {
-    const separator = part.indexOf('\x1f');
-    if (separator < 0) return [part, '<missing snapshot separator>'];
-    return [part.slice(0, separator), part.slice(separator + 1)];
-  }));
+function schemaDiffSummary(before, after) {
+  const beforeLines = String(before ?? '').split('\n');
+  const afterLines = String(after ?? '').split('\n');
+  let line = 0;
+  while (line < beforeLines.length && line < afterLines.length &&
+         beforeLines[line] === afterLines[line]) line += 1;
+  const start = Math.max(0, line - 2);
+  const end = Math.min(Math.max(beforeLines.length, afterLines.length), line + 4);
+  return [
+    'full PostgreSQL schema snapshot mismatch at line ' + (line + 1),
+    'BEFORE:',
+    beforeLines.slice(start, end).join('\n'),
+    'AFTER:',
+    afterLines.slice(start, end).join('\n')
+  ].join('\n');
 }
 
 for (const candidate of rollbackCandidates) {
@@ -190,7 +164,7 @@ for (const file of files) {
   if (rollbackCandidate) {
     let before;
     try {
-      before = functionSnapshot();
+      before = schemaSnapshot();
     } catch (error) {
       failures.push({ file: file + ' rollback baseline', detail: String(error.message || error) });
     }
@@ -212,25 +186,13 @@ for (const file of files) {
     }
 
     try {
-      const after = functionSnapshot();
+      const after = schemaSnapshot();
       if (before === undefined || after !== before) {
-        const beforeParts = parseFunctionSnapshot(before);
-        const afterParts = parseFunctionSnapshot(after);
-        const changed = [...new Set([...beforeParts.keys(), ...afterParts.keys()])]
-          .filter(sig => beforeParts.get(sig) !== afterParts.get(sig))
-          .map(sig => {
-            const beforeValue = beforeParts.get(sig) || '';
-            const afterValue = afterParts.get(sig) || '';
-            const [beforeDef, beforeAcl] = beforeValue.split('\x1f');
-            const [afterDef, afterAcl] = afterValue.split('\x1f');
-            const parts = [];
-            if (beforeDef !== afterDef) parts.push('definition');
-            if (beforeAcl !== afterAcl) parts.push('ACL');
-            return sig + ' (' + (parts.join('+') || 'unknown') + ')';
-          });
         failures.push({
           file: rollbackCandidate.rollbackFile,
-          detail: 'rollback function-definition/ACL mismatch: ' + changed.slice(0, 12).join(', ')
+          detail: before === undefined
+            ? 'pre-rollback schema snapshot unavailable'
+            : schemaDiffSummary(before, after)
         });
       } else {
         rollbackChecks += 1;
@@ -316,4 +278,4 @@ if (failures.length || preflightFailures.length || rollbackChecks !== rollbackCa
   console.error(`\napply/rollback failures=${failures.length}; tracker preflight blockers=${preflightFailures.length}; rollback checks=${rollbackChecks}/${rollbackCandidates.length}. Raw psql success is not Supabase CLI tracker acceptance.`);
   process.exit(1);
 }
-console.log('PASS: همهٔ مهاجرت‌ها اجرا شدند و هر دو rollback candidate روی پایگاه‌دادهٔ دورریختنی دقیقاً به snapshot قبلی برگشتند.');
+console.log(`PASS: همهٔ مهاجرت‌ها اجرا شدند و هر ${rollbackChecks} rollback candidate به snapshot کامل schema/ACL قبلی برگشت.`);
