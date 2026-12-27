@@ -170,7 +170,7 @@ function normalizeRollbackSnapshot(snapshot, migration) {
       'CREATE FUNCTION public.finora_require_company_access(',
       'CREATE FUNCTION public.finora_company_allowed(',
       'CREATE FUNCTION public.finora_voucher_company_boundary_guard(',
-      'CREATE FUNCTION public.finora_require_org_owner('
+      'CREATE FUNCTION public.finora_require_org_owner(',
       'CREATE FUNCTION public.finora_require_test_mode('
     ]) {
       normalized = rewriteFunctionDump(normalized, marker,
