@@ -111,19 +111,17 @@ const rollbackCandidates = [
 }));
 const rollbackNames = new Set(readdirSync('supabase/rollback'));
 function schemaSnapshot() {
-  const serverVersion = psql(['-tAc', 'show server_version_num']);
-  const dumpVersion = spawnSync('pg_dump', ['--version'], { encoding: 'utf8', env });
-  const serverMajor = Math.floor(Number((serverVersion.stdout || '').trim()) / 10000);
-  const dumpMajor = Number((dumpVersion.stdout || '').match(/\(PostgreSQL\)\s+(\d+)/)?.[1] || 0);
-  if (serverVersion.status !== 0 || dumpVersion.status !== 0 || !serverMajor || dumpMajor < serverMajor) {
-    throw new Error('pg_dump must be at least PostgreSQL ' + serverMajor + '; found ' + (dumpVersion.stdout || dumpVersion.stderr || 'unavailable'));
-  }
-  const result = spawnSync('pg_dump', [
-    '--schema-only',
+  // The host's postgresql-client package can lag the PostgreSQL 17 service.
+  // Run the matching pg_dump from the already-pulled postgres:17-alpine image.
+  const result = spawnSync('docker', [
+    'run', '--rm', '--network', 'host',
+    '-e', 'PGPASSWORD=' + (env.PGPASSWORD || ''),
+    'postgres:17-alpine',
+    'pg_dump', '--schema-only',
     '-h', target.host, '-p', target.port, '-U', target.user, '-d', target.database
   ], { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) {
-    throw new Error(result.stderr || result.stdout || 'pg_dump schema snapshot failed');
+    throw new Error(result.stderr || result.stdout || 'PostgreSQL 17 container pg_dump schema snapshot failed');
   }
   // PostgreSQL 17 adds a random psql \restrict key to each dump. Remove only
   // those transport guards; retain all DDL, ACL, policy, trigger and comment data.
