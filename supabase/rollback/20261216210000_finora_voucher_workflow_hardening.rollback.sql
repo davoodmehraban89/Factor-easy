@@ -46,7 +46,6 @@ alter function public.finora_voucher_company_boundary_guard() set search_path = 
 alter function public.finora_require_org_owner(uuid,text) set search_path = '';
 alter function public.finora_require_test_mode(uuid,text,text) set search_path = '';
 alter function public.finora_reset_linked_source(text,text,uuid,uuid) set search_path = '';
-alter function public.finora_reverse_voucher(text,text,text) set search_path = '';
 
 -- The restored company-boundary migration grants authenticated access to
 -- company_allowed for backward compatibility. Keep this arbitrary-user helper
@@ -144,7 +143,7 @@ begin
      or not coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_require_org_owner(uuid,text)'::regprocedure),array[]::text[]) @> array['search_path=""']::text[]
      or not coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_require_test_mode(uuid,text,text)'::regprocedure),array[]::text[]) @> array['search_path=""']::text[]
      or not coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_reset_linked_source(text,text,uuid,uuid)'::regprocedure),array[]::text[]) @> array['search_path=""']::text[]
-     or not coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_reverse_voucher(text,text,text)'::regprocedure),array[]::text[]) @> array['search_path=""']::text[] then
+ then
     raise exception 'ROLLBACK_FAILED: company boundary helper search_path hardening was not preserved';
   end if;
   -- Keep the candidate's intentional least-privilege ACLs for user-facing
