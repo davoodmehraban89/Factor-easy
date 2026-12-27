@@ -111,6 +111,13 @@ const rollbackCandidates = [
 }));
 const rollbackNames = new Set(readdirSync('supabase/rollback'));
 function schemaSnapshot() {
+  const serverVersion = psql(['-tAc', 'show server_version_num']);
+  const dumpVersion = spawnSync('pg_dump', ['--version'], { encoding: 'utf8', env });
+  const serverMajor = Math.floor(Number((serverVersion.stdout || '').trim()) / 10000);
+  const dumpMajor = Number((dumpVersion.stdout || '').match(/\(PostgreSQL\)\s+(\d+)/)?.[1] || 0);
+  if (serverVersion.status !== 0 || dumpVersion.status !== 0 || !serverMajor || dumpMajor < serverMajor) {
+    throw new Error('pg_dump must be at least PostgreSQL ' + serverMajor + '; found ' + (dumpVersion.stdout || dumpVersion.stderr || 'unavailable'));
+  }
   const result = spawnSync('pg_dump', [
     '--schema-only',
     '-h', target.host, '-p', target.port, '-U', target.user, '-d', target.database
