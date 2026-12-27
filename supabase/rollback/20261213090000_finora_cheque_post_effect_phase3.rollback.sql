@@ -101,4 +101,5 @@ begin
 end $$;
 
 grant execute on function public.finora_cheque_post_effect(text,text,text,text) to authenticated, service_role;
+comment on function public.finora_cheque_post_effect(text,text,text,text) is null;
 commit;

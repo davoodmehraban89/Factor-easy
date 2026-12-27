@@ -523,5 +523,6 @@ begin
   return jsonb_build_object('ok',true,'from',v_from,'to',v_to,'finalNumber',coalesce(v_final,''));
 end $$;
 
-
-
+-- Restore comments from the effective 20261221100000 / 20261218211000 definitions.
+comment on function public.finora_guard_posted_journal() is 'Immutable posted journal guard; bulk reopen remains trusted-owner only and single reopen is bound to the exact voucher and JWT actor.';
+comment on function public.finora_voucher_transition(text,text,text) is 'دروازهٔ گردش سروری با تاریخ رسمی سرورمحور، مهلت مالکانه، SoD و تراز آرتیکل‌ها.';

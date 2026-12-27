@@ -21,4 +21,6 @@ alter table public.finora_voucher_events drop column if exists fiscal_evidence;
 drop function if exists public.finora_jalali_date(date);
 drop trigger if exists zz_finora_official_date on public.records;
 create trigger zz_finora_official_date before update on public.records for each row execute function public.finora_official_date_guard();
+comment on function public.finora_official_date_guard() is 'هنگام قطعی‌سازی: تاریخ رسمی = روز قطعی‌سازی، تاریخ صدور حفظ می‌شود.';
+comment on function public.finora_voucher_transition(text,text,text) is 'دروازهٔ گردش سروری با قفل ردیف، SoD، مرز سازمان، نوع سند و جلوگیری از پرش draft→posted.';
 select 'ROLLBACK_OK: fiscal-year finalization candidate reverted; posted rows untouched' as result;

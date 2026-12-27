@@ -131,6 +131,51 @@ function schemaSnapshot() {
     .trimEnd();
 }
 
+function rewriteFunctionDump(snapshot, marker, transform) {
+  const start = snapshot.indexOf(marker);
+  if (start < 0) throw new Error('schema snapshot missing expected function: ' + marker);
+  const end = snapshot.indexOf('\n$$;', start);
+  if (end < 0) throw new Error('schema snapshot has unterminated function: ' + marker);
+  const blockEnd = end + 4;
+  const block = snapshot.slice(start, blockEnd);
+  return snapshot.slice(0, start) + transform(block) + snapshot.slice(blockEnd);
+}
+
+function normalizeRollbackSnapshot(snapshot, migration) {
+  let normalized = snapshot;
+  if (migration === '20261216210000_finora_voucher_workflow_hardening.sql') {
+    // Rollback intentionally retains the company helper's empty search_path
+    // and client-denied ACL; assert those hardenings separately below.
+    normalized = rewriteFunctionDump(normalized, 'CREATE FUNCTION public.finora_company_allowed(',
+      block => block.replace("SET search_path TO 'public'", "SET search_path TO ''"));
+    normalized = normalized.split('\n').filter(line =>
+      !/^(?:GRANT|REVOKE) .* ON FUNCTION public\.finora_company_allowed\(/.test(line)
+    ).join('\n');
+  }
+  if (migration === '20261221220000_finora_cheque_workflow_integrity.sql') {
+    // The rollback intentionally keeps the active-accounting-license gate.
+    // Normalize only this exact gate and assert it remains present.
+    normalized = rewriteFunctionDump(normalized, 'CREATE FUNCTION public.finora_voucher_return_to_draft(',
+      block => block.replace(/^[ \t]*if private\.organization_has_module_entitlement\(v_rec\.org,'accounting',true\) is distinct from true then\r?\n[ \t]*raise exception 'FINORA_CAPABILITY_REQUIRED: accounting:active_license';\r?\n[ \t]*end if;\r?\n/gm, ''));
+  }
+  return normalized;
+}
+
+function assertIntentionalRollbackHardening(migration) {
+  let query = null;
+  if (migration === '20261216210000_finora_voucher_workflow_hardening.sql') {
+    query = "select (coalesce((select p.proconfig from pg_catalog.pg_proc p where p.oid='public.finora_company_allowed(uuid,uuid,text)'::regprocedure),array[]::text[]) @> array['search_path=\"\"']::text[] and not has_function_privilege('anon','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('authenticated','public.finora_company_allowed(uuid,uuid,text)','EXECUTE') and not has_function_privilege('service_role','public.finora_company_allowed(uuid,uuid,text)','EXECUTE'))";
+  } else if (migration === '20261221220000_finora_cheque_workflow_integrity.sql') {
+    query = "select (position('FINORA_CAPABILITY_REQUIRED: accounting:active_license' in pg_catalog.pg_get_functiondef('public.finora_voucher_return_to_draft(text,text)'::regprocedure)) > 0 and has_function_privilege('authenticated','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and not has_function_privilege('anon','public.finora_voucher_return_to_draft(text,text)','EXECUTE') and not exists (select 1 from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a where p.oid='public.finora_voucher_return_to_draft(text,text)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE'))";
+  }
+  if (!query) return;
+  const result = psql(['-tAc', query]);
+  if (result.status !== 0 || (result.stdout || '').trim() !== 't') {
+    throw new Error('intentional rollback security hardening was not preserved for ' + migration +
+      ': ' + (result.stderr || result.stdout || 'assertion returned false'));
+  }
+}
+
 function schemaDiffSummary(before, after) {
   const beforeLines = String(before ?? '').split('\n');
   const afterLines = String(after ?? '').split('\n');
@@ -191,13 +236,16 @@ for (const file of files) {
     }
 
     try {
+      assertIntentionalRollbackHardening(file);
       const after = schemaSnapshot();
-      if (before === undefined || after !== before) {
+      const beforeComparable = before === undefined ? undefined : normalizeRollbackSnapshot(before, file);
+      const afterComparable = normalizeRollbackSnapshot(after, file);
+      if (beforeComparable === undefined || afterComparable !== beforeComparable) {
         failures.push({
           file: rollbackCandidate.rollbackFile,
-          detail: before === undefined
+          detail: beforeComparable === undefined
             ? 'pre-rollback schema snapshot unavailable'
-            : schemaDiffSummary(before, after)
+            : schemaDiffSummary(beforeComparable, afterComparable)
         });
       } else {
         rollbackChecks += 1;

@@ -300,3 +300,7 @@ begin
     'converted', v_total, 'sourcesReset', v_sources, 'sourcesSkipped', v_skipped,
     'chequesLeftAsIs', v_cheques, 'linksCleared', v_links, 'companies', v_companies);
 end $$;
+
+-- Restore pre-LIFO documentation; the posted-journal guard had no comment before this migration.
+comment on function public.finora_guard_posted_journal() is null;
+comment on function public.finora_voucher_return_to_draft(text,text) is 'بازگشایی آزمایشی فقط توسط مالک فعال؛ سند برگشت فقط در بازگشایی سازمانی همراه سند اصل.';
