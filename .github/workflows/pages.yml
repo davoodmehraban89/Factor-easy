@@ -98,6 +98,7 @@ jobs:
           test "$live_stamp" = "$expected_stamp" || { echo "::error::Public build stamp mismatch: expected $expected_stamp, got $live_stamp"; exit 1; }
 
           verify_public_file "index.html" "_site/index.html" "index.html"
+          verify_public_file "recovery.html" "_site/recovery.html" "recovery.html"
           verify_public_file "js/core.js" "_site/js/core.js" "core.js"
           verify_public_file "js/finora-range-bootstrap.js" "_site/js/finora-range-bootstrap.js" "range-bootstrap.js"
           verify_public_file "finora-range-sw.js" "_site/finora-range-sw.js" "range-worker.js"

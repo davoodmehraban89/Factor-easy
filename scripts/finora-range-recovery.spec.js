@@ -13,6 +13,7 @@ const requests=[];
 let activeRanges=0;
 let maxActiveRanges=0;
 let omitEtagFromRangesAtOrAfter=null;
+let stallSmallLoginScript=false;
 
 function mime(file){
   const ext=path.extname(file).toLowerCase();
@@ -59,9 +60,9 @@ test.beforeAll(async()=>{
       return;
     }
     res.writeHead(200,{...common,'Content-Length':stat.size});
-    if(stat.size>CHUNK){
+    if(stat.size>CHUNK||(stallSmallLoginScript&&pathname==='/js/login-connectivity.js')){
       record.truncated=true;
-      fs.createReadStream(file,{start:0,end:CHUNK-1}).pipe(res,{end:false});
+      fs.createReadStream(file,{start:0,end:Math.min(CHUNK-1,stat.size-2,stallSmallLoginScript&&pathname==='/js/login-connectivity.js'?511:CHUNK-1)}).pipe(res,{end:false});
       return;
     }
     fs.createReadStream(file).pipe(res);
@@ -202,4 +203,51 @@ test('range recovery fails closed when a later segment loses its ETag',async({br
     omitEtagFromRangesAtOrAfter=null;
     await context.close();
   }
+});
+
+test('small recovery entry installs exact worker before main navigation and recovers stalled small login script',async({browser})=>{
+  test.setTimeout(90000);
+  requests.length=0;
+  activeRanges=0;
+  maxActiveRanges=0;
+  stallSmallLoginScript=true;
+  const context=await browser.newContext({serviceWorkers:'allow'});
+  const page=await context.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+    const recovery=fs.readFileSync(path.join(site,'recovery.html'),'utf8');
+    expect(Buffer.byteLength(recovery)).toBeLessThan(8192);
+    expect(recovery).toContain("script-src 'sha256-");
+    expect(recovery).not.toContain("'unsafe-inline'");
+    expect(recovery).not.toMatch(/<input|<form|<script\s+src=/i);
+    await page.goto(origin+'/recovery.html',{waitUntil:'commit',timeout:20000});
+    await page.waitForURL(origin+'/',{timeout:30000,waitUntil:'commit'});
+    await page.waitForFunction(()=>window.FinoraStartupStatus?.authFormReady===true &&
+      window.FinoraStartupStatus?.extensionsReady===true,null,{timeout:60000});
+    await expect(page.locator('#auth-login-button')).toBeEnabled();
+    expect(await page.evaluate(()=>window.FinoraStartupStatus.failedExtensionCount)).toBe(0);
+    expect(await page.evaluate(()=>navigator.serviceWorker.controller?.scriptURL)).toContain('/finora-range-sw.js?v=');
+    expect(requests.some(r=>r.path==='/'&&!r.range)).toBe(false);
+    expect(requests.some(r=>r.path==='/'&&r.range)).toBe(true);
+    expect(requests.some(r=>r.path==='/js/login-connectivity.js'&&r.range)).toBe(true);
+    expect(requests.some(r=>r.path==='/js/login-connectivity.js'&&!r.range)).toBe(false);
+    expect(errors).toEqual([]);
+  }finally{
+    stallSmallLoginScript=false;
+    await context.close();
+  }
+});
+
+test('recovery entry stays credential-free and offers retry if worker is unavailable',async({browser})=>{
+  test.setTimeout(35000);
+  const context=await browser.newContext({serviceWorkers:'block'});
+  const page=await context.newPage();
+  try{
+    await page.goto(origin+'/recovery.html',{waitUntil:'domcontentloaded'});
+    await expect(page.locator('#retry')).toBeEnabled({timeout:25000});
+    await expect(page.locator('#status')).toContainText('مسیر بازیابی آماده نشد');
+    expect(page.url()).toBe(origin+'/recovery.html');
+    await expect(page.locator('input,form')).toHaveCount(0);
+  }finally{await context.close();}
 });

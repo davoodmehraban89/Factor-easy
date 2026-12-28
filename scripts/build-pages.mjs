@@ -173,7 +173,7 @@ function collectStaticFiles(dir,relative=''){
     const absolute=path.join(dir,entry.name);
     const rel=path.join(relative,entry.name);
     if(entry.isDirectory())collectStaticFiles(absolute,rel);
-    else if(entry.isFile()&&fs.statSync(absolute).size>24576){
+    else if(entry.isFile()&&(fs.statSync(absolute).size>24576||/^(?:js|vendor)[\\/].+\.js$/i.test(rel))){
       const urlPath='/'+rel.split(path.sep).join('/');
       if(urlPath!=='/finora-range-sw.js'&&urlPath!=='/js/finora-range-bootstrap.js')rangePaths.push(urlPath);
     }
@@ -201,6 +201,49 @@ const rangeWorker=rangeWorkerSource
   .replace('__FINORA_RANGE_PATHS__',rangePathsJson);
 if(Buffer.byteLength(rangeWorker)>24576)throw new Error('Range-recovery worker exceeds the small-file delivery limit');
 fs.writeFileSync(rangeWorkerPath,rangeWorker);
+// An isolated, credential-free recovery entry point. Install the exact static
+// worker before starting any large HTML/JS transfers or optional assets.
+const recoveryScript = [
+  '(function(){',
+  'const workerUrl = new URL("/finora-range-sw.js?v='+buildStamp+'&sw='+rangeWorkerVersion+'", location.origin).href;',
+  'const status = document.getElementById("status");',
+  'const retry = document.getElementById("retry");',
+  'const sw = navigator.serviceWorker;',
+  'let busy = false;',
+  'async function recover(){',
+  '  if(busy)return; busy=true; retry.disabled=true;',
+  '  status.textContent="در حال آماده‌سازی مسیر بازیابی اتصال…";',
+  '  let timer, onChange;',
+  '  try{',
+  '    if(!sw)throw new Error("SW_UNAVAILABLE");',
+  '    const current=()=>sw.controller && sw.controller.scriptURL===workerUrl;',
+  '    const controlled=new Promise((resolve,reject)=>{',
+  '      onChange=()=>{if(current())resolve();};',
+  '      sw.addEventListener("controllerchange",onChange);',
+  '      sw.register(workerUrl,{scope:"/",updateViaCache:"none"}).then(onChange,reject);',
+  '    });',
+  '    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("SW_TIMEOUT")),20000);});',
+  '    await Promise.race([controlled,timeout]);',
+  '    if(!current())throw new Error("SW_NOT_CONTROLLED");',
+  '    status.textContent="اتصال آماده است؛ در حال دریافت برنامه…";',
+  '    location.replace(new URL("/",location.origin).href);',
+  '  }catch(_){',
+  '    status.textContent="مسیر بازیابی آماده نشد. اتصال را بررسی کنید و دوباره تلاش کنید. هیچ رمز یا اطلاعات مالی در این صفحه دریافت نمی‌شود.";',
+  '    busy=false; retry.disabled=false;',
+  '  }finally{clearTimeout(timer);if(sw&&onChange)sw.removeEventListener("controllerchange",onChange);}',
+  '}',
+  'retry.addEventListener("click",recover);',
+  'recover();',
+  '})();'
+].join('\n');
+new vm.Script(recoveryScript,{filename:'finora-recovery-inline.js'});
+const recoveryHash=createHash('sha256').update(recoveryScript).digest('base64');
+const recoveryStyle='body{direction:rtl;font-family:Tahoma,sans-serif;max-width:40rem;margin:10vh auto;padding:24px;line-height:2;color:#14213d;background:#f4f7fb}button{font:inherit;padding:8px 18px}';
+const styleHash=createHash('sha256').update(recoveryStyle).digest('base64');
+const recoveryCsp="default-src 'none'; script-src 'sha256-"+recoveryHash+"'; style-src 'sha256-"+styleHash+"'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+const recoveryHtml='<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'+recoveryCsp+'"><title>بازیابی اتصال فینورا</title><style>'+recoveryStyle+'</style><main><h1>بازیابی اتصال فینورا</h1><p id="status" role="status">در حال بررسی اتصال…</p><p>این صفحه فقط فایل‌های عمومی برنامه را آماده می‌کند و اطلاعات حساب نمی‌خواهد.</p><button id="retry" type="button" disabled>تلاش دوباره</button><noscript>برای بازیابی اتصال باید JavaScript فعال باشد.</noscript></main><script>'+recoveryScript+'</script></html>';
+if(Buffer.byteLength(recoveryHtml)>8192)throw new Error('Recovery entry exceeds small-document budget');
+fs.writeFileSync(path.join(out,'recovery.html'),recoveryHtml);
 console.log('Pages build stamp: '+buildStamp);
 console.log('Range recovery manifest: '+rangePaths.length+' static paths');
 console.log(`Pages artifact built: ${handlers.length} static + ${dynamicHandlers} runtime inline handlers externalized; diag.html intentionally excluded.`);
