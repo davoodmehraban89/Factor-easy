@@ -3,6 +3,7 @@ import path from 'node:path';
 import {bundleFinoraPagesBlockingScripts} from './pages-blocking-bundles.mjs';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
+import {gzipSync} from 'node:zlib';
 
 const root=process.cwd();
 const out=path.join(root,'_site');
@@ -187,8 +188,27 @@ if(!rangeWorkerSource.includes('__FINORA_RANGE_BUILD__')||
    !rangeWorkerSource.includes('__FINORA_RANGE_PATHS__'))
   throw new Error('Invalid range-recovery worker template');
 const rangePathsJson=JSON.stringify([...new Set(rangePaths)]);
+// Bind the independent small-file transport to this exact public build.
+// HTML and all startup JS participate in the namespace; no API/auth data.
+const chunkScripts=new Map();
+for(const match of html.matchAll(/(?:src|href)="(js\/[a-z0-9-]+\.js)(?:\?([^"]*))?"/gi)){
+  const rel=match[1];
+  const query=new URLSearchParams(match[2]||'');
+  if([...query.keys()].some(k=>k!=='v'))continue;
+  const full=path.join(out,rel);
+  if(!fs.existsSync(full))throw new Error('Missing chunk startup asset: '+rel);
+  const bytes=fs.readFileSync(full);
+  const entry={bytes,v:query.get('v'),sha256:createHash('sha256').update(bytes).digest('hex')};
+  if(chunkScripts.has('/'+rel)&&chunkScripts.get('/'+rel).v!==entry.v)throw new Error('Conflicting startup versions: '+rel);
+  chunkScripts.set('/'+rel,entry);
+}
+for(const rel of ['core.js','bootstrap.js','finora-extension-bundle.js','generated-event-handlers.js','finora-pages-accounting.js']){
+  if(!chunkScripts.has('/js/'+rel))throw new Error('Missing required chunk startup asset: '+rel);
+}
 const rangeWorkerVersion=createHash('sha256')
-  .update(rangeWorkerSource).update(rangePathsJson).digest('hex').slice(0,12);
+  .update(rangeWorkerSource).update(rangePathsJson).update(html)
+  .update(JSON.stringify([...chunkScripts].map(([p,e])=>[p,e.v,e.sha256])))
+  .digest('hex').slice(0,12);
 const rangeBootstrapTag='<script src="js/finora-range-bootstrap.js?v='+buildStamp+'&sw='+rangeWorkerVersion+'"></script>';
 html=html.replace(/(<meta http-equiv="Content-Security-Policy"[^>]*>)/i,'$1\n'+rangeBootstrapTag);
 fs.writeFileSync(path.join(out,'js','build-stamp.js'),
@@ -201,6 +221,28 @@ const rangeWorker=rangeWorkerSource
   .replace('__FINORA_RANGE_PATHS__',rangePathsJson);
 if(Buffer.byteLength(rangeWorker)>24576)throw new Error('Range-recovery worker exceeds the small-file delivery limit');
 fs.writeFileSync(rangeWorkerPath,rangeWorker);
+// Use independently retrievable small binary files instead of encoded HTTP
+// byte ranges. Gzip is an application payload, not HTTP Content-Encoding.
+const chunkSize=16384;
+const chunkVersion=buildStamp+'-'+rangeWorkerVersion;
+const chunkDir=path.join(out,'finora-chunks',chunkVersion);
+fs.mkdirSync(chunkDir,{recursive:true});
+const chunkAssets={};
+const rootBytes=Buffer.from(html);
+chunkScripts.set('/',{bytes:rootBytes,v:null,sha256:createHash('sha256').update(rootBytes).digest('hex')});
+for(const [url,entry] of chunkScripts){
+  const packed=gzipSync(entry.bytes,{level:9});
+  const dir=path.join(chunkDir,entry.sha256);
+  fs.mkdirSync(dir,{recursive:true});
+  for(let i=0;i<Math.ceil(packed.length/chunkSize);i++){
+    fs.writeFileSync(path.join(dir,i+'.bin'),packed.subarray(i*chunkSize,(i+1)*chunkSize));
+  }
+  chunkAssets[url]={v:entry.v,sha256:entry.sha256,size:entry.bytes.length,packedSize:packed.length};
+}
+const chunkManifest=JSON.stringify({version:chunkVersion,chunkSize,assets:chunkAssets});
+if(Buffer.byteLength(chunkManifest)>8192)throw new Error('Startup chunk manifest exceeds budget');
+fs.writeFileSync(path.join(chunkDir,'manifest.json'),chunkManifest);
+console.log('Independent startup delivery: '+Object.keys(chunkAssets).length+' public assets');
 // An isolated, credential-free recovery entry point. Install the exact static
 // worker before starting any large HTML/JS transfers or optional assets.
 const recoveryScript = [

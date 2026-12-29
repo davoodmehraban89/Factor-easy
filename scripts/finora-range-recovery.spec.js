@@ -14,6 +14,9 @@ let activeRanges=0;
 let maxActiveRanges=0;
 let omitEtagFromRangesAtOrAfter=null;
 let stallSmallLoginScript=false;
+let chunksEnabled=false;
+let denyStartupRanges=false;
+let corruptChunkPath=null;
 
 function mime(file){
   const ext=path.extname(file).toLowerCase();
@@ -31,6 +34,7 @@ test.beforeAll(async()=>{
   server=http.createServer((req,res)=>{
     const url=new URL(req.url,'http://127.0.0.1');
     const pathname=decodeURIComponent(url.pathname);
+    if(pathname.startsWith('/finora-chunks/')&&!chunksEnabled){res.writeHead(404);res.end();return;}
     const relative=pathname==='/'?'index.html':pathname.slice(1);
     const file=path.resolve(site,relative);
     if(file!==site&&!file.startsWith(site+path.sep)){res.writeHead(403);res.end();return;}
@@ -41,6 +45,15 @@ test.beforeAll(async()=>{
     const range=req.headers.range;
     const record={path:pathname,range:range||null,size:stat.size,truncated:false};
     requests.push(record);
+    if(range && denyStartupRanges && (pathname==='/' || pathname==='/index.html' || /^\/js\/.*\.js$/.test(pathname))){
+      res.writeHead(503,{'Cache-Control':'no-store'});res.end();return;
+    }
+    if(pathname===corruptChunkPath){
+      const bytes=fs.readFileSync(file);
+      bytes[0]^=255;
+      res.writeHead(200,{...common,'Content-Length':bytes.length});
+      res.end(bytes);return;
+    }
     if(range){
       const values=range.replace('bytes=','').split('-').map(Number);
       const start=values[0];
@@ -250,4 +263,51 @@ test('recovery entry stays credential-free and offers retry if worker is unavail
     expect(page.url()).toBe(origin+'/recovery.html');
     await expect(page.locator('input,form')).toHaveCount(0);
   }finally{await context.close();}
+});
+
+
+test('independent verified small files restore startup even when all JS and HTML Range requests fail',async({browser})=>{
+  test.setTimeout(90000);
+  chunksEnabled=true;
+  denyStartupRanges=true;
+  requests.length=0;
+  const context=await browser.newContext({serviceWorkers:'allow'});
+  const page=await context.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+    await page.goto(origin+'/recovery.html',{waitUntil:'commit',timeout:20000});
+    await page.waitForURL(origin+'/',{timeout:30000,waitUntil:'commit'});
+    await page.waitForFunction(()=>window.FinoraStartupStatus?.authFormReady===true &&
+      window.FinoraStartupStatus?.extensionsReady===true,null,{timeout:60000});
+    await expect(page.locator('#auth-login-button')).toBeEnabled();
+    expect(await page.evaluate(()=>window.FinoraStartupStatus.failedExtensionCount)).toBe(0);
+    expect(await page.evaluate(()=>navigator.serviceWorker.controller?.scriptURL)).toContain('/finora-range-sw.js?v=');
+    const manifestDir=fs.readdirSync(path.join(site,'finora-chunks'))[0];
+    const manifest=JSON.parse(fs.readFileSync(path.join(site,'finora-chunks',manifestDir,'manifest.json'),'utf8'));
+    for(const key of ['/','/js/core.js','/js/finora-pages-accounting.js','/js/finora-extension-bundle.js']){
+      const asset=manifest.assets[key];
+      expect(asset.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(requests.some(r=>r.path.includes('/'+asset.sha256+'/')&&!r.range)).toBe(true);
+      expect(requests.some(r=>r.path===key&&r.range)).toBe(false);
+    }
+    expect(requests.filter(r=>r.path.endsWith('.bin')).every(r=>r.size<=16384&&!r.range)).toBe(true);
+    expect(errors).toEqual([]);
+  }finally{chunksEnabled=false;denyStartupRanges=false;await context.close();}
+});
+
+test('corrupted startup chunk is not executed and fails closed if Range is unavailable',async({browser})=>{
+  test.setTimeout(60000);
+  chunksEnabled=true;
+  denyStartupRanges=true;
+  const manifestDir=fs.readdirSync(path.join(site,'finora-chunks'))[0];
+  const manifest=JSON.parse(fs.readFileSync(path.join(site,'finora-chunks',manifestDir,'manifest.json'),'utf8'));
+  corruptChunkPath='/finora-chunks/'+manifestDir+'/'+manifest.assets['/'].sha256+'/0.bin';
+  const context=await browser.newContext({serviceWorkers:'allow'});
+  const page=await context.newPage();
+  try{
+    await page.goto(origin+'/recovery.html',{waitUntil:'commit',timeout:20000});
+    await expect(page.locator('h2')).toContainText('دریافت فایل‌های فینورا کامل نشد',{timeout:35000});
+    await expect(page.locator('#auth-login-button')).toHaveCount(0);
+  }finally{corruptChunkPath=null;chunksEnabled=false;denyStartupRanges=false;await context.close();}
 });

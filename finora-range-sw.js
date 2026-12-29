@@ -25,6 +25,116 @@ function finoraReleaseRangeSlot() {
   else finoraRangeActive = Math.max(0, finoraRangeActive - 1);
 }
 const FINORA_RANGE_MAX_BYTES = 12 * 1024 * 1024;
+const FINORA_CHUNK_SIZE = 16384;
+const FINORA_CHUNK_VERSION = FINORA_RANGE_BUILD + "-" + FINORA_RANGE_WORKER_VERSION;
+const FINORA_CHUNK_PREFIX = "/finora-chunks/" + FINORA_CHUNK_VERSION + "/";
+let finoraChunkManifestPromise = null;
+
+// Bound reads even if an intermediary returns an unexpected complete file.
+// The resulting buffers are compared to an exact build manifest SHA-256.
+async function finoraReadBounded(stream, limit) {
+  if (!stream) throw new Error("Missing static response body");
+  const reader = stream.getReader();
+  const parts = [];
+  let size = 0;
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new Error("Static response exceeds expected size");
+      }
+      parts.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
+  return bytes;
+}
+
+async function finoraFetchSmall(path, limit) {
+  await finoraAcquireRangeSlot();
+  try {
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const response = await fetch(new URL(path, self.location.origin), {
+          method: "GET", credentials: "omit", redirect: "error", cache: "no-store",
+          signal: controller.signal
+        });
+        if (response.status !== 200) throw new Error("Static chunk HTTP " + response.status);
+        return await finoraReadBounded(response.body, limit);
+      } catch (error) { lastError = error; }
+      finally { clearTimeout(timer); }
+    }
+    throw lastError || new Error("Static chunk failed");
+  } finally { finoraReleaseRangeSlot(); }
+}
+
+function finoraChunkManifest() {
+  if (!finoraChunkManifestPromise) {
+    finoraChunkManifestPromise = (async () => {
+      const bytes = await finoraFetchSmall(FINORA_CHUNK_PREFIX + "manifest.json", 8192);
+      const manifest = JSON.parse(new TextDecoder().decode(bytes));
+      if (manifest.version !== FINORA_CHUNK_VERSION ||
+          manifest.chunkSize !== FINORA_CHUNK_SIZE ||
+          !manifest.assets || typeof manifest.assets !== "object")
+        throw new Error("Invalid static chunk manifest");
+      return manifest;
+    })().catch(error => {
+      finoraChunkManifestPromise = null;
+      throw error;
+    });
+  }
+  return finoraChunkManifestPromise;
+}
+
+async function finoraRecoverChunks(url) {
+  // Do not handle password recovery callbacks or arbitrary query strings.
+  // A stale HTML/JS version must not silently get another version's chunks.
+  const key = url.pathname === "/index.html" ? "/" : url.pathname;
+  if (key !== "/" && !/^\/js\/[a-z0-9-]+\.js$/i.test(key)) return null;
+  if (key === "/" && url.search) return null;
+  if ([...url.searchParams.keys()].some(k => k !== "v") ||
+      url.searchParams.getAll("v").length > 1) return null;
+  if (typeof DecompressionStream !== "function" || !self.crypto?.subtle) return null;
+  const manifest = await finoraChunkManifest();
+  const entry = manifest.assets[key];
+  if (!entry || entry.v !== url.searchParams.get("v")) return null;
+  if (!/^[0-9a-f]{64}$/.test(entry.sha256) ||
+      !Number.isSafeInteger(entry.size) || entry.size <= 0 || entry.size > FINORA_RANGE_MAX_BYTES ||
+      !Number.isSafeInteger(entry.packedSize) || entry.packedSize <= 0 ||
+      entry.packedSize > FINORA_RANGE_MAX_BYTES)
+    throw new Error("Invalid static asset metadata");
+  const count = Math.ceil(entry.packedSize / FINORA_CHUNK_SIZE);
+  const packed = new Uint8Array(entry.packedSize);
+  for (let index = 0; index < count; index += FINORA_RANGE_PARALLEL) {
+    const indices = Array.from({length: Math.min(FINORA_RANGE_PARALLEL, count-index)}, (_, i) => index+i);
+    const results = await Promise.all(indices.map(async i => {
+      const length = Math.min(FINORA_CHUNK_SIZE, entry.packedSize - i * FINORA_CHUNK_SIZE);
+      const bytes = await finoraFetchSmall(FINORA_CHUNK_PREFIX + entry.sha256 + "/" + i + ".bin", length);
+      if (bytes.byteLength !== length) throw new Error("Incomplete static chunk");
+      return bytes;
+    }));
+    results.forEach((bytes, i) => packed.set(bytes, indices[i] * FINORA_CHUNK_SIZE));
+  }
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const bytes = await finoraReadBounded(stream, entry.size);
+  const hash = [...new Uint8Array(await self.crypto.subtle.digest("SHA-256", bytes))]
+    .map(b => b.toString(16).padStart(2, "0")).join("");
+  if (bytes.byteLength !== entry.size || hash !== entry.sha256)
+    throw new Error("Static asset integrity mismatch");
+  return new Response(bytes, {status: 200, headers: {
+    "Content-Type": key === "/" ? "text/html; charset=utf-8" : "application/javascript; charset=utf-8",
+    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    "X-Finora-Chunk-Recovered": FINORA_CHUNK_VERSION
+  }});
+}
 
 self.addEventListener("install", event => {
   event.waitUntil(self.skipWaiting());
@@ -81,9 +191,13 @@ async function finoraFetchRange(url, start, end, etag, total) {
           const bytes = await response.arrayBuffer();
           if (bytes.byteLength > FINORA_RANGE_MAX_BYTES)
             throw new Error("Non-range asset exceeds recovery limit: " + bytes.byteLength);
-          if (declaredLength > 0 && bytes.byteLength !== declaredLength)
+          // Fetch decodes a complete HTTP-encoded response. Content-Length then
+          // describes wire bytes, not the decoded ArrayBuffer.
+          if (!response.headers.get("content-encoding") && declaredLength > 0 && bytes.byteLength !== declaredLength)
             throw new Error("Incomplete non-range response: expected " + declaredLength + ", got " + bytes.byteLength);
-          return { full: new Response(bytes, { status: 200, headers: response.headers }) };
+          const decodedHeaders = new Headers(response.headers);
+          ["content-encoding", "content-length", "transfer-encoding"].forEach(name => decodedHeaders.delete(name));
+          return { full: new Response(bytes, { status: 200, headers: decodedHeaders }) };
         }
         if (response.status !== 206) throw new Error("Unexpected range HTTP " + response.status);
         const contentRange = response.headers.get("content-range") || "";
@@ -125,6 +239,19 @@ async function finoraRecoverAsset(request) {
   if (cache) {
     const cached = await cache.match(request);
     if (cached) return cached;
+  }
+
+  // Primary low-bandwidth transport: ordinary independent GETs, not Range.
+  // Keep the previously tested range route as a fallback for older assets
+  // and deployments. An invalid chunk is never executed or cached.
+  try {
+    const chunked = await finoraRecoverChunks(url);
+    if (chunked) {
+      if (cache) { try { await cache.put(request, chunked.clone()); } catch (_) {} }
+      return chunked;
+    }
+  } catch (error) {
+    console.warn("Finora chunk delivery failed; trying ranges", url.pathname, String(error));
   }
 
   const first = await finoraFetchRange(request.url, 0, FINORA_RANGE_CHUNK - 1, "", undefined);
