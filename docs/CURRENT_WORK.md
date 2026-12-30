@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۸ · P0 اختلال ورود مالک؛ GitHub و Cloudflare و سلامت پروژه Supabase خواندنی بررسی شد. Aram offline؛ هیچ Production write انجام نشد.
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۹ · P0 اختلال ورود؛ #396 منتشر شد اما آزمون واقعی آرام هنوز ناموفق. هیچ تغییر DB/Auth/DNS انجام نشد.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -12,11 +12,11 @@
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `5ea1fea0a1cfca9ef74a8d03ceaf2de2c14d9bf8` — #395 merged؛ Quality/Security روی merge SHA موفق؛ انتشار قبلی #392 جداگانه بررسی شده است |
+| `main` | `fabcff82d9437b896de4ac2af3e29ffbe7e339bf` — #396 merged؛ Quality/Security/Release/Pages موفق؛ پذیرش واقعی ناموفق |
 | PR #392 | ادغام و انتشار موفق؛ Aram stamp bbb5a5e5ac70، HTML/core HTTP 200 و Range 206؛ cold Chrome و ورود واقعی هنوز باز |
 | PR #395 | MERGED در `5ea1fea0`; CodeQL Action V4 و quality guard V4؛ Quality 51995300325 و Security 51995300285 روی exact PR head موفق |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
-| CI روی main | Quality/Security روی merge SHA #395 (`5ea1fea0`) موفق؛ Release/Pages روی SHA انتشار #392 (`a23618d`) موفق؛ این دو شاهد جدا نگه داشته شوند |
+| CI روی main | Quality 52355849656؛ Security 52355849773؛ Release 52357633041؛ Pages 52357719995 همگی success روی SHA ادغام #396؛ SHA256 فایل‌های عمومی تطبیق داده شد |
 | PR #374 | superseded → #380 → #381 merged در 552816015e3fb76dc7420f92247cacebb2fd0460 |
 | PR #376 | superseded → #382 → #393 Draft/HOLD؛ head مشاهده‌شده `a5649f361870e873138b96c03389fafd3f775b43`؛ Security موفق، Quality ناموفق (۱۱/۱۲ rollback)؛ توسعهٔ مالی در اولویت بعد از رفع P0 ورود |
 | PR #377 | superseded توسط #379؛ بسته شده |
@@ -43,7 +43,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-28:** مالک گزارش کرده ورود مقدور نیست. Cloudflare zone فعال ولی apex/www در DNS-only هستند؛ مسیر مستقیم GitHub Pages و h2 در Aram قبلاً بازتولید شده. Supabase ACTIVE_HEALTHY؛ Aram offline. بازگردانی ورود مقدم بر توسعهٔ مالی است؛ هیچ تغییر Production/DNS/DB/Auth بدون گیت و مجوز لازم.
+**P0 — 2026-12-29:** مسیر recovery.html روی آرام HTTP 200 / 2793 bytes / 0.975s. Chrome سرد عادی: worker کنترل دارد؛ root در 30.7s؛ پس از 120.7s فرم غیرفعال، LOGIN_BOOTSTRAP_TIMEOUT و core.js معطل 89.6s. Chrome با HTTP/2 و QUIC غیرفعال: فرم در 41.8s فعال، اما extensionsReady=false در 101.8s. هیچ ورود واقعی انجام نشد؛ Issue #106 باز است.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -56,7 +56,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — رفع اختلال ورود (R16 / Issue #106).** کاندیدای مستقل recovery entry کم‌حجم + پوشش فایل‌های JS کوچک در Service Worker + regression و SHA256 انتشار. پذیرش واقعی فقط پس از CI و انتشار مجاز و آزمون روی شبکهٔ مالک. Aram فعلاً offline. مسیر جایگزین Cloudflare با آزمون مستقل TLS و بدون تغییر DNS عملیاتی تا مجوز مشخص.
+**P0 — رفع اختلال ورود (R16 / Issue #106).** #396 منتشر و از آرام بازتولید شد؛ اصلاح فقط مسیر اولیه را بازیابی می‌کند، نه آمادگی کامل. آزمایش مستقل مسیر تحویل CDN/edge با TLS معتبر و SHA256 یکسان؛ برای تغییر DNS/Proxy عملیاتی مجوز صریح جداگانه + snapshot و rollback لازم. Cloudflare فعلاً DNS-only، TLS mode full، HTTP/2 on غیرقابل‌ویرایش و HTTP/3 on قابل‌ویرایش. هیچ تغییر عملیاتی داده نشده. تا cold Chrome و ورود مالک موفق نشوند، P0 باز است.
 
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
@@ -64,8 +64,8 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | hotfix ورود، CI و مسیر تحویل مستقل | P0 فعال؛ قطعیت رفع هنوز ندارد |
-| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ Aram offline |
+| ۱ | آزمایش مستقل CDN/edge و مسیر تحویل فایل‌های اجرایی | P0 فعال؛ #396 منتشر، آزمون عادی ناموفق؛ تغییر DNS/Proxy نیازمند مجوز جداگانه |
+| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ Aram آنلاین؛ HTTP/1.1 فقط فرم را آماده کرد |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
