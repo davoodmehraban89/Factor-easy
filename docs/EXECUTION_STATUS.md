@@ -1067,3 +1067,12 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Readback مستقل `https://factoreasy.ir/` همچنان `finora-build=328ba12276ae` نشان داد؛ بنابراین نسخهٔ عمومی هنوز روی SHA جدید تأیید نشده است.
 - **اقدام بعدی:** PR مستنداتی تازه از main ایجاد کن تا run ID تازه‌ای برای Quality/Security → Release gate → Pages به‌وجود آید و Deploy با یک artifact یکتا انجام شود. پس از Deploy موفق، build stamp عمومی را با مقدار ساخته‌شده تطبیق بده. کد ورود را برای رفع مشکل صف Pages تغییر نده.
 - R16 / Issue #106 همچنان `NOT VERIFIED` است؛ تست CI جایگزین پذیرش واقعی روی دستگاه/شبکهٔ مالک نیست.
+
+
+### 2026-12-31 — P0 web-login continuation / PR #399
+- Scope: web application only (`factoreasy.ir`, repository `davoodmehraban89/Factor-easy`); desktop application excluded per owner clarification.
+- Baseline `main@36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`; candidate branch `fix/root-bootstrap-recovery-timeout`; PR [#399](https://github.com/davoodmehraban89/Factor-easy/pull/399), head `acd2ec66e57ce8f2798a28f6046a7b0712e4aaca`, Draft/open/mergeable.
+- Root bootstrap now bounds service-worker registration/readiness/controller acquisition to 20 seconds and falls back to `/recovery.html`; OAuth/password callback query/hash are preserved. Two regression tests were added and included in the repository's browser CI command.
+- Exact-head Quality [53019495358](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53019495358) SUCCESS: 328 passed, 3 skipped, 0 failed (331-test browser suite; both new cases executed). Security [53019495400](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53019495400) SUCCESS.
+- Aram device Online. Two fresh Chrome navigations failed with `ERR_NAME_NOT_RESOLVED` before bootstrap interception; an earlier Git clone failed to resolve GitHub. PowerShell `Resolve-DnsName` later resolved factoreasy.ir, www, github.com, api.github.com, google.com and cloudflare.com. No DNS/proxy/network change was made; owner-network acceptance is not established.
+- No merge/deploy, Supabase/Auth, database/schema/RLS/roles/grants, DNS/TLS/Cloudflare setting, or financial-data change. R16 / Issue #106 remains OPEN / NOT VERIFIED. Next: read-only diagnosis of Chrome resolver/proxy path on Aram, then rerun candidate-injected cold Chrome test; keep PR Draft until acceptance and protected release gates.
