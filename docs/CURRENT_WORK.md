@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۸ · P0 اختلال ورود مالک؛ GitHub و Cloudflare و سلامت پروژه Supabase خواندنی بررسی شد. Aram offline؛ هیچ Production write انجام نشد.
+**آخرین بازخوانی:** ۲۰۲۶-۱۲-۳۱ · P0 ورود وب Factor-easy؛ main=`36ecbe9780a3`; PR #399 Draft با Quality/Security سبز؛ Aram Online اما Chrome روی `factoreasy.ir` خطای `ERR_NAME_NOT_RESOLVED` دارد؛ هیچ merge/deploy/Production write انجام نشد.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -12,9 +12,10 @@
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `5ea1fea0a1cfca9ef74a8d03ceaf2de2c14d9bf8` — #395 merged؛ Quality/Security روی merge SHA موفق؛ انتشار قبلی #392 جداگانه بررسی شده است |
+| `main` | `36ecbe9780a3f1b9d9e3348b39dcc31970465b1c` — #396/#398 merged؛ Quality/Security روی این baseline موفق |
 | PR #392 | ادغام و انتشار موفق؛ Aram stamp bbb5a5e5ac70، HTML/core HTTP 200 و Range 206؛ cold Chrome و ورود واقعی هنوز باز |
 | PR #395 | MERGED در `5ea1fea0`; CodeQL Action V4 و quality guard V4؛ Quality 51995300325 و Security 51995300285 روی exact PR head موفق |
+| PR #399 | Draft/open/mergeable؛ head `acd2ec66e57ce8f2798a28f6046a7b0712e4aaca`؛ Quality `53019495358` و Security `53019495400` موفق؛ 328 browser pass / 3 skipped / 0 failed؛ هنوز منتشر نشده |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | Quality/Security روی merge SHA #395 (`5ea1fea0`) موفق؛ Release/Pages روی SHA انتشار #392 (`a23618d`) موفق؛ این دو شاهد جدا نگه داشته شوند |
 | PR #374 | superseded → #380 → #381 merged در 552816015e3fb76dc7420f92247cacebb2fd0460 |
@@ -43,7 +44,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-28:** مالک گزارش کرده ورود مقدور نیست. Cloudflare zone فعال ولی apex/www در DNS-only هستند؛ مسیر مستقیم GitHub Pages و h2 در Aram قبلاً بازتولید شده. Supabase ACTIVE_HEALTHY؛ Aram offline. بازگردانی ورود مقدم بر توسعهٔ مالی است؛ هیچ تغییر Production/DNS/DB/Auth بدون گیت و مجوز لازم.
+**P0 — 2026-12-31:** اولویت، بازیابی ورود در وب Factor-easy است. بازخوانی Cloudflare نشان می‌دهد رکوردهای apex و www اکنون Proxy فعال دارند (گزارش DNS-only قبلی منسوخ است). در Chrome سرد روی آرام، صفحه قبل از رسیدن درخواست bootstrap با `ERR_NAME_NOT_RESOLVED` متوقف شد؛ PowerShell Resolve-DnsName همان دامنه و GitHub را resolve می‌کند. مسیر resolver/browser باید فقط خواندنی بررسی شود. هیچ تغییر Production/DNS/DB/Auth انجام نشود.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -56,7 +57,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — رفع اختلال ورود (R16 / Issue #106).** کاندیدای مستقل recovery entry کم‌حجم + پوشش فایل‌های JS کوچک در Service Worker + regression و SHA256 انتشار. پذیرش واقعی فقط پس از CI و انتشار مجاز و آزمون روی شبکهٔ مالک. Aram فعلاً offline. مسیر جایگزین Cloudflare با آزمون مستقل TLS و بدون تغییر DNS عملیاتی تا مجوز مشخص.
+**P0 — PR #399 (R16 / Issue #106).** اصلاح ریشه‌ای انتظار بی‌مهلت `serviceWorker.ready` در شاخهٔ مستقل ثبت شد: deadline بیست‌ثانیه‌ای و fallback به `/recovery.html` با حفظ callback query/hash. Quality `53019495358` و Security `53019495400` روی head دقیق موفق‌اند؛ 328/331 مرورگر PASS و 3 مورد SKIP. Aram آنلاین است، اما Chrome در دو تلاش `ERR_NAME_NOT_RESOLVED` داد و candidate bootstrap اصلاً درخواست نشد؛ پذیرش واقعی همچنان باز است. PR در Draft می‌ماند؛ هیچ deploy یا تغییر DNS/Cloudflare عملیاتی انجام نشود.
 
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
@@ -64,8 +65,8 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | hotfix ورود، CI و مسیر تحویل مستقل | P0 فعال؛ قطعیت رفع هنوز ندارد |
-| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ Aram offline |
+| ۱ | PR #399: fallback محدود برای Service Worker و گیت‌های CI | کد و CI موفق؛ Draft؛ پذیرش شبکه/Chrome مالک باز |
+| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ Aram Online اما Chrome resolver failure؛ candidate هنوز به سایت نرسیده |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
