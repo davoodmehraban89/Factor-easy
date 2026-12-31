@@ -17,6 +17,8 @@ let stallSmallLoginScript=false;
 let chunksEnabled=false;
 let denyStartupRanges=false;
 let corruptChunkPath=null;
+let shortChunkOncePath=null;
+let shortChunkServed=0;
 
 function mime(file){
   const ext=path.extname(file).toLowerCase();
@@ -47,6 +49,12 @@ test.beforeAll(async()=>{
     requests.push(record);
     if(range && denyStartupRanges && (pathname==='/' || pathname==='/index.html' || /^\/js\/.*\.js$/.test(pathname))){
       res.writeHead(503,{'Cache-Control':'no-store'});res.end();return;
+    }
+    if(pathname===shortChunkOncePath&&shortChunkServed===0){
+      shortChunkServed++;
+      const bytes=fs.readFileSync(file).subarray(0,stat.size-1);
+      res.writeHead(200,{...common,'Content-Length':bytes.length});
+      res.end(bytes);return;
     }
     if(pathname===corruptChunkPath){
       const bytes=fs.readFileSync(file);
@@ -346,11 +354,46 @@ test('recovery entry stays credential-free and offers retry if worker is unavail
 });
 
 
+test('short static chunk and transient reset are retried with bounded deadlines',async()=>{
+  const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
+  const attempts=[],deadlines=[];
+  let calls=0;
+  const sandbox={
+    self:{location:{origin:'https://factoreasy.ir'},addEventListener(){}},
+    URL,Response,AbortController,Uint8Array,
+    setTimeout:(fn,ms)=>{deadlines.push(ms);return setTimeout(fn,ms);},
+    clearTimeout,console,
+    fetch:async(url,options)=>{
+      attempts.push({url:url.href,credentials:options.credentials,method:options.method});
+      calls++;
+      if(calls===1)return new Response(new Uint8Array([1,2]));
+      if(calls===2)throw new TypeError('connection reset');
+      return new Response(new Uint8Array([1,2,3]));
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  const bytes=await vm.runInContext('finoraFetchSmall("/piece.bin",3,true)',sandbox);
+  expect(Array.from(bytes)).toEqual([1,2,3]);
+  expect(deadlines).toEqual([6000,10000,12000]);
+  expect(attempts).toHaveLength(3);
+  expect(attempts.every(a=>a.credentials==='omit'&&a.method==='GET')).toBe(true);
+  expect(vm.runInContext('finoraRangeActive',sandbox)).toBe(0);
+  sandbox.fetch=async()=>new Response(new Uint8Array([1]));
+  await expect(vm.runInContext('finoraFetchSmall("/piece.bin",3,true)',sandbox)).rejects.toThrow('Incomplete static chunk');
+  expect(deadlines).toEqual([6000,10000,12000,6000,10000,12000]);
+  expect(vm.runInContext('finoraRangeActive',sandbox)).toBe(0);
+});
+
 test('independent verified small files restore startup even when all JS and HTML Range requests fail',async({browser})=>{
   test.setTimeout(90000);
   chunksEnabled=true;
   denyStartupRanges=true;
   requests.length=0;
+  const dir=fs.readdirSync(path.join(site,'finora-chunks'))[0];
+  const initialManifest=JSON.parse(fs.readFileSync(path.join(site,'finora-chunks',dir,'manifest.json'),'utf8'));
+  shortChunkOncePath='/finora-chunks/'+dir+'/'+initialManifest.assets['/'].sha256+'/0.bin';
+  shortChunkServed=0;
   const context=await browser.newContext({serviceWorkers:'allow'});
   const page=await context.newPage();
   const errors=[];
@@ -372,8 +415,10 @@ test('independent verified small files restore startup even when all JS and HTML
       expect(requests.some(r=>r.path===key&&r.range)).toBe(false);
     }
     expect(requests.filter(r=>r.path.endsWith('.bin')).every(r=>r.size<=16384&&!r.range)).toBe(true);
+    expect(shortChunkServed).toBe(1);
+    expect(requests.filter(r=>r.path===shortChunkOncePath&&!r.range)).toHaveLength(2);
     expect(errors).toEqual([]);
-  }finally{chunksEnabled=false;denyStartupRanges=false;await context.close();}
+  }finally{shortChunkOncePath=null;shortChunkServed=0;chunksEnabled=false;denyStartupRanges=false;await context.close();}
 });
 
 test('corrupted startup chunk is not executed and fails closed if Range is unavailable',async({browser})=>{

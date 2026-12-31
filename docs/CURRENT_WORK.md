@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۳۱ · P0 ورود وب Factor-easy؛ main=`36ecbe9780a3`; PR #399 Draft با Quality/Security سبز؛ Aram Online اما Chrome روی `factoreasy.ir` خطای `ERR_NAME_NOT_RESOLVED` دارد؛ هیچ merge/deploy/Production write انجام نشد.
+**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · P0 ورود وب Factor-easy؛ main=`36ecbe9780a3`؛ head قبلی #399=`03bdbfcea871` هر دو CI موفق؛ آزمون Chrome با candidate اجرا شد ولی login-connectivity/recovery با ERR_CONNECTION_RESET شکست خورد. اصلاح retry پاسخ ناقص در همین شاخه؛ گیت head جدید و پذیرش مالک باز.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -59,6 +59,8 @@
 
 **P0 — PR #399 (R16 / Issue #106).** اصلاح ریشه‌ای انتظار بی‌مهلت `serviceWorker.ready` در شاخهٔ مستقل ثبت شد: deadline بیست‌ثانیه‌ای و fallback به `/recovery.html` با حفظ callback query/hash. Quality `53019495358` و Security `53019495400` روی head دقیق موفق‌اند؛ 328/331 مرورگر PASS و 3 مورد SKIP. Aram آنلاین است، اما Chrome در دو تلاش `ERR_NAME_NOT_RESOLVED` داد و candidate bootstrap اصلاً درخواست نشد؛ پذیرش واقعی همچنان باز است. PR در Draft می‌ماند؛ هیچ deploy یا تغییر DNS/Cloudflare عملیاتی انجام نشود.
 
+**به‌روزرسانی ۲۰۲۷-۰۱-۰۱:** گزارش نهایی Chrome بازیابی شد: candidate bootstrap در 4.302s، رویداد SW در 4.323s، reset دو مسیر login-connectivity و recovery در 519.67s؛ ورود انجام نشد. پاسخ کوتاه HTTP 200 قطعه قبلاً خارج از retry بررسی می‌شد؛ اکنون داخل retry با 3 مهلت محدود 6/10/12s بررسی می‌شود. تست VM و آزمون مرورگر با پاسخ کوتاه عمدی اضافه شد؛ CI و پذیرش head جدید هنوز بازند.
+
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
 ### ۲.۳ صف بعدی
@@ -66,7 +68,7 @@
 | # | کار | وضعیت |
 |---|---|---|
 | ۱ | PR #399: fallback محدود برای Service Worker و گیت‌های CI | کد و CI موفق؛ Draft؛ پذیرش شبکه/Chrome مالک باز |
-| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ Aram Online اما Chrome resolver failure؛ candidate هنوز به سایت نرسیده |
+| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ candidate در 4.302s اجرا شد؛ recovery/login-connectivity با ERR_CONNECTION_RESET شکست خورد؛ اصلاح retry در head جدید نیازمند CI و پذیرش |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |

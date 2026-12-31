@@ -55,20 +55,28 @@ async function finoraReadBounded(stream, limit) {
   return bytes;
 }
 
-async function finoraFetchSmall(path, limit) {
+async function finoraFetchSmall(path, limit, exactLength = false) {
   await finoraAcquireRangeSlot();
   try {
     let lastError;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    // The owner network has intermittent short reads and resets. Allow
+    // bounded progressively longer attempts without raising concurrency.
+    const deadlines = [6000, 10000, 12000];
+    for (const deadline of deadlines) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
+      const timer = setTimeout(() => controller.abort(), deadline);
       try {
         const response = await fetch(new URL(path, self.location.origin), {
           method: "GET", credentials: "omit", redirect: "error", cache: "no-store",
           signal: controller.signal
         });
         if (response.status !== 200) throw new Error("Static chunk HTTP " + response.status);
-        return await finoraReadBounded(response.body, limit);
+        const bytes = await finoraReadBounded(response.body, limit);
+        // A clean HTTP 200 with a short body must retry this piece, not
+        // abandon the entire asset and fall back to the fragile Range path.
+        if (exactLength && bytes.byteLength !== limit)
+          throw new Error("Incomplete static chunk");
+        return bytes;
       } catch (error) { lastError = error; }
       finally { clearTimeout(timer); }
     }
@@ -117,8 +125,7 @@ async function finoraRecoverChunks(url) {
     const indices = Array.from({length: Math.min(FINORA_RANGE_PARALLEL, count-index)}, (_, i) => index+i);
     const results = await Promise.all(indices.map(async i => {
       const length = Math.min(FINORA_CHUNK_SIZE, entry.packedSize - i * FINORA_CHUNK_SIZE);
-      const bytes = await finoraFetchSmall(FINORA_CHUNK_PREFIX + entry.sha256 + "/" + i + ".bin", length);
-      if (bytes.byteLength !== length) throw new Error("Incomplete static chunk");
+      const bytes = await finoraFetchSmall(FINORA_CHUNK_PREFIX + entry.sha256 + "/" + i + ".bin", length, true);
       return bytes;
     }));
     results.forEach((bytes, i) => packed.set(bytes, indices[i] * FINORA_CHUNK_SIZE));
