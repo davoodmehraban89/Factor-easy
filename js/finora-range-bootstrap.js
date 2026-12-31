@@ -27,25 +27,69 @@
     notice.setAttribute("role", "alert");
     notice.textContent = "دریافت فایل‌های برنامه کامل نشد. تا بازگشت اتصال، عملیات جدید انجام ندهید؛ وضعیت ثبت‌های قبلی را در فهرست اسناد بررسی کنید.";
     notice.style.cssText = "position:fixed;z-index:2147483647;inset:12px 12px auto;padding:14px 18px;background:#fff4e5;color:#713f12;border:1px solid #f59e0b;border-radius:12px;font:14px/2 Tahoma,sans-serif;box-shadow:0 8px 30px #0002";
+    const recoveryLink = document.createElement("a");
+    recoveryLink.href = new URL("/recovery.html", location.origin).href;
+    recoveryLink.textContent = "بازکردن مسیر بازیابی";
+    recoveryLink.style.cssText = "display:inline-block;margin-inline-start:8px;color:#1d4ed8;text-decoration:underline;font-weight:700";
+    notice.appendChild(document.createTextNode(" "));
+    notice.appendChild(recoveryLink);
     document.documentElement.appendChild(notice);
   }
 
-  (async function installAndTakeControl() {
+  function openRecoveryPage(code) {
+    // Never discard OAuth/password-recovery callback parameters or a caller's
+    // fragment. In those cases, leave a visible manual recovery link instead.
+    if (location.pathname === "/recovery.html" || location.search || location.hash) {
+      showRecoveryNotice();
+      console.error("Finora range recovery bootstrap failed", code);
+      return;
+    }
     try {
-      await navigator.serviceWorker.register(workerUrl, { scope: "/", updateViaCache: "none" });
-      await navigator.serviceWorker.ready;
+      location.replace(new URL("/recovery.html", location.origin).href);
+    } catch (_) {
+      showRecoveryNotice();
+      console.error("Finora range recovery bootstrap failed", code);
+    }
+  }
+
+  function withDeadline(promise, deadline, code) {
+    return new Promise((resolve, reject) => {
+      const remaining = Math.max(0, deadline - Date.now());
+      const timer = setTimeout(() => reject(new Error(code)), remaining);
+      Promise.resolve(promise).then(
+        value => { clearTimeout(timer); resolve(value); },
+        error => { clearTimeout(timer); reject(error); }
+      );
+    });
+  }
+
+  (async function installAndTakeControl() {
+    // Bound the complete registration -> activation -> controller sequence.
+    // navigator.serviceWorker.ready can otherwise remain pending forever.
+    const deadline = Date.now() + 20000;
+    try {
+      await withDeadline(
+        navigator.serviceWorker.register(workerUrl, { scope: "/", updateViaCache: "none" }),
+        deadline,
+        "SW_REGISTER_TIMEOUT"
+      );
+      await withDeadline(navigator.serviceWorker.ready, deadline, "SW_READY_TIMEOUT");
       if (!isCurrentWorker()) {
-        await new Promise(resolve => {
+        await new Promise((resolve, reject) => {
           let finished = false;
-          const finish = () => {
+          const finish = error => {
             if (finished) return;
             finished = true;
             clearTimeout(timer);
             navigator.serviceWorker.removeEventListener("controllerchange", onChange);
-            resolve();
+            if (error) reject(error);
+            else resolve();
           };
           const onChange = () => { if (isCurrentWorker()) finish(); };
-          const timer = setTimeout(finish, 15000);
+          const timer = setTimeout(
+            () => finish(new Error("SW_CONTROL_TIMEOUT")),
+            Math.max(0, deadline - Date.now())
+          );
           navigator.serviceWorker.addEventListener("controllerchange", onChange);
           if (isCurrentWorker()) finish();
         });
@@ -53,12 +97,10 @@
       if (isCurrentWorker()) {
         location.reload();
       } else {
-        showRecoveryNotice();
-        console.error("Finora range recovery worker did not take control");
+        openRecoveryPage("SW_CONTROL_TIMEOUT");
       }
     } catch (error) {
-      showRecoveryNotice();
-      console.error("Finora range recovery registration failed", error);
+      openRecoveryPage(error && error.message ? error.message : "SW_REGISTRATION_FAILED");
     }
   })();
 })();
