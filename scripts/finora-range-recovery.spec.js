@@ -133,6 +133,86 @@ test('production hostname gate registers recovery without the test force flag',a
   }
 });
 
+test('root bootstrap falls back to isolated recovery when worker registration or readiness hangs',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  async function run(registrationHangs){
+    const calls=[];
+    const location={
+      hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',search:'',hash:'',
+      reload(){calls.push('reload');},
+      replace(url){calls.push('replace:'+url);}
+    };
+    const workerUrl=new URL('/finora-range-sw.js?v=0123456789ab&sw=abcdef012345',location.origin).href;
+    const serviceWorker={
+      controller:null,
+      register:url=>{
+        calls.push('register:'+url);
+        return registrationHangs?new Promise(()=>{}):Promise.resolve({});
+      },
+      ready:registrationHangs?Promise.resolve({}):new Promise(()=>{}),
+      addEventListener(){},
+      removeEventListener(){}
+    };
+    const document={
+      querySelector:()=>({content:'0123456789ab'}),
+      currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw=abcdef012345',location.origin).href}
+    };
+    vm.runInNewContext(source,{
+      window:{},location,navigator:{serviceWorker},document,URL,Date,
+      setTimeout:callback=>setTimeout(callback,1),clearTimeout,
+      console:{error(){}}
+    });
+    await new Promise(resolve=>setTimeout(resolve,15));
+    return {calls,workerUrl};
+  }
+
+  for(const registrationHangs of [true,false]){
+    const result=await run(registrationHangs);
+    expect(result.calls).toContain('register:'+result.workerUrl);
+    expect(result.calls).toContain('replace:https://factoreasy.ir/recovery.html');
+    expect(result.calls).not.toContain('reload');
+  }
+});
+
+test('root bootstrap preserves auth callback URLs and exposes a manual recovery link',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  const nodes=[];
+  const location={
+    hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',
+    search:'?code=auth-callback',hash:'#state=preserve',
+    reload(){},replace(url){nodes.push({redirect:url});}
+  };
+  const serviceWorker={
+    controller:null,
+    register:async()=>({}),
+    ready:new Promise(()=>{}),
+    addEventListener(){},
+    removeEventListener(){}
+  };
+  const makeElement=tag=>({
+    tag,children:[],style:{},setAttribute(){},
+    appendChild(child){this.children.push(child);}
+  });
+  const document={
+    querySelector:()=>({content:'0123456789ab'}),
+    currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw=abcdef012345',location.origin).href},
+    getElementById:()=>null,
+    createElement:makeElement,
+    createTextNode:text=>({textContent:text}),
+    documentElement:{appendChild(node){nodes.push(node);}}
+  };
+  vm.runInNewContext(source,{
+    window:{},location,navigator:{serviceWorker},document,URL,Date,
+    setTimeout:callback=>setTimeout(callback,1),clearTimeout,
+    console:{error(){}}
+  });
+  await new Promise(resolve=>setTimeout(resolve,15));
+  expect(nodes.some(node=>node.redirect)).toBe(false);
+  const notice=nodes.find(node=>node.tag==='div');
+  expect(notice).toBeTruthy();
+  expect(notice.children.some(node=>node.href==='https://factoreasy.ir/recovery.html')).toBe(true);
+});
+
 test('range recovery reloads a stalled Pages document and completes login assets',async({browser})=>{
   test.setTimeout(90000);
   requests.length=0;
