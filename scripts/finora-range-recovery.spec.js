@@ -232,6 +232,45 @@ test('root bootstrap asks the exact active worker to claim an uncontrolled clien
   expect(calls).not.toContain('replace:https://factoreasy.ir/recovery.html');
 });
 
+test('root bootstrap waits for an older active worker to update instead of rejecting it',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  const calls=[];
+  const listeners=new Map();
+  const location={
+    hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',search:'',hash:'',
+    reload(){calls.push('reload');},replace(url){calls.push('replace:'+url);}
+  };
+  const workerVersion='abcdef012345';
+  const workerUrl=new URL('/finora-range-sw.js?v=0123456789ab&sw='+workerVersion,location.origin).href;
+  const serviceWorker={
+    controller:null,
+    register:async url=>{
+      calls.push('register:'+url);
+      const registration={active:{scriptURL:'https://factoreasy.ir/finora-range-sw.js?v=old&sw=old'}};
+      setTimeout(()=>{
+        serviceWorker.controller={scriptURL:workerUrl};
+        listeners.get('controllerchange')?.();
+      },3);
+      return registration;
+    },
+    ready:Promise.resolve({active:{scriptURL:'https://factoreasy.ir/finora-range-sw.js?v=old&sw=old'}}),
+    addEventListener(type,listener){listeners.set(type,listener);},
+    removeEventListener(type){listeners.delete(type);}
+  };
+  const document={
+    querySelector:()=>({content:'0123456789ab'}),
+    currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw='+workerVersion,location.origin).href}
+  };
+  vm.runInNewContext(source,{
+    window:{},location,navigator:{serviceWorker},document,URL,
+    setTimeout,clearTimeout,console:{error(){}}
+  });
+  await new Promise(resolve=>setTimeout(resolve,15));
+  expect(calls).toContain('register:'+workerUrl);
+  expect(calls).toContain('reload');
+  expect(calls).not.toContain('replace:https://factoreasy.ir/recovery.html');
+});
+
 test('root bootstrap preserves auth callback URLs and exposes a manual recovery link',async()=>{
   const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
   const nodes=[];

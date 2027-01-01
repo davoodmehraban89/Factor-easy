@@ -114,10 +114,10 @@
       );
       if (!isCurrentWorker()) {
         const activeWorker = readyRegistration.active || registration.active;
-        // Activation can complete without the first client being claimed on
-        // some interrupted navigations. Ask the exact build worker to claim
-        // this client explicitly, then verify the controller before reload.
-        await askWorkerToClaim(activeWorker, deadline);
+        // If an older worker is still active, let its normal update/skipWaiting
+        // lifecycle finish. Only message the exact new worker version.
+        if (activeWorker && activeWorker.scriptURL === workerUrl)
+          await askWorkerToClaim(activeWorker, deadline);
       }
       if (!isCurrentWorker()) {
         await new Promise((resolve, reject) => {
