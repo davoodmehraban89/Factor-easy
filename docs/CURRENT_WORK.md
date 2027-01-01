@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۶-۱۲-۲۸ · P0 اختلال ورود مالک؛ GitHub و Cloudflare و سلامت پروژه Supabase خواندنی بررسی شد. Aram offline؛ هیچ Production write انجام نشد.
+**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 branch head=`fbe887540d5a4ea8059c73e7f4a93343b72514bd`، code head آزمون‌شده=`eeaf304f7d80a0a9cc5f86843fd3af12357616d1` (Draft/Open؛ تغییرات بعدی مستنداتی‌اند). Quality/Security روی code head موفق؛ docs-follow-up Quality `53187846361` و Security `53187846360` نیز SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ F02 و About PASS. Aram در 23:36 فرمان PowerShell و `git fetch` را موفق اجرا کرد؛ worktree جدا آخرین fetch را تا `fbe8875` دریافت کرد و هش فایل تست محلی با blob remote برابر بود. همگام‌سازی checkout نهایی به‌علت قطع پاسخ Remote Desktop تأیید نشد؛ Chrome هنوز دوباره آزمون نشده است. R16 همچنان NOT VERIFIED.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -12,9 +12,10 @@
 
 | مورد | وضعیت واقعی |
 |---|---|
-| `main` | `5ea1fea0a1cfca9ef74a8d03ceaf2de2c14d9bf8` — #395 merged؛ Quality/Security روی merge SHA موفق؛ انتشار قبلی #392 جداگانه بررسی شده است |
+| `main` | `36ecbe9780a3f1b9d9e3348b39dcc31970465b1c` — #396/#398 merged؛ Quality/Security روی این baseline موفق |
 | PR #392 | ادغام و انتشار موفق؛ Aram stamp bbb5a5e5ac70، HTML/core HTTP 200 و Range 206؛ cold Chrome و ورود واقعی هنوز باز |
 | PR #395 | MERGED در `5ea1fea0`; CodeQL Action V4 و quality guard V4؛ Quality 51995300325 و Security 51995300285 روی exact PR head موفق |
+| PR #399 | Draft/open/mergeable؛ code head `eeaf304f7d80a0a9cc5f86843fd3af12357616d1`؛ Quality `53184424716` و Security `53184424535` SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ شامل claim نسخه‌محور، retry قطعات/manifest و fix already-controlled recovery؛ منتشر نشده؛ پذیرش مالک باز |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | Quality/Security روی merge SHA #395 (`5ea1fea0`) موفق؛ Release/Pages روی SHA انتشار #392 (`a23618d`) موفق؛ این دو شاهد جدا نگه داشته شوند |
 | PR #374 | superseded → #380 → #381 merged در 552816015e3fb76dc7420f92247cacebb2fd0460 |
@@ -43,7 +44,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-28:** مالک گزارش کرده ورود مقدور نیست. Cloudflare zone فعال ولی apex/www در DNS-only هستند؛ مسیر مستقیم GitHub Pages و h2 در Aram قبلاً بازتولید شده. Supabase ACTIVE_HEALTHY؛ Aram offline. بازگردانی ورود مقدم بر توسعهٔ مالی است؛ هیچ تغییر Production/DNS/DB/Auth بدون گیت و مجوز لازم.
+**P0 — 2027-01-01:** اصلاح کد PR #399 روی code head `eeaf304` شامل handshake نسخه‌محور، retry قطعات و fix صفحهٔ بازیابیِ ازقبل‌کنترل‌شده است؛ Quality `53184424716` و Security `53184424535` روی همین code head موفق‌اند. روی Aram، HTTP/1.1 دریافت root را در 58,206 بایت و `core.js` را در 61,573/307,509 بایت پس از 10s قطع کرد؛ فایل‌های کوچک کامل شدند. Manifest عمومی 1,646 بایتی و ۱۲ chunk برای چهار فایل با اندازهٔ دقیق و SHA-256 معتبر دریافت/بازسازی شدند. Chrome در حالت عادی و direct/no-HTTP2 نتوانست `example.com` و `github.com/robots.txt` را نیز در ۸ ثانیه باز کند؛ درخواست `factoreasy.ir/recovery.html` در حالت direct با `ERR_NAME_NOT_RESOLVED` شکست خورد. Proxy read-only: WinHTTP روی Direct access، `ProxyEnable=0`، مقدار ذخیره‌شدهٔ `ProxyServer=127.0.0.1:10809` غیرفعال و هیچ Chrome policy override پیدا نشد؛ بررسی listener محلی به‌علت timeout ابزار کامل نشد. Desktop Commander دستگاه را Online نشان می‌دهد اما فرمان‌های جدید Remote timeout می‌شوند. worktree جدا روی `9568b3d` بود و fetch جدید به‌علت DNS گیت‌هاب شکست خورد؛ checkout اصلی `c327257` دست‌نخورده است. ورود مالک NOT VERIFIED؛ هیچ تنظیم عملیاتی تغییر نکرد.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -56,7 +57,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — رفع اختلال ورود (R16 / Issue #106).** کاندیدای مستقل recovery entry کم‌حجم + پوشش فایل‌های JS کوچک در Service Worker + regression و SHA256 انتشار. پذیرش واقعی فقط پس از CI و انتشار مجاز و آزمون روی شبکهٔ مالک. Aram فعلاً offline. مسیر جایگزین Cloudflare با آزمون مستقل TLS و بدون تغییر DNS عملیاتی تا مجوز مشخص.
+**P0 — PR #399 (R16 / Issue #106).** code head تأییدشده `eeaf304f7d80a0a9cc5f86843fd3af12357616d1` شامل handshake نسخه‌محور، retry/اعتبارسنجی manifest و قطعات، حفظ callback و fix already-controlled recovery است. Quality `53184424716` و Security `53184424535` هر دو SUCCESS؛ docs-follow-up Quality `53186361343`/`53187846361` و Security `53186361358`/`53187846360` نیز SUCCESS؛ Real DOM 335 PASS/3 SKIP و F02/About PASS. در Aram فرمان PowerShell و `git fetch` موفق شدند و شاخهٔ remote تا `fbe8875` دریافت شد؛ هش فایل تست محلی با blob همان فایل در remote برابر است. تلاش برای restore/checkout و بازخوانی status به‌علت قطع پاسخ Remote Desktop قابل تأیید نشد؛ آخرین checkout تأییدشده `9568b3d` بود و Chrome هنوز retest نشده. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
 
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
@@ -64,8 +65,8 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | hotfix ورود، CI و مسیر تحویل مستقل | P0 فعال؛ قطعیت رفع هنوز ندارد |
-| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ Aram offline |
+| ۱ | PR #399: claim نسخه‌محور، retry manifest/قطعات، fix recovery already-controlled، حفظ callback | code head `eeaf304`؛ Quality/Security exact-head موفق؛ Real DOM 335 PASS/3 SKIP؛ F02/About PASS؛ Draft؛ منتشر نشده؛ پذیرش مالک باز |
+| ۲ | همگام‌سازی worktree، retest Chrome و پذیرش واقعی مالک | `git fetch` روی Aram موفق و remote head=`fbe8875`؛ هش تست محلی با blob remote برابر؛ restore/checkout نهایی به‌علت قطع Remote Desktop تأیید نشد؛ Chrome هنوز retest نشده؛ checkout اصلی `c327257` دست‌نخورده؛ ورود مالک باز |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
@@ -191,8 +192,7 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 
 ## ۵.۱ محدودیت‌های شناخته‌شدهٔ ابزار
 
-- توکن محلی نه `actions:write` دارد و نه `issues:write` (هر دو ۴۰۳)
-  ⇒ retry مستقیم workflow و بستن Issue ممکن نیست؛ commit روی `main` تنها راه است.
+- محدودیت توکن محلی Aram در اجرای CLI با دسترسی GitHub Connector یکسان نیست: در این نوبت connector توانست شاخهٔ feature را به‌روزرسانی کند، متن PR را تغییر دهد و گزارش آزمون را comment کند. همهٔ تغییرات روی feature branch مانده‌اند؛ merge و deploy انجام نشده است.
 - `js/products.js` در دامنهٔ هش شناسهٔ ساخت نیست ⇒ تغییر آن شناسه را عوض نمی‌کند.
 - Playwright پس از هر ویرایش `js/` نیاز به `node scripts/build-pages.mjs` دارد.
 
@@ -201,3 +201,10 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 - هزینه/توکن/تعداد واقعی فراخوانی ایجنت‌ها: **لاگ ندارد ⇒ نامعلوم** (R15).
 - Production E2E، هم‌زمانی واقعی کاربران، بازیابی پشتیبان: **تأیید نشده**.
 - وضعیت لحظه‌ای Supabase عملیاتی: بدون preflight ادعا نمی‌شود (R17).
+
+### 2027-01-01 — Latest P0 checkpoint (Aram isolated worktree)
+- Current PR head `1b8d606c97e452b624fbf3d5adec7b7103ac6c8e`; code head tested `c35003f9c650e352f47412e28b92036995a6b091`. Aram fetched the branch successfully. Original checkout `c327257` remained clean and untouched; a detached acceptance worktree was created.
+- `node scripts/build-pages.mjs`: PASS (132 static assets, 280 runtime inline handlers externalized, 70-path range manifest).
+- Local Chromium / Playwright 1.55.0: recovery suite **15/15 PASS**; generated Pages Login acceptance + F02 access control + About support **28/28 PASS**. Tests use synthetic QA sessions; no production credentials were entered.
+- Exact code-head GitHub Quality [53169360706](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53169360706) and Security [53169360677](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53169360677) PASS. Local and CI tests do not establish owner-authenticated production sign-in.
+- A separate read-only live-site browser probe was started but did not return a result; no production diagnosis is claimed. PR #399 remains Draft; Issue #106 remains OPEN / NOT VERIFIED pending a successful live-device diagnostic and authorized owner acceptance. No production settings changed.

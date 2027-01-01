@@ -17,6 +17,8 @@ let stallSmallLoginScript=false;
 let chunksEnabled=false;
 let denyStartupRanges=false;
 let corruptChunkPath=null;
+let shortChunkOncePath=null;
+let shortChunkServed=0;
 
 function mime(file){
   const ext=path.extname(file).toLowerCase();
@@ -47,6 +49,12 @@ test.beforeAll(async()=>{
     requests.push(record);
     if(range && denyStartupRanges && (pathname==='/' || pathname==='/index.html' || /^\/js\/.*\.js$/.test(pathname))){
       res.writeHead(503,{'Cache-Control':'no-store'});res.end();return;
+    }
+    if(pathname===shortChunkOncePath&&shortChunkServed===0){
+      shortChunkServed++;
+      const bytes=fs.readFileSync(file).subarray(0,stat.size-1);
+      res.writeHead(200,{...common,'Content-Length':bytes.length});
+      res.end(bytes);return;
     }
     if(pathname===corruptChunkPath){
       const bytes=fs.readFileSync(file);
@@ -131,6 +139,271 @@ test('production hostname gate registers recovery without the test force flag',a
     const result=await run(host);
     expect(result.calls).toEqual([]);
   }
+});
+
+test('root bootstrap falls back to isolated recovery when worker registration or readiness hangs',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  async function run(registrationHangs){
+    const calls=[];
+    const location={
+      hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',search:'',hash:'',
+      reload(){calls.push('reload');},
+      replace(url){calls.push('replace:'+url);}
+    };
+    const workerUrl=new URL('/finora-range-sw.js?v=0123456789ab&sw=abcdef012345',location.origin).href;
+    const serviceWorker={
+      controller:null,
+      register:url=>{
+        calls.push('register:'+url);
+        return registrationHangs?new Promise(()=>{}):Promise.resolve({});
+      },
+      ready:registrationHangs?Promise.resolve({}):new Promise(()=>{}),
+      addEventListener(){},
+      removeEventListener(){}
+    };
+    const document={
+      querySelector:()=>({content:'0123456789ab'}),
+      currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw=abcdef012345',location.origin).href}
+    };
+    vm.runInNewContext(source,{
+      window:{},location,navigator:{serviceWorker},document,URL,Date,
+      setTimeout:callback=>setTimeout(callback,1),clearTimeout,
+      console:{error(){}}
+    });
+    await new Promise(resolve=>setTimeout(resolve,15));
+    return {calls,workerUrl};
+  }
+
+  for(const registrationHangs of [true,false]){
+    const result=await run(registrationHangs);
+    expect(result.calls).toContain('register:'+result.workerUrl);
+    expect(result.calls).toContain('replace:https://factoreasy.ir/recovery.html');
+    expect(result.calls).not.toContain('reload');
+  }
+});
+
+test('root bootstrap asks the exact active worker to claim an uncontrolled client',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  const calls=[];
+  const listeners=new Map();
+  const location={
+    hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',search:'',hash:'',
+    reload(){calls.push('reload');},replace(url){calls.push('replace:'+url);}
+  };
+  const workerUrl=new URL('/finora-range-sw.js?v=0123456789ab&sw=abcdef012345',location.origin).href;
+  const workerVersion='abcdef012345';
+  class FakeMessageChannel{
+    constructor(){
+      this.port1={onmessage:null,onmessageerror:null,close(){}};
+      this.port2={postMessage:data=>queueMicrotask(()=>this.port1.onmessage?.({data})),close(){}};
+    }
+  }
+  const serviceWorker={
+    controller:null,
+    addEventListener(type,listener){listeners.set(type,listener);},
+    removeEventListener(type){listeners.delete(type);}
+  };
+  const active={
+    scriptURL:workerUrl,
+    postMessage(message,ports){
+      calls.push('claim:'+message.type);
+      expect(message.workerVersion).toBe(workerVersion);
+      serviceWorker.controller={scriptURL:workerUrl};
+      listeners.get('controllerchange')?.();
+      ports[0].postMessage({type:'FINORA_CLAIM_CLIENTS',claimed:true,workerVersion});
+    }
+  };
+  const registration={active};
+  serviceWorker.register=async url=>{calls.push('register:'+url);return registration;};
+  serviceWorker.ready=Promise.resolve(registration);
+  const document={
+    querySelector:()=>({content:'0123456789ab'}),
+    currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw='+workerVersion,location.origin).href}
+  };
+  vm.runInNewContext(source,{
+    window:{},location,navigator:{serviceWorker},document,URL,MessageChannel:FakeMessageChannel,
+    setTimeout:callback=>setTimeout(callback,1),clearTimeout,
+    console:{error(){}}
+  });
+  await new Promise(resolve=>setTimeout(resolve,15));
+  expect(calls).toContain('register:'+workerUrl);
+  expect(calls).toContain('claim:FINORA_CLAIM_CLIENTS');
+  expect(calls).toContain('reload');
+  expect(calls).not.toContain('replace:https://factoreasy.ir/recovery.html');
+});
+
+test('root bootstrap waits for an older active worker to update instead of rejecting it',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  const calls=[];
+  const listeners=new Map();
+  const location={
+    hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',search:'',hash:'',
+    reload(){calls.push('reload');},replace(url){calls.push('replace:'+url);}
+  };
+  const workerVersion='abcdef012345';
+  const workerUrl=new URL('/finora-range-sw.js?v=0123456789ab&sw='+workerVersion,location.origin).href;
+  const serviceWorker={
+    controller:null,
+    register:async url=>{
+      calls.push('register:'+url);
+      const registration={active:{scriptURL:'https://factoreasy.ir/finora-range-sw.js?v=old&sw=old'}};
+      setTimeout(()=>{
+        serviceWorker.controller={scriptURL:workerUrl};
+        listeners.get('controllerchange')?.();
+      },3);
+      return registration;
+    },
+    ready:Promise.resolve({active:{scriptURL:'https://factoreasy.ir/finora-range-sw.js?v=old&sw=old'}}),
+    addEventListener(type,listener){listeners.set(type,listener);},
+    removeEventListener(type){listeners.delete(type);}
+  };
+  const document={
+    querySelector:()=>({content:'0123456789ab'}),
+    currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw='+workerVersion,location.origin).href}
+  };
+  vm.runInNewContext(source,{
+    window:{},location,navigator:{serviceWorker},document,URL,
+    setTimeout,clearTimeout,console:{error(){}}
+  });
+  await new Promise(resolve=>setTimeout(resolve,15));
+  expect(calls).toContain('register:'+workerUrl);
+  expect(calls).toContain('reload');
+  expect(calls).not.toContain('replace:https://factoreasy.ir/recovery.html');
+});
+
+test('root bootstrap preserves auth callback URLs and exposes a manual recovery link',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  const nodes=[];
+  const location={
+    hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',
+    search:'?code=auth-callback',hash:'#state=preserve',
+    reload(){},replace(url){nodes.push({redirect:url});}
+  };
+  const serviceWorker={
+    controller:null,
+    register:async()=>({}),
+    ready:new Promise(()=>{}),
+    addEventListener(){},
+    removeEventListener(){}
+  };
+  const makeElement=tag=>({
+    tag,children:[],style:{},setAttribute(){},
+    appendChild(child){this.children.push(child);}
+  });
+  const document={
+    querySelector:()=>({content:'0123456789ab'}),
+    currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw=abcdef012345',location.origin).href},
+    getElementById:()=>null,
+    createElement:makeElement,
+    createTextNode:text=>({textContent:text}),
+    documentElement:{appendChild(node){nodes.push(node);}}
+  };
+  vm.runInNewContext(source,{
+    window:{},location,navigator:{serviceWorker},document,URL,URLSearchParams,Date,
+    setTimeout:callback=>setTimeout(callback,1),clearTimeout,
+    console:{error(){}}
+  });
+  await new Promise(resolve=>setTimeout(resolve,15));
+  expect(nodes.some(node=>node.redirect)).toBe(false);
+  const notice=nodes.find(node=>node.tag==='div');
+  expect(notice).toBeTruthy();
+  const link=notice.children.find(node=>node.href);
+  expect(link).toBeTruthy();
+  const recoveryUrl=new URL(link.href);
+  expect(recoveryUrl.origin).toBe('https://factoreasy.ir');
+  expect(recoveryUrl.pathname).toBe('/recovery.html');
+  expect(recoveryUrl.search).toBe('');
+  const callback=new URLSearchParams(recoveryUrl.hash.slice(1));
+  expect(callback.get('finora_return_search')).toBe('?code=auth-callback');
+  expect(callback.get('finora_return_hash')).toBe('#state=preserve');
+});
+
+test('generated recovery entry restores callback query and fragment without sending them in the request URL',async()=>{
+  const html=fs.readFileSync(path.join(site,'recovery.html'),'utf8');
+  const match=html.match(/<script>([\s\S]*?)<\/script>/i);
+  expect(match).toBeTruthy();
+  const calls=[];
+  const status={textContent:''};
+  const retry={disabled:true,addEventListener(){}};
+  const callback=new URLSearchParams();
+  callback.set('finora_return_search','?code=auth-callback');
+  callback.set('finora_return_hash','#state=preserve');
+  const location={
+    origin:'https://factoreasy.ir',search:'',hash:'#'+callback.toString(),
+    replace(url){calls.push(url);}
+  };
+  const listeners=new Map();
+  const bootstrapTag=fs.readFileSync(path.join(site,'index.html'),'utf8')
+    .match(/<script src="js\/finora-range-bootstrap\.js\?v=([^&"]+)&sw=([^"]+)"><\/script>/);
+  expect(bootstrapTag).toBeTruthy();
+  const workerVersion=bootstrapTag[2];
+  const workerUrl=new URL('/finora-range-sw.js?v='+bootstrapTag[1]+'&sw='+workerVersion,location.origin).href;
+  class FakeMessageChannel{
+    constructor(){
+      this.port1={onmessage:null,onmessageerror:null,close(){}};
+      this.port2={postMessage:data=>queueMicrotask(()=>this.port1.onmessage?.({data})),close(){}};
+    }
+  }
+  const sw={controller:null,addEventListener(type,listener){listeners.set(type,listener);},removeEventListener(type){listeners.delete(type);}};
+  const active={
+    scriptURL:workerUrl,
+    postMessage(message,ports){
+      expect(message).toEqual({type:'FINORA_CLAIM_CLIENTS',workerVersion});
+      sw.controller={scriptURL:workerUrl};
+      listeners.get('controllerchange')?.();
+      ports[0].postMessage({type:'FINORA_CLAIM_CLIENTS',claimed:true,workerVersion});
+    }
+  };
+  const registration={active};
+  sw.register=async()=>registration;
+  sw.ready=Promise.resolve(registration);
+  vm.runInNewContext(match[1],{
+    location,navigator:{serviceWorker:sw},
+    document:{getElementById:id=>id==='status'?status:retry},
+    URL,URLSearchParams,MessageChannel:FakeMessageChannel,setTimeout,clearTimeout
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(calls).toEqual(['https://factoreasy.ir/?code=auth-callback#state=preserve']);
+});
+
+test('generated recovery entry immediately proceeds when the exact worker already controls the page',async()=>{
+  const html=fs.readFileSync(path.join(site,'recovery.html'),'utf8');
+  const match=html.match(/<script>([\s\S]*?)<\/script>/i);
+  expect(match).toBeTruthy();
+  const calls=[];
+  const status={textContent:''};
+  const retry={disabled:true,addEventListener(){}};
+  const listeners=new Map();
+  const timers=new Map();
+  let nextTimer=0,cleared=false;
+  const location={origin:'https://factoreasy.ir',search:'',hash:'',replace(url){calls.push(url);}};
+  const bootstrapTag=fs.readFileSync(path.join(site,'index.html'),'utf8')
+    .match(/<script src="js\/finora-range-bootstrap\.js\?v=([^&"]+)&sw=([^"]+)"><\/script>/);
+  expect(bootstrapTag).toBeTruthy();
+  const workerVersion=bootstrapTag[2];
+  const workerUrl=new URL('/finora-range-sw.js?v='+bootstrapTag[1]+'&sw='+workerVersion,location.origin).href;
+  const active={scriptURL:workerUrl,postMessage(){throw new Error('already-controlled page must not request another claim');}};
+  const registration={active};
+  const sw={
+    controller:{scriptURL:workerUrl},
+    register:async()=>registration,
+    ready:Promise.resolve(registration),
+    addEventListener(type,listener){listeners.set(type,listener);},
+    removeEventListener(type){listeners.delete(type);}
+  };
+  const setTimer=(callback,delay)=>{const id=++nextTimer;timers.set(id,{callback,delay});return id;};
+  const clearTimer=id=>{cleared=timers.delete(id)||cleared;};
+  vm.runInNewContext(match[1],{
+    location,navigator:{serviceWorker:sw},
+    document:{getElementById:id=>id==='status'?status:retry},
+    URL,URLSearchParams,MessageChannel,setTimeout:setTimer,clearTimeout:clearTimer
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(calls).toEqual(['https://factoreasy.ir/']);
+  expect(status.textContent).toContain('اتصال آماده است');
+  expect(listeners.size).toBe(0);
+  expect(cleared).toBe(true);
+  expect(timers.size).toBe(0);
 });
 
 test('range recovery reloads a stalled Pages document and completes login assets',async({browser})=>{
@@ -266,11 +539,112 @@ test('recovery entry stays credential-free and offers retry if worker is unavail
 });
 
 
+test('active range worker can explicitly claim an uncontrolled same-origin client',async()=>{
+  const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
+  const listeners=new Map();
+  let claims=0,reply=null,waited=null;
+  const workerVersion=source.match(/const FINORA_RANGE_WORKER_VERSION = "([^"]+)"/)?.[1];
+  expect(workerVersion).toMatch(/^[a-f0-9]{12}$/);
+  const sandbox={
+    self:{
+      location:{origin:'https://factoreasy.ir'},
+      clients:{claim:async()=>{claims++;}},
+      addEventListener:(type,listener)=>listeners.set(type,listener)
+    },
+    Set,URL,URLSearchParams,Response,Headers,AbortController,Uint8Array,
+    console:{error(){},warn(){}},setTimeout,clearTimeout
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  listeners.get('message')({
+    data:{type:'FINORA_CLAIM_CLIENTS',workerVersion},
+    ports:[{postMessage:value=>{reply=value;}}],
+    waitUntil:promise=>{waited=promise;}
+  });
+  await waited;
+  expect(claims).toBe(1);
+  expect(reply).toEqual({type:'FINORA_CLAIM_CLIENTS',claimed:true,workerVersion});
+  listeners.get('message')({
+    data:{type:'FINORA_CLAIM_CLIENTS',workerVersion:'wrong-version'},
+    ports:[],
+    waitUntil:()=>{throw new Error('unexpected claim');}
+  });
+  expect(claims).toBe(1);
+});
+
+test('short or structurally incomplete chunk manifests are retried before fallback',async()=>{
+  const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
+  const bodies=[];
+  const requests=[];
+  const sandbox={
+    self:{location:{origin:'https://factoreasy.ir'},addEventListener(){}},
+    URL,URLSearchParams,Response,Headers,AbortController,Uint8Array,TextDecoder,
+    setTimeout,clearTimeout,console,
+    fetch:async url=>{requests.push(url.href);return new Response(bodies.shift());}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  const version=vm.runInContext('FINORA_CHUNK_VERSION',sandbox);
+  expect(version).toBeTruthy();
+  const valid=JSON.stringify({
+    version,chunkSize:16384,
+    assets:Object.fromEntries([
+      '/', '/js/core.js', '/js/bootstrap.js', '/js/finora-extension-bundle.js',
+      '/js/generated-event-handlers.js', '/js/finora-pages-accounting.js'
+    ].map(key=>[key,{sha256:'a'.repeat(64),size:1,packedSize:1,v:null}]))
+  });
+  bodies.push(
+    JSON.stringify({version,chunkSize:16384,assets:{}}),
+    '{"version":',
+    valid
+  );
+  const manifest=await vm.runInContext('finoraChunkManifest()',sandbox);
+  expect(manifest.version).toBe(version);
+  expect(Object.keys(manifest.assets)).toHaveLength(6);
+  expect(requests).toHaveLength(3);
+  expect(requests.every(url=>url.endsWith('/manifest.json'))).toBe(true);
+});
+
+test('short static chunk and transient reset are retried with bounded deadlines',async()=>{
+  const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
+  const attempts=[],deadlines=[];
+  let calls=0;
+  const sandbox={
+    self:{location:{origin:'https://factoreasy.ir'},addEventListener(){}},
+    URL,Response,AbortController,Uint8Array,
+    setTimeout:(fn,ms)=>{deadlines.push(ms);return setTimeout(fn,ms);},
+    clearTimeout,console,
+    fetch:async(url,options)=>{
+      attempts.push({url:url.href,credentials:options.credentials,method:options.method});
+      calls++;
+      if(calls===1)return new Response(new Uint8Array([1,2]));
+      if(calls===2)throw new TypeError('connection reset');
+      return new Response(new Uint8Array([1,2,3]));
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  const bytes=await vm.runInContext('finoraFetchSmall("/piece.bin",3,true)',sandbox);
+  expect(Array.from(bytes)).toEqual([1,2,3]);
+  expect(deadlines).toEqual([6000,10000,12000]);
+  expect(attempts).toHaveLength(3);
+  expect(attempts.every(a=>a.credentials==='omit'&&a.method==='GET')).toBe(true);
+  expect(vm.runInContext('finoraRangeActive',sandbox)).toBe(0);
+  sandbox.fetch=async()=>new Response(new Uint8Array([1]));
+  await expect(vm.runInContext('finoraFetchSmall("/piece.bin",3,true)',sandbox)).rejects.toThrow('Incomplete static chunk');
+  expect(deadlines).toEqual([6000,10000,12000,6000,10000,12000]);
+  expect(vm.runInContext('finoraRangeActive',sandbox)).toBe(0);
+});
+
 test('independent verified small files restore startup even when all JS and HTML Range requests fail',async({browser})=>{
   test.setTimeout(90000);
   chunksEnabled=true;
   denyStartupRanges=true;
   requests.length=0;
+  const dir=fs.readdirSync(path.join(site,'finora-chunks'))[0];
+  const initialManifest=JSON.parse(fs.readFileSync(path.join(site,'finora-chunks',dir,'manifest.json'),'utf8'));
+  shortChunkOncePath='/finora-chunks/'+dir+'/'+initialManifest.assets['/'].sha256+'/0.bin';
+  shortChunkServed=0;
   const context=await browser.newContext({serviceWorkers:'allow'});
   const page=await context.newPage();
   const errors=[];
@@ -292,8 +666,10 @@ test('independent verified small files restore startup even when all JS and HTML
       expect(requests.some(r=>r.path===key&&r.range)).toBe(false);
     }
     expect(requests.filter(r=>r.path.endsWith('.bin')).every(r=>r.size<=16384&&!r.range)).toBe(true);
+    expect(shortChunkServed).toBe(1);
+    expect(requests.filter(r=>r.path===shortChunkOncePath&&!r.range)).toHaveLength(2);
     expect(errors).toEqual([]);
-  }finally{chunksEnabled=false;denyStartupRanges=false;await context.close();}
+  }finally{shortChunkOncePath=null;shortChunkServed=0;chunksEnabled=false;denyStartupRanges=false;await context.close();}
 });
 
 test('corrupted startup chunk is not executed and fails closed if Range is unavailable',async({browser})=>{
