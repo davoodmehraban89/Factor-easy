@@ -366,6 +366,46 @@ test('generated recovery entry restores callback query and fragment without send
   expect(calls).toEqual(['https://factoreasy.ir/?code=auth-callback#state=preserve']);
 });
 
+test('generated recovery entry immediately proceeds when the exact worker already controls the page',async()=>{
+  const html=fs.readFileSync(path.join(site,'recovery.html'),'utf8');
+  const match=html.match(/<script>([\\s\\S]*?)<\\/script>/i);
+  expect(match).toBeTruthy();
+  const calls=[];
+  const status={textContent:''};
+  const retry={disabled:true,addEventListener(){}};
+  const listeners=new Map();
+  const timers=new Map();
+  let nextTimer=0,cleared=false;
+  const location={origin:'https://factoreasy.ir',search:'',hash:'',replace(url){calls.push(url);}};
+  const bootstrapTag=fs.readFileSync(path.join(site,'index.html'),'utf8')
+    .match(/<script src="js\\/finora-range-bootstrap\\.js\\?v=([^&"]+)&sw=([^"]+)"><\\/script>/);
+  expect(bootstrapTag).toBeTruthy();
+  const workerVersion=bootstrapTag[2];
+  const workerUrl=new URL('/finora-range-sw.js?v='+bootstrapTag[1]+'&sw='+workerVersion,location.origin).href;
+  const active={scriptURL:workerUrl,postMessage(){throw new Error('already-controlled page must not request another claim');}};
+  const registration={active};
+  const sw={
+    controller:{scriptURL:workerUrl},
+    register:async()=>registration,
+    ready:Promise.resolve(registration),
+    addEventListener(type,listener){listeners.set(type,listener);},
+    removeEventListener(type){listeners.delete(type);}
+  };
+  const setTimer=(callback,delay)=>{const id=++nextTimer;timers.set(id,{callback,delay});return id;};
+  const clearTimer=id=>{cleared=timers.delete(id)||cleared;};
+  vm.runInNewContext(match[1],{
+    location,navigator:{serviceWorker:sw},
+    document:{getElementById:id=>id==='status'?status:retry},
+    URL,URLSearchParams,MessageChannel,setTimeout:setTimer,clearTimeout:clearTimer
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(calls).toEqual(['https://factoreasy.ir/']);
+  expect(status.textContent).toContain('اتصال آماده است');
+  expect(listeners.size).toBe(0);
+  expect(cleared).toBe(true);
+  expect(timers.size).toBe(0);
+});
+
 test('range recovery reloads a stalled Pages document and completes login assets',async({browser})=>{
   test.setTimeout(90000);
   requests.length=0;
