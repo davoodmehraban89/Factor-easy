@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 code head=`eeaf304f7d80a0a9cc5f86843fd3af12357616d1` (Draft/Open؛ docs-only updates on branch). Exact-code-head Quality `53184424716` و Security `53184424535` SUCCESS؛ docs-follow-up Quality `53186361343` و Security `53186361358` نیز SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ F02 و About PASS. Aram: ۱۲ قطعهٔ عمومی و ۴ فایل بازسازی‌شده با SHA-256 معتبر؛ Chrome روی چند دامنهٔ عمومی قبل از DOM timeout می‌شود و proxy سیستم غیرفعال است. R16 همچنان NOT VERIFIED.
+**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 branch head=`fbe887540d5a4ea8059c73e7f4a93343b72514bd`، code head آزمون‌شده=`eeaf304f7d80a0a9cc5f86843fd3af12357616d1` (Draft/Open؛ تغییرات بعدی مستنداتی‌اند). Quality/Security روی code head موفق؛ docs-follow-up Quality `53187846361` و Security `53187846360` نیز SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ F02 و About PASS. Aram در 23:36 فرمان PowerShell و `git fetch` را موفق اجرا کرد؛ worktree جدا آخرین fetch را تا `fbe8875` دریافت کرد و هش فایل تست محلی با blob remote برابر بود. همگام‌سازی checkout نهایی به‌علت قطع پاسخ Remote Desktop تأیید نشد؛ Chrome هنوز دوباره آزمون نشده است. R16 همچنان NOT VERIFIED.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -57,7 +57,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — PR #399 (R16 / Issue #106).** code head تأییدشده `eeaf304f7d80a0a9cc5f86843fd3af12357616d1` شامل handshake نسخه‌محور، retry/اعتبارسنجی manifest و قطعات، حفظ callback و fix already-controlled recovery است. Quality `53184424716` و Security `53184424535` هر دو SUCCESS؛ docs-follow-up Quality `53186361343` و Security `53186361358` نیز SUCCESS؛ Real DOM 335 PASS/3 SKIP و F02/About PASS. در Aram مسیر chunk عمومی برای چهار فایل با SHA-256 معتبر است، اما Chrome حتی به چند دامنهٔ عمومی پاسخ نمی‌گیرد؛ ProxyEnable=0 و WinHTTP Direct access است. Desktop Commander در حالی که دستگاه Online گزارش می‌شود، فرمان‌های Remote را timeout می‌کند. این‌ها پذیرش دستگاه مالک نیستند. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
+**P0 — PR #399 (R16 / Issue #106).** code head تأییدشده `eeaf304f7d80a0a9cc5f86843fd3af12357616d1` شامل handshake نسخه‌محور، retry/اعتبارسنجی manifest و قطعات، حفظ callback و fix already-controlled recovery است. Quality `53184424716` و Security `53184424535` هر دو SUCCESS؛ docs-follow-up Quality `53186361343`/`53187846361` و Security `53186361358`/`53187846360` نیز SUCCESS؛ Real DOM 335 PASS/3 SKIP و F02/About PASS. در Aram فرمان PowerShell و `git fetch` موفق شدند و شاخهٔ remote تا `fbe8875` دریافت شد؛ هش فایل تست محلی با blob همان فایل در remote برابر است. تلاش برای restore/checkout و بازخوانی status به‌علت قطع پاسخ Remote Desktop قابل تأیید نشد؛ آخرین checkout تأییدشده `9568b3d` بود و Chrome هنوز retest نشده. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
 
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
@@ -66,7 +66,7 @@
 | # | کار | وضعیت |
 |---|---|---|
 | ۱ | PR #399: claim نسخه‌محور، retry manifest/قطعات، fix recovery already-controlled، حفظ callback | code head `eeaf304`؛ Quality/Security exact-head موفق؛ Real DOM 335 PASS/3 SKIP؛ F02/About PASS؛ Draft؛ منتشر نشده؛ پذیرش مالک باز |
-| ۲ | بازیابی شبکه Chrome روی Aram و پذیرش واقعی مالک | ۱۲ chunk و ۴ فایل با SHA-256 معتبر؛ Chrome به example.com/GitHub/Finora timeout می‌شود؛ WinHTTP Direct و ProxyEnable=0؛ Desktop Commander فرمان‌ها را timeout می‌کند؛ worktree جدا `9568b3d`؛ checkout اصلی `c327257` دست‌نخورده؛ ورود مالک باز |
+| ۲ | همگام‌سازی worktree، retest Chrome و پذیرش واقعی مالک | `git fetch` روی Aram موفق و remote head=`fbe8875`؛ هش تست محلی با blob remote برابر؛ restore/checkout نهایی به‌علت قطع Remote Desktop تأیید نشد؛ Chrome هنوز retest نشده؛ checkout اصلی `c327257` دست‌نخورده؛ ورود مالک باز |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
