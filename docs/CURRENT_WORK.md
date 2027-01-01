@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · P0 ورود وب Factor-easy؛ main=`36ecbe9780a3`؛ head قبلی #399=`03bdbfcea871` هر دو CI موفق؛ آزمون Chrome با candidate اجرا شد ولی login-connectivity/recovery با ERR_CONNECTION_RESET شکست خورد. اصلاح retry پاسخ ناقص در همین شاخه؛ گیت head جدید و پذیرش مالک باز.
+**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · P0 ورود وب Factor-easy؛ `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ کد PR #399=`c327257af28c5f0284b25fb566573ce5e98d1c25`؛ Quality `53034163644` و Security `53034163630` هر دو SUCCESS روی همان SHA. روی Aram یک DNS timeout و دو resolve موفق؛ دو دریافت HTTP 200 پس از ۱۵ ثانیه فقط 59,335 و 59,329 بایت گرفتند و ناقص ماندند. پذیرش واقعی Chrome/ورود همچنان NOT VERIFIED.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -15,7 +15,7 @@
 | `main` | `36ecbe9780a3f1b9d9e3348b39dcc31970465b1c` — #396/#398 merged؛ Quality/Security روی این baseline موفق |
 | PR #392 | ادغام و انتشار موفق؛ Aram stamp bbb5a5e5ac70، HTML/core HTTP 200 و Range 206؛ cold Chrome و ورود واقعی هنوز باز |
 | PR #395 | MERGED در `5ea1fea0`; CodeQL Action V4 و quality guard V4؛ Quality 51995300325 و Security 51995300285 روی exact PR head موفق |
-| PR #399 | Draft/open/mergeable؛ head `acd2ec66e57ce8f2798a28f6046a7b0712e4aaca`؛ Quality `53019495358` و Security `53019495400` موفق؛ 328 browser pass / 3 skipped / 0 failed؛ هنوز منتشر نشده |
+| PR #399 | Draft/open/mergeable؛ کد candidate در `c327257af28c5f0284b25fb566573ce5e98d1c25`؛ Quality `53034163644` و Security `53034163630` هر دو SUCCESS روی exact code SHA؛ هنوز منتشر نشده؛ پذیرش واقعی مالک باز |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | Quality/Security روی merge SHA #395 (`5ea1fea0`) موفق؛ Release/Pages روی SHA انتشار #392 (`a23618d`) موفق؛ این دو شاهد جدا نگه داشته شوند |
 | PR #374 | superseded → #380 → #381 merged در 552816015e3fb76dc7420f92247cacebb2fd0460 |
@@ -44,7 +44,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2026-12-31:** اولویت، بازیابی ورود در وب Factor-easy است. بازخوانی Cloudflare نشان می‌دهد رکوردهای apex و www اکنون Proxy فعال دارند (گزارش DNS-only قبلی منسوخ است). در Chrome سرد روی آرام، صفحه قبل از رسیدن درخواست bootstrap با `ERR_NAME_NOT_RESOLVED` متوقف شد؛ PowerShell Resolve-DnsName همان دامنه و GitHub را resolve می‌کند. مسیر resolver/browser باید فقط خواندنی بررسی شود. هیچ تغییر Production/DNS/DB/Auth انجام نشود.
+**P0 — 2027-01-01:** اولویت، پذیرش واقعی ورود وب روی Aram است. DNS در سه تلاش یک بار timeout و دو بار resolve شد؛ دو دریافت HTTPS مستقل HTTP 200 دادند اما پس از ۱۵ ثانیه در 59,335/59,329 بایت متوقف شدند (انتقال کامل HTML حاصل نشد). Checkout مستقل candidate روی Aram ساخته و SHA آن تأیید شد. Aram در فهرست Online است، ولی فراخوانی‌های بعدی Remote Desktop pending ماندند و Chrome candidate جدید در این checkpoint اجرا نشد. هیچ تغییر DNS/Proxy/Cloudflare/Production/Auth/DB انجام نشود.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -57,9 +57,9 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — PR #399 (R16 / Issue #106).** اصلاح ریشه‌ای انتظار بی‌مهلت `serviceWorker.ready` در شاخهٔ مستقل ثبت شد: deadline بیست‌ثانیه‌ای و fallback به `/recovery.html` با حفظ callback query/hash. Quality `53019495358` و Security `53019495400` روی head دقیق موفق‌اند؛ 328/331 مرورگر PASS و 3 مورد SKIP. Aram آنلاین است، اما Chrome در دو تلاش `ERR_NAME_NOT_RESOLVED` داد و candidate bootstrap اصلاً درخواست نشد؛ پذیرش واقعی همچنان باز است. PR در Draft می‌ماند؛ هیچ deploy یا تغییر DNS/Cloudflare عملیاتی انجام نشود.
+**P0 — PR #399 (R16 / Issue #106).** کد candidate در commit `c327257af28c5f0284b25fb566573ce5e98d1c25` محدودیت ۲۰ ثانیه‌ای Service Worker، fallback مستقل و retry سه‌مرحله‌ای ۶/۱۰/۱۲ ثانیه برای قطعه ناقص را دارد. Quality `53034163644` و Security `53034163630` هر دو روی همین SHA SUCCESS هستند. این نتیجه جایگزین پذیرش Chrome نیست. دو probe تازه روی Aram انتقال ناقص ۵۹KB را بازتولید کردند؛ checkout مستقل ساخته شد، اما Remote Desktop پیش از آزمون تازه Chrome پاسخ‌گو نماند. PR در Draft می‌ماند و Issue #106 NOT VERIFIED است؛ هیچ deploy یا تغییر DNS/Cloudflare عملیاتی انجام نشود.
 
-**به‌روزرسانی ۲۰۲۷-۰۱-۰۱:** گزارش نهایی Chrome بازیابی شد: candidate bootstrap در 4.302s، رویداد SW در 4.323s، reset دو مسیر login-connectivity و recovery در 519.67s؛ ورود انجام نشد. پاسخ کوتاه HTTP 200 قطعه قبلاً خارج از retry بررسی می‌شد؛ اکنون داخل retry با 3 مهلت محدود 6/10/12s بررسی می‌شود. تست VM و آزمون مرورگر با پاسخ کوتاه عمدی اضافه شد؛ CI و پذیرش head جدید هنوز بازند.
+**به‌روزرسانی ۲۰۲۷-۰۱-۰۱:** گزارش Chrome قبلی: candidate bootstrap در 4.302s، رویداد SW در 4.323s، reset دو مسیر login-connectivity و recovery در 519.67s؛ ورود انجام نشد. اصلاح retry پاسخ ناقص در کد candidate انجام شد. CI روی SHA کد `c327257af28c5f0284b25fb566573ce5e98d1c25` اکنون کامل است: Quality `53034163644` SUCCESS و Security `53034163630` SUCCESS. probe جدید HTTP همچنان body ناقص را نشان داد؛ Chrome جدید/ورود واقعی در این checkpoint اجرا و تأیید نشد.
 
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
@@ -67,8 +67,8 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | PR #399: fallback محدود برای Service Worker و گیت‌های CI | کد و CI موفق؛ Draft؛ پذیرش شبکه/Chrome مالک باز |
-| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | باز؛ candidate در 4.302s اجرا شد؛ recovery/login-connectivity با ERR_CONNECTION_RESET شکست خورد؛ اصلاح retry در head جدید نیازمند CI و پذیرش |
+| ۱ | PR #399: fallback محدود و retry قطعات ناقص | کد candidate `c327257`؛ Quality/Security روی همان SHA موفق؛ Draft؛ انتشار نشده؛ پذیرش مالک باز |
+| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | NOT VERIFIED؛ انتقال HTTP ناقص دوباره بازتولید شد؛ Aram پس از probeها در فهرست Online ولی Remote Desktop commandها pending؛ آزمون تازه Chrome و ورود مجاز انجام نشده |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
