@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 head=`b0273cbbb19e7df757f6d41a07aade665faac079` (Draft/Open؛ docs-only روی code head `c35003f`). Quality `53169360706` و Security `53169360677` روی code head SUCCESS؛ Real DOM، generated-Pages Login، F02 و About نیز PASS. این CI جایگزین پذیرش Chrome/ورود واقعی مالک نیست؛ R16 همچنان NOT VERIFIED.
+**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 head=`3417cfda4be8bc40e0010e1502bb929f3a2f33b9` (Draft/Open؛ docs-only روی code head `c35003f`). Exact code-head Quality `53169360706` و Security `53169360677` SUCCESS؛ Aram local recovery 15/15 و Login/F02/About 28/28 PASS. این شواهد جایگزین پذیرش تولیدی و ورود واقعی مالک نیست؛ R16 همچنان NOT VERIFIED.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
