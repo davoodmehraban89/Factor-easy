@@ -263,6 +263,7 @@ const recoveryScript = [
   '    const controlled=new Promise(resolve=>{',
   '      onChange=()=>{if(current())resolve();};',
   '      sw.addEventListener("controllerchange",onChange);',
+  '      if(current())resolve();',
   '    });',
   '    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("SW_TIMEOUT")),20000);});',
   '    const registration=await Promise.race([sw.register(workerUrl,{scope:"/",updateViaCache:"none"}),timeout]);',
