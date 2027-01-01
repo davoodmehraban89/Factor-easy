@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 head=`eeaf304f7d80a0a9cc5f86843fd3af12357616d1` (Draft/Open). Exact-head Quality `53184424716` و Security `53184424535` SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ F02 و About PASS. Aram: ۱۲ قطعهٔ عمومی و ۴ فایل بازسازی‌شده با SHA-256 معتبر؛ Chrome زنده هنوز `ERR_CONNECTION_RESET` می‌دهد. R16 همچنان NOT VERIFIED.
+**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 code head=`eeaf304f7d80a0a9cc5f86843fd3af12357616d1` (Draft/Open؛ docs-only updates on branch). Exact-code-head Quality `53184424716` و Security `53184424535` SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ F02 و About PASS. Aram: ۱۲ قطعهٔ عمومی و ۴ فایل بازسازی‌شده با SHA-256 معتبر؛ Chrome زنده هنوز قبل از DOM با `ERR_CONNECTION_RESET` می‌دهد. R16 همچنان NOT VERIFIED.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -15,7 +15,7 @@
 | `main` | `36ecbe9780a3f1b9d9e3348b39dcc31970465b1c` — #396/#398 merged؛ Quality/Security روی این baseline موفق |
 | PR #392 | ادغام و انتشار موفق؛ Aram stamp bbb5a5e5ac70، HTML/core HTTP 200 و Range 206؛ cold Chrome و ورود واقعی هنوز باز |
 | PR #395 | MERGED در `5ea1fea0`; CodeQL Action V4 و quality guard V4؛ Quality 51995300325 و Security 51995300285 روی exact PR head موفق |
-| PR #399 | Draft/open/mergeable؛ head `eeaf304f7d80a0a9cc5f86843fd3af12357616d1`؛ Quality `53184424716` و Security `53184424535` SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ شامل claim نسخه‌محور، retry قطعات/manifest و fix already-controlled recovery؛ منتشر نشده؛ پذیرش مالک باز |
+| PR #399 | Draft/open/mergeable؛ code head `eeaf304f7d80a0a9cc5f86843fd3af12357616d1`؛ Quality `53184424716` و Security `53184424535` SUCCESS؛ Real DOM 335 PASS/3 SKIP؛ شامل claim نسخه‌محور، retry قطعات/manifest و fix already-controlled recovery؛ منتشر نشده؛ پذیرش مالک باز |
 | PR #378 | MERGED Commit `421653e`; guard مخرب Migration reset در CI محدود شد |
 | CI روی main | Quality/Security روی merge SHA #395 (`5ea1fea0`) موفق؛ Release/Pages روی SHA انتشار #392 (`a23618d`) موفق؛ این دو شاهد جدا نگه داشته شوند |
 | PR #374 | superseded → #380 → #381 merged در 552816015e3fb76dc7420f92247cacebb2fd0460 |
@@ -44,7 +44,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2027-01-01:** اصلاح PR #399 اکنون شامل handshake نسخه‌محور، retry قطعات و fix صفحهٔ بازیابیِ ازقبل‌کنترل‌شده است؛ Quality `53184424716` و Security `53184424535` روی head `eeaf304` موفق‌اند. روی Aram، HTTP/1.1 دریافت root را در 58,206 بایت و `core.js` را در 61,573/307,509 بایت پس از 10s قطع کرد؛ فایل‌های کوچک کامل شدند. Manifest عمومی 1,646 بایتی و ۱۲ chunk برای چهار فایل با اندازهٔ دقیق و SHA-256 معتبر دریافت/بازسازی شدند. Chrome ایزوله برای `/` و `/recovery.html` به‌ترتیب `ERR_CONNECTION_RESET` و با HTTP/2/QUIC خاموش `ERR_EMPTY_RESPONSE` داد؛ DOM و Service Worker زنده تأیید نشدند. worktree جدا روی `9568b3d` بود و fetch جدید به‌علت DNS گیت‌هاب شکست خورد؛ checkout اصلی `c327257` دست‌نخورده است. ورود مالک NOT VERIFIED؛ هیچ تنظیم عملیاتی تغییر نکرد.
+**P0 — 2027-01-01:** اصلاح کد PR #399 روی code head `eeaf304` شامل handshake نسخه‌محور، retry قطعات و fix صفحهٔ بازیابیِ ازقبل‌کنترل‌شده است؛ Quality `53184424716` و Security `53184424535` روی همین code head موفق‌اند. روی Aram، HTTP/1.1 دریافت root را در 58,206 بایت و `core.js` را در 61,573/307,509 بایت پس از 10s قطع کرد؛ فایل‌های کوچک کامل شدند. Manifest عمومی 1,646 بایتی و ۱۲ chunk برای چهار فایل با اندازهٔ دقیق و SHA-256 معتبر دریافت/بازسازی شدند. Chrome ایزوله برای `/` و `/recovery.html` به‌ترتیب `ERR_CONNECTION_RESET` و با HTTP/2/QUIC خاموش `ERR_EMPTY_RESPONSE` داد؛ DOM و Service Worker زنده تأیید نشدند. worktree جدا روی `9568b3d` بود و fetch جدید به‌علت DNS گیت‌هاب شکست خورد؛ checkout اصلی `c327257` دست‌نخورده است. ورود مالک NOT VERIFIED؛ هیچ تنظیم عملیاتی تغییر نکرد.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -57,7 +57,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — PR #399 (R16 / Issue #106).** head فعلی `eeaf304f7d80a0a9cc5f86843fd3af12357616d1` شامل handshake نسخه‌محور، retry/اعتبارسنجی manifest و قطعات، حفظ callback و fix already-controlled recovery است. Quality `53184424716` و Security `53184424535` هر دو SUCCESS؛ Real DOM 335 PASS/3 SKIP و F02/About PASS. در Aram مسیر chunk عمومی برای چهار فایل با SHA-256 معتبر است، اما Chrome زنده هنوز قبل از DOM با reset شکست می‌خورد. این‌ها پذیرش دستگاه مالک نیستند. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
+**P0 — PR #399 (R16 / Issue #106).** code head تأییدشده `eeaf304f7d80a0a9cc5f86843fd3af12357616d1` شامل handshake نسخه‌محور، retry/اعتبارسنجی manifest و قطعات، حفظ callback و fix already-controlled recovery است. Quality `53184424716` و Security `53184424535` هر دو SUCCESS؛ Real DOM 335 PASS/3 SKIP و F02/About PASS. در Aram مسیر chunk عمومی برای چهار فایل با SHA-256 معتبر است، اما Chrome زنده هنوز قبل از DOM با reset شکست می‌خورد. این‌ها پذیرش دستگاه مالک نیستند. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
 
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
@@ -65,7 +65,7 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | PR #399: claim نسخه‌محور، retry manifest/قطعات، fix recovery already-controlled، حفظ callback | head `eeaf304`؛ Quality/Security exact-head موفق؛ Real DOM 335 PASS/3 SKIP؛ F02/About PASS؛ Draft؛ منتشر نشده؛ پذیرش مالک باز |
+| ۱ | PR #399: claim نسخه‌محور، retry manifest/قطعات، fix recovery already-controlled، حفظ callback | code head `eeaf304`؛ Quality/Security exact-head موفق؛ Real DOM 335 PASS/3 SKIP؛ F02/About PASS؛ Draft؛ منتشر نشده؛ پذیرش مالک باز |
 | ۲ | تشخیص زندهٔ سایت و پذیرش واقعی مالک | ۱۲ chunk و ۴ فایل با SHA-256 معتبر؛ root/core در HTTP/1.1 ناقص؛ Chrome recovery/root reset و به DOM نرسید؛ worktree جدا `9568b3d` با regex اصلاح‌شده؛ checkout اصلی `c327257` دست‌نخورده؛ ورود مالک باز |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
