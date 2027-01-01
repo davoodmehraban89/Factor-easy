@@ -55,7 +55,7 @@ async function finoraReadBounded(stream, limit) {
   return bytes;
 }
 
-async function finoraFetchSmall(path, limit, exactLength = false) {
+async function finoraFetchSmall(path, limit, exactLength = false, validate = null) {
   await finoraAcquireRangeSlot();
   try {
     let lastError;
@@ -76,6 +76,9 @@ async function finoraFetchSmall(path, limit, exactLength = false) {
         // abandon the entire asset and fall back to the fragile Range path.
         if (exactLength && bytes.byteLength !== limit)
           throw new Error("Incomplete static chunk");
+        // A manifest is a tiny document without a pre-known byte length. Its
+        // structural validator must pass before a short HTTP 200 is accepted.
+        if (validate) validate(bytes);
         return bytes;
       } catch (error) { lastError = error; }
       finally { clearTimeout(timer); }
@@ -87,13 +90,22 @@ async function finoraFetchSmall(path, limit, exactLength = false) {
 function finoraChunkManifest() {
   if (!finoraChunkManifestPromise) {
     finoraChunkManifestPromise = (async () => {
-      const bytes = await finoraFetchSmall(FINORA_CHUNK_PREFIX + "manifest.json", 8192);
-      const manifest = JSON.parse(new TextDecoder().decode(bytes));
-      if (manifest.version !== FINORA_CHUNK_VERSION ||
-          manifest.chunkSize !== FINORA_CHUNK_SIZE ||
-          !manifest.assets || typeof manifest.assets !== "object")
-        throw new Error("Invalid static chunk manifest");
-      return manifest;
+      const validateManifest = bytes => {
+        const candidate = JSON.parse(new TextDecoder().decode(bytes));
+        if (candidate.version !== FINORA_CHUNK_VERSION ||
+            candidate.chunkSize !== FINORA_CHUNK_SIZE ||
+            !candidate.assets || typeof candidate.assets !== "object")
+          throw new Error("Invalid static chunk manifest");
+        for (const key of ["/", "/js/core.js", "/js/bootstrap.js",
+          "/js/finora-extension-bundle.js", "/js/generated-event-handlers.js",
+          "/js/finora-pages-accounting.js"]) {
+          if (!candidate.assets[key]) throw new Error("Incomplete static chunk manifest");
+        }
+      };
+      const bytes = await finoraFetchSmall(
+        FINORA_CHUNK_PREFIX + "manifest.json", 8192, false, validateManifest
+      );
+      return JSON.parse(new TextDecoder().decode(bytes));
     })().catch(error => {
       finoraChunkManifestPromise = null;
       throw error;

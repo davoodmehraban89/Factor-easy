@@ -493,6 +493,38 @@ test('active range worker can explicitly claim an uncontrolled same-origin clien
   expect(claims).toBe(1);
 });
 
+test('short or structurally incomplete chunk manifests are retried before fallback',async()=>{
+  const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
+  const version=source.match(/const FINORA_CHUNK_VERSION = "([^"]+)"/)?.[1];
+  expect(version).toBeTruthy();
+  const valid=JSON.stringify({
+    version,chunkSize:16384,
+    assets:Object.fromEntries([
+      '/', '/js/core.js', '/js/bootstrap.js', '/js/finora-extension-bundle.js',
+      '/js/generated-event-handlers.js', '/js/finora-pages-accounting.js'
+    ].map(key=>[key,{sha256:'a'.repeat(64),size:1,packedSize:1,v:null}]))
+  });
+  const bodies=[
+    JSON.stringify({version,chunkSize:16384,assets:{}}),
+    '{"version":',
+    valid
+  ];
+  const requests=[];
+  const sandbox={
+    self:{location:{origin:'https://factoreasy.ir'},addEventListener(){}},
+    URL,URLSearchParams,Response,Headers,AbortController,Uint8Array,TextDecoder,
+    setTimeout,clearTimeout,console,
+    fetch:async url=>{requests.push(url.href);return new Response(bodies.shift());}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  const manifest=await vm.runInContext('finoraChunkManifest()',sandbox);
+  expect(manifest.version).toBe(version);
+  expect(Object.keys(manifest.assets)).toHaveLength(6);
+  expect(requests).toHaveLength(3);
+  expect(requests.every(url=>url.endsWith('/manifest.json'))).toBe(true);
+});
+
 test('short static chunk and transient reset are retried with bounded deadlines',async()=>{
   const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
   const attempts=[],deadlines=[];
