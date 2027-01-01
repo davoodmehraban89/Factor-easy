@@ -680,3 +680,9 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - The generated recovery entry in `scripts/build-pages.mjs` also returns with `location.replace(new URL("/", location.origin).href)`, dropping the recovery page's own query and fragment.
 - Consequence: a user who follows the displayed manual recovery link can lose an OAuth/password-recovery callback even though the bootstrap comment and existing test claim callback preservation. Existing test only verifies that a link exists; it does not assert the link target or the recovery page's return URL.
 - This is a source-level defect confirmed by the current branch contents and generated-page builder. No live auth callback was used, and no code change had been made at the time this finding was recorded.
+
+### 2027-01-01 — Callback-preserving recovery fix implemented
+- The manual recovery link now transports original query and fragment as namespaced values inside the recovery URL fragment; callback data is therefore not sent in the HTTP request to GitHub Pages/Cloudflare.
+- The generated recovery page restores only those namespaced values when returning to `/`, preserving the original authentication callback after Service Worker activation.
+- Regression coverage now asserts the manual link carries both values without a query string and that the generated recovery page returns to the exact original callback URL. The build-generated inline-script CSP hash is recomputed by the existing build process.
+- Exact-head CI is pending; this is source/test implementation evidence, not live Chrome or authenticated owner acceptance. No Production/Auth/DB/network settings changed.

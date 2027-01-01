@@ -28,7 +28,14 @@
     notice.textContent = "دریافت فایل‌های برنامه کامل نشد. تا بازگشت اتصال، عملیات جدید انجام ندهید؛ وضعیت ثبت‌های قبلی را در فهرست اسناد بررسی کنید.";
     notice.style.cssText = "position:fixed;z-index:2147483647;inset:12px 12px auto;padding:14px 18px;background:#fff4e5;color:#713f12;border:1px solid #f59e0b;border-radius:12px;font:14px/2 Tahoma,sans-serif;box-shadow:0 8px 30px #0002";
     const recoveryLink = document.createElement("a");
-    recoveryLink.href = new URL("/recovery.html", location.origin).href;
+    // Carry callback values in the fragment: they are not sent to Pages/edge request logs.
+    const recoveryUrl = new URL("/recovery.html", location.origin);
+    const callback = new URLSearchParams();
+    if (location.search) callback.set("finora_return_search", location.search);
+    if (location.hash) callback.set("finora_return_hash", location.hash);
+    const callbackFragment = callback.toString();
+    if (callbackFragment) recoveryUrl.hash = callbackFragment;
+    recoveryLink.href = recoveryUrl.href;
     recoveryLink.textContent = "بازکردن مسیر بازیابی";
     recoveryLink.style.cssText = "display:inline-block;margin-inline-start:8px;color:#1d4ed8;text-decoration:underline;font-weight:700";
     notice.appendChild(document.createTextNode(" "));

@@ -210,7 +210,7 @@ test('root bootstrap preserves auth callback URLs and exposes a manual recovery 
     documentElement:{appendChild(node){nodes.push(node);}}
   };
   vm.runInNewContext(source,{
-    window:{},location,navigator:{serviceWorker},document,URL,Date,
+    window:{},location,navigator:{serviceWorker},document,URL,URLSearchParams,Date,
     setTimeout:callback=>setTimeout(callback,1),clearTimeout,
     console:{error(){}}
   });
@@ -218,7 +218,44 @@ test('root bootstrap preserves auth callback URLs and exposes a manual recovery 
   expect(nodes.some(node=>node.redirect)).toBe(false);
   const notice=nodes.find(node=>node.tag==='div');
   expect(notice).toBeTruthy();
-  expect(notice.children.some(node=>node.href==='https://factoreasy.ir/recovery.html')).toBe(true);
+  const link=notice.children.find(node=>node.href);
+  expect(link).toBeTruthy();
+  const recoveryUrl=new URL(link.href);
+  expect(recoveryUrl.origin).toBe('https://factoreasy.ir');
+  expect(recoveryUrl.pathname).toBe('/recovery.html');
+  expect(recoveryUrl.search).toBe('');
+  const callback=new URLSearchParams(recoveryUrl.hash.slice(1));
+  expect(callback.get('finora_return_search')).toBe('?code=auth-callback');
+  expect(callback.get('finora_return_hash')).toBe('#state=preserve');
+});
+
+test('generated recovery entry restores callback query and fragment without sending them in the request URL',async()=>{
+  const html=fs.readFileSync(path.join(site,'recovery.html'),'utf8');
+  const match=html.match(/<script>([\\s\\S]*?)<\\/script>/i);
+  expect(match).toBeTruthy();
+  const calls=[];
+  const status={textContent:''};
+  const retry={disabled:true,addEventListener(){}};
+  const callback=new URLSearchParams();
+  callback.set('finora_return_search','?code=auth-callback');
+  callback.set('finora_return_hash','#state=preserve');
+  const location={
+    origin:'https://factoreasy.ir',search:'',hash:'#'+callback.toString(),
+    replace(url){calls.push(url);}
+  };
+  const sw={
+    controller:null,
+    addEventListener(){},
+    removeEventListener(){},
+    register:async url=>{sw.controller={scriptURL:url};return {};}
+  };
+  vm.runInNewContext(match[1],{
+    location,navigator:{serviceWorker:sw},
+    document:{getElementById:id=>id==='status'?status:retry},
+    URL,URLSearchParams,setTimeout,clearTimeout
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(calls).toEqual(['https://factoreasy.ir/?code=auth-callback#state=preserve']);
 });
 
 test('range recovery reloads a stalled Pages document and completes login assets',async({browser})=>{
