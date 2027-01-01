@@ -207,5 +207,5 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 
 ### 2027-01-01 — Latest P0 checkpoint
 - PR #399 code head `07fba98`: Quality [53160668697](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668697) and Security [53160668694](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668694) passed; callback preservation tests included.
-- Aram Chrome 159: HTTP/2، SW-bypass و disable-SW پس از ۳۰s همگی loading؛ bootstrap حدود ۱۹٫۶s رسید، اما root/manifest به login controls نرسیدند؛ HTTP/1.1 به DNS خورد. Candidate تزریق نشد؛ local checkout `c327257` است.
+- Aram Chrome 159: CDP-injected candidate Bootstrap reached `/recovery.html` by 25s (HTTP 200, complete); recovery showed «مسیر بازیابی آماده نشد». Worker registration is active but controller stays null even after reload. `core.js`/other critical scripts fail H2 ping; direct H1 core.js stopped at 58,923/307,509 bytes, while login-connectivity.js and the 15,833-byte worker file completed. Callback run hit connection reset; no callback acceptance.
 - Next: restore Aram network access, fetch current PR head, repeat Chrome transport matrix and authorized owner acceptance. No credentials or production settings changed; Issue #106 remains NOT VERIFIED; PR stays Draft.
