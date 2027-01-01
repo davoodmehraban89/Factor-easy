@@ -1092,3 +1092,8 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Aram Chrome 159 fresh isolated profile: page title and login UI rendered, email/password fields present; observed `readyState=loading`, login button disabled, no active Service Worker controller and no registrations. No credentials entered; this is a point-in-time public production observation only.
 - Aram local update blocked: GitHub fetch DNS failure (`Could not resolve host: github.com`); `npm ci` failed with registry timeout while downloading `playwright-core@1.65.2`. The local checkout therefore remains at `c327257`; latest PR head was not injected into Chrome and no local Playwright run is claimed. CDP long-monitor did not complete, so no complete Network waterfall is asserted.
 - No production merge/deploy, Auth/DB/RLS/role/grant, financial-data, DNS/TLS/Cloudflare/proxy changes. Issue #106 stays OPEN / NOT VERIFIED; PR #399 stays Draft.
+
+### 2027-01-01 — Aram 30-second Chrome transport matrix
+- Chrome 159 cold profile, HTTP/2: after 30s still `readyState=loading`; DOMInteractive/DOMContentLoaded/loadEventEnd=0; login disabled; no Service Worker controller; bootstrap arrived after ~19.6s.
+- Service Worker bypass and `--disable-service-worker` also remained loading; root and manifest were received but login controls were not reached. HTTP/1.1 attempt failed DNS, so no valid protocol comparison.
+- Candidate injection remained blocked by Aram GitHub DNS failure and npm timeout; local checkout is `c327257`. No credentials or operational settings changed.

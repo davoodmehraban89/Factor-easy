@@ -44,7 +44,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2027-01-01:** دو دریافت HTTPS روی Aram همچنان ناقص ماندند. Checkout محلی روی آرام در `c327257` باقی مانده، چون `git fetch` در این checkpoint به علت `Could not resolve host: github.com` شکست خورد؛ بنابراین کد head جدید به Chrome تزریق نشده است. `npm ci` نیز با `ETIMEDOUT` در دریافت `playwright-core@1.65.2` شکست خورد. در Chrome 159 با پروفایل تازه، صفحه عمومی باز شد و فرم ایمیل/رمز دیده شد، اما `document.readyState=loading`، دکمه ورود disabled، و Service Worker controller و registrations خالی بودند. این snapshot فقط وضعیت همان لحظه را نشان می‌دهد و علت را به‌تنهایی تعیین نمی‌کند. هیچ تغییر DNS/Proxy/Cloudflare/Production/Auth/DB انجام نشود.
+**P0 — 2027-01-01:** Chrome 159 سرد روی Aram با HTTP/2 پس از ۳۰ ثانیه هنوز `loading` بود؛ DOMInteractive/DOMContentLoaded/loadEventEnd صفر، دکمه ورود disabled و SW controller خالی. bootstrap حدود ۱۹٫۶ ثانیه بعد رسید. حالت SW-bypass و `--disable-service-worker` نیز loading ماندند؛ root و manifest دریافت شدند ولی به کنترل‌های ورود نرسیدند. آزمون HTTP/1.1 به `ERR_NAME_NOT_RESOLVED` خورد، پس مقایسه معتبر h1/h2 نداریم. `git fetch` به علت DNS و `npm ci` به علت ETIMEDOUT شکست خورد؛ checkout محلی `c327257` و candidate injection انجام‌نشده است. هیچ تنظیم عملیاتی تغییر نکرد.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -57,7 +57,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — PR #399 (R16 / Issue #106).** head فعلی `07fba984b3f892add8ea57564b7d661e8e89d52c` شامل محدودیت ۲۰ ثانیه‌ای Service Worker، retry قطعات ناقص با مهلت‌های ۶/۱۰/۱۲ ثانیه، و حفظ query/fragment در مسیر Recovery است. Quality `53160668697` و Security `53160668694` هر دو روی exact head SUCCESS هستند؛ آزمون Login روی خروجی تولیدشده Pages در CI نیز SUCCESS است. این‌ها جایگزین پذیرش مرورگر و ورود واقعی مالک نیستند. Chrome سرد روی Aram همچنان فرم را با دکمه disabled نشان داد؛ candidate head به علت DNS GitHub روی checkout محلی قابل اجرا/تزریق نشد. PR در Draft می‌ماند و Issue #106 NOT VERIFIED است؛ هیچ deploy یا تغییر DNS/Cloudflare عملیاتی انجام نشود.
+**P0 — PR #399 (R16 / Issue #106).** کد/test SHA `07fba984b3f892add8ea57564b7d661e8e89d52c` شامل deadline بیست‌ثانیه‌ای SW، retry قطعات ناقص و حفظ callback در Recovery است. Quality `53160668697` و Security `53160668694` هر دو SUCCESS؛ Generated Pages browser suite موفق است. پذیرش Chrome عمومی و ورود مالک هنوز NOT VERIFIED؛ جزئیات ماتریس Aram در §2.1. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
 
 **به‌روزرسانی ۲۰۲۷-۰۱-۰۱:** گزارش Chrome قبلی: candidate bootstrap در 4.302s، رویداد SW در 4.323s، reset دو مسیر login-connectivity و recovery در 519.67s؛ ورود انجام نشد. اصلاح retry پاسخ ناقص در کد candidate انجام شد. CI روی SHA کد `c327257af28c5f0284b25fb566573ce5e98d1c25` اکنون کامل است: Quality `53034163644` SUCCESS و Security `53034163630` SUCCESS. probe جدید HTTP همچنان body ناقص را نشان داد؛ Chrome جدید/ورود واقعی در این checkpoint اجرا و تأیید نشد.
 
@@ -68,7 +68,7 @@
 | # | کار | وضعیت |
 |---|---|---|
 | ۱ | PR #399: fallback محدود، retry قطعات ناقص و حفظ callback | head `07fba98`؛ Quality/Security exact-head موفق؛ Login acceptance CI روی Pages موفق؛ Draft؛ انتشار نشده؛ پذیرش مالک باز |
-| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | NOT VERIFIED؛ انتقال HTTP ناقص دوباره بازتولید شد؛ Aram پس از probeها در فهرست Online ولی Remote Desktop commandها pending؛ آزمون تازه Chrome و ورود مجاز انجام نشده |
+| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | NOT VERIFIED؛ Chrome 159 در ۳۰s روی HTTP/2، SW-bypass و disable-SW loading ماند؛ h1 به DNS خورد؛ candidate تزریق نشد، ورود مالک انجام نشد؛ checkout هنوز `c327257` |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
@@ -207,5 +207,5 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 
 ### 2027-01-01 — Latest P0 checkpoint
 - PR #399 code head `07fba98`: Quality [53160668697](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668697) and Security [53160668694](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668694) passed; callback preservation tests included.
-- Aram Chrome 159 cold profile: login form visible, but document still loading, login disabled, no Service Worker controller/registration. Candidate not injected: GitHub DNS fetch failed; `npm ci` timed out. Local checkout remains `c327257`.
+- Aram Chrome 159: HTTP/2، SW-bypass و disable-SW پس از ۳۰s همگی loading؛ bootstrap حدود ۱۹٫۶s رسید، اما root/manifest به login controls نرسیدند؛ HTTP/1.1 به DNS خورد. Candidate تزریق نشد؛ local checkout `c327257` است.
 - Next: restore Aram network access, fetch current PR head, repeat Chrome transport matrix and authorized owner acceptance. No credentials or production settings changed; Issue #106 remains NOT VERIFIED; PR stays Draft.

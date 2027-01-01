@@ -693,3 +693,8 @@ CI پیش از ادغام: **۱۱/۱۱ سبز** — شامل `static-quality` (�
 - New isolated Chrome 159 profile on Aram displayed the production login form and email/password fields, but at the observed snapshot the document remained `loading`, login button was disabled, and no Service Worker controller/registration was present. No credentials were entered.
 - Aram could not fetch latest candidate because GitHub hostname resolution failed; `npm ci` timed out fetching Playwright. Local checkout remains at `c327257`; latest-head browser injection and local Playwright are not verified. Do not equate this with CI's generated-Pages acceptance.
 - No merge/deploy or Production/Auth/DB/financial/DNS/TLS/Cloudflare/proxy changes. Issue #106 remains OPEN / NOT VERIFIED; PR #399 remains Draft.
+
+### 2027-01-01 — Aram Chrome 30-second transport matrix
+- Fresh isolated Chrome 159 on Aram, HTTP/2: after 30 seconds the page remained `loading`; DOMInteractive, DOMContentLoaded and loadEventEnd were 0; login button disabled; no Service Worker controller. Bootstrap arrived after approximately 19.6 seconds.
+- Separate Service Worker-bypass and `--disable-service-worker` runs remained loading; root and manifest arrived, but login controls did not. HTTP/1.1 attempt failed with `net::ERR_NAME_NOT_RESOLVED`; no valid h1/h2 comparison is claimed.
+- GitHub fetch on Aram failed DNS; `npm ci` timed out fetching Playwright. Local checkout remains `c327257`; current candidate was not injected. No credentials entered and no Production/network settings changed.
