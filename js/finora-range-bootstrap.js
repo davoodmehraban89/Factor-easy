@@ -70,17 +70,55 @@
     });
   }
 
+  async function askWorkerToClaim(activeWorker, deadline) {
+    if (!activeWorker || activeWorker.scriptURL !== workerUrl)
+      throw new Error("SW_ACTIVE_VERSION_MISMATCH");
+    if (typeof MessageChannel !== "function")
+      throw new Error("SW_MESSAGE_CHANNEL_UNAVAILABLE");
+    const channel = new MessageChannel();
+    try {
+      const acknowledgement = new Promise((resolve, reject) => {
+        channel.port1.onmessage = event => {
+          const data = event.data || {};
+          if (data.type === "FINORA_CLAIM_CLIENTS" &&
+              data.claimed === true && data.workerVersion === workerVersion) resolve();
+          else reject(new Error("SW_CLAIM_ACK_INVALID"));
+        };
+        channel.port1.onmessageerror = () => reject(new Error("SW_CLAIM_ACK_INVALID"));
+      });
+      activeWorker.postMessage(
+        { type: "FINORA_CLAIM_CLIENTS", workerVersion },
+        [channel.port2]
+      );
+      await withDeadline(acknowledgement, deadline, "SW_CLAIM_TIMEOUT");
+    } finally {
+      channel.port1.close();
+      channel.port2.close();
+    }
+  }
+
   (async function installAndTakeControl() {
     // Bound the complete registration -> activation -> controller sequence.
     // navigator.serviceWorker.ready can otherwise remain pending forever.
     const deadline = Date.now() + 20000;
     try {
-      await withDeadline(
+      const registration = await withDeadline(
         navigator.serviceWorker.register(workerUrl, { scope: "/", updateViaCache: "none" }),
         deadline,
         "SW_REGISTER_TIMEOUT"
       );
-      await withDeadline(navigator.serviceWorker.ready, deadline, "SW_READY_TIMEOUT");
+      const readyRegistration = await withDeadline(
+        navigator.serviceWorker.ready,
+        deadline,
+        "SW_READY_TIMEOUT"
+      );
+      if (!isCurrentWorker()) {
+        const activeWorker = readyRegistration.active || registration.active;
+        // Activation can complete without the first client being claimed on
+        // some interrupted navigations. Ask the exact build worker to claim
+        // this client explicitly, then verify the controller before reload.
+        await askWorkerToClaim(activeWorker, deadline);
+      }
       if (!isCurrentWorker()) {
         await new Promise((resolve, reject) => {
           let finished = false;

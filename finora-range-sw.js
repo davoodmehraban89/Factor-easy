@@ -157,6 +157,21 @@ self.addEventListener("activate", event => {
   })());
 });
 
+self.addEventListener("message", event => {
+  const message = event.data;
+  if (!message || message.type !== "FINORA_CLAIM_CLIENTS" ||
+      message.workerVersion !== FINORA_RANGE_WORKER_VERSION) return;
+  const reply = event.ports && event.ports[0];
+  event.waitUntil((async () => {
+    await self.clients.claim();
+    if (reply) reply.postMessage({
+      type: "FINORA_CLAIM_CLIENTS",
+      claimed: true,
+      workerVersion: FINORA_RANGE_WORKER_VERSION
+    });
+  })());
+});
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || request.headers.has("range")) return;

@@ -182,6 +182,56 @@ test('root bootstrap falls back to isolated recovery when worker registration or
   }
 });
 
+test('root bootstrap asks the exact active worker to claim an uncontrolled client',async()=>{
+  const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
+  const calls=[];
+  const listeners=new Map();
+  const location={
+    hostname:'factoreasy.ir',origin:'https://factoreasy.ir',pathname:'/',search:'',hash:'',
+    reload(){calls.push('reload');},replace(url){calls.push('replace:'+url);}
+  };
+  const workerUrl=new URL('/finora-range-sw.js?v=0123456789ab&sw=abcdef012345',location.origin).href;
+  const workerVersion='abcdef012345';
+  class FakeMessageChannel{
+    constructor(){
+      this.port1={onmessage:null,onmessageerror:null,close(){}};
+      this.port2={postMessage:data=>queueMicrotask(()=>this.port1.onmessage?.({data})),close(){}};
+    }
+  }
+  const serviceWorker={
+    controller:null,
+    addEventListener(type,listener){listeners.set(type,listener);},
+    removeEventListener(type){listeners.delete(type);}
+  };
+  const active={
+    scriptURL:workerUrl,
+    postMessage(message,ports){
+      calls.push('claim:'+message.type);
+      expect(message.workerVersion).toBe(workerVersion);
+      serviceWorker.controller={scriptURL:workerUrl};
+      listeners.get('controllerchange')?.();
+      ports[0].postMessage({type:'FINORA_CLAIM_CLIENTS',claimed:true,workerVersion});
+    }
+  };
+  const registration={active};
+  serviceWorker.register=async url=>{calls.push('register:'+url);return registration;};
+  serviceWorker.ready=Promise.resolve(registration);
+  const document={
+    querySelector:()=>({content:'0123456789ab'}),
+    currentScript:{src:new URL('/js/finora-range-bootstrap.js?v=0123456789ab&sw='+workerVersion,location.origin).href}
+  };
+  vm.runInNewContext(source,{
+    window:{},location,navigator:{serviceWorker},document,URL,MessageChannel:FakeMessageChannel,
+    setTimeout:callback=>setTimeout(callback,1),clearTimeout,
+    console:{error(){}}
+  });
+  await new Promise(resolve=>setTimeout(resolve,15));
+  expect(calls).toContain('register:'+workerUrl);
+  expect(calls).toContain('claim:FINORA_CLAIM_CLIENTS');
+  expect(calls).toContain('reload');
+  expect(calls).not.toContain('replace:https://factoreasy.ir/recovery.html');
+});
+
 test('root bootstrap preserves auth callback URLs and exposes a manual recovery link',async()=>{
   const source=fs.readFileSync(path.join(site,'js','finora-range-bootstrap.js'),'utf8');
   const nodes=[];
@@ -243,16 +293,32 @@ test('generated recovery entry restores callback query and fragment without send
     origin:'https://factoreasy.ir',search:'',hash:'#'+callback.toString(),
     replace(url){calls.push(url);}
   };
-  const sw={
-    controller:null,
-    addEventListener(){},
-    removeEventListener(){},
-    register:async url=>{sw.controller={scriptURL:url};return {};}
+  const listeners=new Map();
+  const workerVersion='abcdef012345';
+  const workerUrl='https://factoreasy.ir/finora-range-sw.js?v=0123456789ab&sw='+workerVersion;
+  class FakeMessageChannel{
+    constructor(){
+      this.port1={onmessage:null,onmessageerror:null,close(){}};
+      this.port2={postMessage:data=>queueMicrotask(()=>this.port1.onmessage?.({data})),close(){}};
+    }
+  }
+  const sw={controller:null,addEventListener(type,listener){listeners.set(type,listener);},removeEventListener(type){listeners.delete(type);}};
+  const active={
+    scriptURL:workerUrl,
+    postMessage(message,ports){
+      expect(message).toEqual({type:'FINORA_CLAIM_CLIENTS',workerVersion});
+      sw.controller={scriptURL:workerUrl};
+      listeners.get('controllerchange')?.();
+      ports[0].postMessage({type:'FINORA_CLAIM_CLIENTS',claimed:true,workerVersion});
+    }
   };
+  const registration={active};
+  sw.register=async()=>registration;
+  sw.ready=Promise.resolve(registration);
   vm.runInNewContext(match[1],{
     location,navigator:{serviceWorker:sw},
     document:{getElementById:id=>id==='status'?status:retry},
-    URL,URLSearchParams,setTimeout,clearTimeout
+    URL,URLSearchParams,MessageChannel:FakeMessageChannel,setTimeout,clearTimeout
   });
   await new Promise(resolve=>setImmediate(resolve));
   expect(calls).toEqual(['https://factoreasy.ir/?code=auth-callback#state=preserve']);
@@ -390,6 +456,39 @@ test('recovery entry stays credential-free and offers retry if worker is unavail
   }finally{await context.close();}
 });
 
+
+test('active range worker can explicitly claim an uncontrolled same-origin client',async()=>{
+  const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
+  const listeners=new Map();
+  let claims=0,reply=null,waited=null;
+  const workerVersion=source.match(/const FINORA_RANGE_WORKER_VERSION = "([^"]+)"/)?.[1];
+  expect(workerVersion).toMatch(/^[a-f0-9]{12}$/);
+  const sandbox={
+    self:{
+      location:{origin:'https://factoreasy.ir'},
+      clients:{claim:async()=>{claims++;}},
+      addEventListener:(type,listener)=>listeners.set(type,listener)
+    },
+    Set,URL,URLSearchParams,Response,Headers,AbortController,Uint8Array,
+    console:{error(){},warn(){}},setTimeout,clearTimeout
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  listeners.get('message')({
+    data:{type:'FINORA_CLAIM_CLIENTS',workerVersion},
+    ports:[{postMessage:value=>{reply=value;}}],
+    waitUntil:promise=>{waited=promise;}
+  });
+  await waited;
+  expect(claims).toBe(1);
+  expect(reply).toEqual({type:'FINORA_CLAIM_CLIENTS',claimed:true,workerVersion});
+  listeners.get('message')({
+    data:{type:'FINORA_CLAIM_CLIENTS',workerVersion:'wrong-version'},
+    ports:[],
+    waitUntil:()=>{throw new Error('unexpected claim');}
+  });
+  expect(claims).toBe(1);
+});
 
 test('short static chunk and transient reset are retried with bounded deadlines',async()=>{
   const source=fs.readFileSync(path.join(site,'finora-range-sw.js'),'utf8');
