@@ -192,8 +192,7 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 
 ## ۵.۱ محدودیت‌های شناخته‌شدهٔ ابزار
 
-- توکن محلی نه `actions:write` دارد و نه `issues:write` (هر دو ۴۰۳)
-  ⇒ retry مستقیم workflow و بستن Issue ممکن نیست؛ commit روی `main` تنها راه است.
+- محدودیت توکن محلی Aram در اجرای CLI با دسترسی GitHub Connector یکسان نیست: در این نوبت connector توانست شاخهٔ feature را به‌روزرسانی کند، متن PR را تغییر دهد و گزارش آزمون را comment کند. همهٔ تغییرات روی feature branch مانده‌اند؛ merge و deploy انجام نشده است.
 - `js/products.js` در دامنهٔ هش شناسهٔ ساخت نیست ⇒ تغییر آن شناسه را عوض نمی‌کند.
 - Playwright پس از هر ویرایش `js/` نیاز به `node scripts/build-pages.mjs` دارد.
 
@@ -203,7 +202,9 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 - Production E2E، هم‌زمانی واقعی کاربران، بازیابی پشتیبان: **تأیید نشده**.
 - وضعیت لحظه‌ای Supabase عملیاتی: بدون preflight ادعا نمی‌شود (R17).
 
-### 2027-01-01 — Latest P0 checkpoint
-- PR #399 code head `07fba98`: Quality [53160668697](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668697) and Security [53160668694](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668694) passed; callback preservation tests included.
-- Aram Chrome 159: CDP-injected candidate Bootstrap reached `/recovery.html` by 25s (HTTP 200, complete); recovery showed «مسیر بازیابی آماده نشد». Worker registration is active but controller stays null even after reload. `core.js`/other critical scripts fail H2 ping; direct H1 core.js stopped at 58,923/307,509 bytes, while login-connectivity.js and the 15,833-byte worker file completed. Callback run hit connection reset; no callback acceptance.
-- Next: restore Aram network access, fetch current PR head, repeat Chrome transport matrix and authorized owner acceptance. No credentials or production settings changed; Issue #106 remains NOT VERIFIED; PR stays Draft.
+### 2027-01-01 — Latest P0 checkpoint (Aram isolated worktree)
+- Current PR head `1b8d606c97e452b624fbf3d5adec7b7103ac6c8e`; code head tested `c35003f9c650e352f47412e28b92036995a6b091`. Aram fetched the branch successfully. Original checkout `c327257` remained clean and untouched; a detached acceptance worktree was created.
+- `node scripts/build-pages.mjs`: PASS (132 static assets, 280 runtime inline handlers externalized, 70-path range manifest).
+- Local Chromium / Playwright 1.55.0: recovery suite **15/15 PASS**; generated Pages Login acceptance + F02 access control + About support **28/28 PASS**. Tests use synthetic QA sessions; no production credentials were entered.
+- Exact code-head GitHub Quality [53169360706](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53169360706) and Security [53169360677](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53169360677) PASS. Local and CI tests do not establish owner-authenticated production sign-in.
+- A separate read-only live-site browser probe was started but did not return a result; no production diagnosis is claimed. PR #399 remains Draft; Issue #106 remains OPEN / NOT VERIFIED pending a successful live-device diagnostic and authorized owner acceptance. No production settings changed.

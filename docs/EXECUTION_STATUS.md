@@ -1112,3 +1112,10 @@ posting-engine-client/syntax` همه PASS · PGlite posting **۳۰ فایل، ه
 - Exact-head tests: standalone Generated Pages public regression PASS; Real DOM smoke PASS (337 tests, 3 skipped); generated-Pages Login acceptance PASS; F02 access-control PASS; About-support PASS. CI is not authenticated owner sign-in.
 - Aram latest-head retest remains blocked by GitHub DNS / npm registry timeout; local checkout c327257; prior H1 core.js transfer was 58,923/307,509 bytes at 25s, and previous candidate Chrome observed active worker/no controller. No Production or network configuration changed.
 - PR #399 stays Draft; Issue #106 OPEN / NOT VERIFIED until current-head Aram test and authorized owner login/company/workspace acceptance.
+
+### 2027-01-01 — Aram isolated worktree / local Chromium verification
+- Git fetch from GitHub succeeded; detached worktree at PR head `1b8d606c97e452b624fbf3d5adec7b7103ac6c8e`; code head `c35003f9c650e352f47412e28b92036995a6b091`. Original local checkout `c327257` remained clean and untouched.
+- Dependency install succeeded on Aram. Build `node scripts/build-pages.mjs` PASS: 132 static assets, 280 runtime inline handlers externalized, 70-path range manifest.
+- Local Chromium / Playwright 1.55.0: `finora-range-recovery.spec.js` 15/15 PASS; `login-acceptance.spec.js` + `access-control-f02.spec.js` + `about-support.spec.js` 28/28 PASS. The login tests use synthetic QA sessions, not production credentials.
+- A read-only live-site browser probe was started but did not return a result; no production network conclusion is drawn. No owner credentials were entered; no production settings, Auth, DB/RLS, DNS, Cloudflare or deployment changed.
+- PR #399 stays Draft; Issue #106 stays OPEN / NOT VERIFIED pending live production diagnostics and authorized owner acceptance.
