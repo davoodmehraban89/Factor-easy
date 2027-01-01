@@ -334,7 +334,7 @@ test('generated recovery entry restores callback query and fragment without send
   };
   const listeners=new Map();
   const bootstrapTag=fs.readFileSync(path.join(site,'index.html'),'utf8')
-    .match(/<script src="js\\/finora-range-bootstrap\\.js\\?v=([^&"]+)&sw=([^"]+)"><\\/script>/);
+    .match(/<script src="js\/finora-range-bootstrap\.js\?v=([^&"]+)&sw=([^"]+)"><\/script>/);
   expect(bootstrapTag).toBeTruthy();
   const workerVersion=bootstrapTag[2];
   const workerUrl=new URL('/finora-range-sw.js?v='+bootstrapTag[1]+'&sw='+workerVersion,location.origin).href;
