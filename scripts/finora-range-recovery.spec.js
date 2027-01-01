@@ -294,8 +294,11 @@ test('generated recovery entry restores callback query and fragment without send
     replace(url){calls.push(url);}
   };
   const listeners=new Map();
-  const workerVersion='abcdef012345';
-  const workerUrl='https://factoreasy.ir/finora-range-sw.js?v=0123456789ab&sw='+workerVersion;
+  const bootstrapTag=fs.readFileSync(path.join(site,'index.html'),'utf8')
+    .match(/<script src="js\\/finora-range-bootstrap\\.js\\?v=([^&"]+)&sw=([^"]+)"><\\/script>/);
+  expect(bootstrapTag).toBeTruthy();
+  const workerVersion=bootstrapTag[2];
+  const workerUrl=new URL('/finora-range-sw.js?v='+bootstrapTag[1]+'&sw='+workerVersion,location.origin).href;
   class FakeMessageChannel{
     constructor(){
       this.port1={onmessage:null,onmessageerror:null,close(){}};
