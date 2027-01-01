@@ -2,7 +2,7 @@
 
 > این فایل تنها مرجع صف اجرا و اولین اقدام است. تاریخچهٔ اسناد دیگر صف اجرایی نیست.
 
-**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 head=`07fba984b3f892add8ea57564b7d661e8e89d52c` (Draft/Open). Quality `53160668697` و Security `53160668694` هر دو SUCCESS روی همین head. CI مرورگر روی خروجی واقعی Pages موفق است، اما آزمون Chrome مالک هنوز پذیرفته نشده است. در Chrome سرد روی Aram، فرم ورود نمایش داده شد ولی دکمه ورود disabled و Service Worker controller/registration در snapshot موجود نبود. دریافت کامل و ورود واقعی همچنان NOT VERIFIED.
+**آخرین بازخوانی:** ۲۰۲۷-۰۱-۰۱ · `main`=`36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`؛ PR #399 head=`c35003f9c650e352f47412e28b92036995a6b091` (Draft/Open). Exact-head Quality `53169360706` و Security `53169360677` هر دو SUCCESS؛ Real DOM، generated-Pages Login، F02 و About نیز PASS. این CI جایگزین پذیرش Chrome/ورود واقعی مالک نیست؛ R16 همچنان NOT VERIFIED.
 
 **AS-05 — مرجع زنده و کوتاه:** SHA ثبت‌شده باید commit واقعی و جد main باشد و حداکثر ۲ commit عقب بماند. پس از هر ادغام، SHA زنده را بازخوانی و همین سند را با یک commit مستنداتی مستقل به‌روز کن؛ آستانهٔ ۲ commit و هیچ گیت Quality/Security/Release/مالی را افزایش یا تضعیف نکن.
 
@@ -44,7 +44,7 @@
 
 ### ۲.۱ اولویت مالک و مرزهای توقف
 
-**P0 — 2027-01-01:** Chrome 159 سرد روی Aram با HTTP/2 پس از ۳۰ ثانیه هنوز `loading` بود؛ DOMInteractive/DOMContentLoaded/loadEventEnd صفر، دکمه ورود disabled و SW controller خالی. bootstrap حدود ۱۹٫۶ ثانیه بعد رسید. حالت SW-bypass و `--disable-service-worker` نیز loading ماندند؛ root و manifest دریافت شدند ولی به کنترل‌های ورود نرسیدند. آزمون HTTP/1.1 به `ERR_NAME_NOT_RESOLVED` خورد، پس مقایسه معتبر h1/h2 نداریم. `git fetch` به علت DNS و `npm ci` به علت ETIMEDOUT شکست خورد؛ checkout محلی `c327257` و candidate injection انجام‌نشده است. هیچ تنظیم عملیاتی تغییر نکرد.
+**P0 — 2027-01-01:** Chrome قبلی با candidate قدیمی به `/recovery.html` رسید، اما worker فعال client را کنترل نکرد؛ این حالت اکنون با handshake نسخه‌محور `clients.claim()` هدف گرفته شده است. آزمون مستقیم HTTP/1.1 روی Aram، `core.js` را در 58,923/307,509 بایت پس از 25s متوقف کرد؛ `login-connectivity.js` کامل شد. GitHub DNS برای fetch و npm registry برای Playwright timeout داد؛ checkout محلی `c327257` ماند. head فعلی هنوز روی Aram تزریق/آزمون نشده؛ ورود مالک NOT VERIFIED. هیچ تنظیم عملیاتی تغییر نکرد.
 
 
 | مورد | وضعیت | شرط بسته‌شدن |
@@ -57,9 +57,7 @@
 
 ### ۲.۲ اولین کار قابل‌اجرا همین حالا
 
-**P0 — PR #399 (R16 / Issue #106).** کد/test SHA `07fba984b3f892add8ea57564b7d661e8e89d52c` شامل deadline بیست‌ثانیه‌ای SW، retry قطعات ناقص و حفظ callback در Recovery است. Quality `53160668697` و Security `53160668694` هر دو SUCCESS؛ Generated Pages browser suite موفق است. پذیرش Chrome عمومی و ورود مالک هنوز NOT VERIFIED؛ جزئیات ماتریس Aram در §2.1. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
-
-**به‌روزرسانی ۲۰۲۷-۰۱-۰۱:** گزارش Chrome قبلی: candidate bootstrap در 4.302s، رویداد SW در 4.323s، reset دو مسیر login-connectivity و recovery در 519.67s؛ ورود انجام نشد. اصلاح retry پاسخ ناقص در کد candidate انجام شد. CI روی SHA کد `c327257af28c5f0284b25fb566573ce5e98d1c25` اکنون کامل است: Quality `53034163644` SUCCESS و Security `53034163630` SUCCESS. probe جدید HTTP همچنان body ناقص را نشان داد؛ Chrome جدید/ورود واقعی در این checkpoint اجرا و تأیید نشد.
+**P0 — PR #399 (R16 / Issue #106).** head کد `c35003f9c650e352f47412e28b92036995a6b091` شامل handshake نسخه‌محور برای claim کردن client، سازگاری با worker قدیمی، retry و اعتبارسنجی manifest ناقص، retry قطعات و حفظ callback است. Quality `53169360706` و Security `53169360677` هر دو SUCCESS؛ Real DOM، Login acceptance روی Pages، F02 و About PASS. این‌ها پذیرش دستگاه مالک نیستند. PR در Draft می‌ماند؛ هیچ deploy یا تغییر عملیاتی انجام نشود.
 
 **Phase 1 — PR #393، Draft/HOLD.** آخرین Quality روی head دقیق a5649f361 ناموفق است؛ ۱۱/۱۲ rollback موفق. Security موفق. ممیزی مستقل و rollback باقی‌مانده پس از رفع اختلال ورود ادامه یابد.
 
@@ -67,8 +65,8 @@
 
 | # | کار | وضعیت |
 |---|---|---|
-| ۱ | PR #399: fallback محدود، retry قطعات ناقص و حفظ callback | head `07fba98`؛ Quality/Security exact-head موفق؛ Login acceptance CI روی Pages موفق؛ Draft؛ انتشار نشده؛ پذیرش مالک باز |
-| ۲ | پذیرش واقعی Chrome/ورود مجاز و شرکت صحیح روی شبکه مالک | NOT VERIFIED؛ Chrome 159 در ۳۰s روی HTTP/2، SW-bypass و disable-SW loading ماند؛ h1 به DNS خورد؛ candidate تزریق نشد، ورود مالک انجام نشد؛ checkout هنوز `c327257` |
+| ۱ | PR #399: claim نسخه‌محور، retry manifest/قطعات، حفظ callback | head `c35003f`؛ Quality/Security exact-head موفق؛ 337-test Real DOM و Login/F02/About PASS؛ Draft؛ منتشر نشده؛ پذیرش مالک باز |
+| ۲ | آزمون head فعلی روی Aram و پذیرش واقعی مالک | NOT VERIFIED؛ GitHub DNS و npm timeout مانع fetch/Playwright شدند؛ latest-head injection و ورود مالک انجام نشده؛ checkout `c327257` |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
