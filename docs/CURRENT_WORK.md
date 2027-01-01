@@ -205,10 +205,7 @@ REST (پروفایل/شرکت/records) به شبکهٔ واقعی می‌رفت�
 - Production E2E، هم‌زمانی واقعی کاربران، بازیابی پشتیبان: **تأیید نشده**.
 - وضعیت لحظه‌ای Supabase عملیاتی: بدون preflight ادعا نمی‌شود (R17).
 
-### 2027-01-01 — Exact-head CI and fresh Aram Chrome checkpoint
-- Fresh GitHub read: `main=36ecbe9780a3f1b9d9e3348b39dcc31970465b1c`; PR #399 remains Draft/open/mergeable at `07fba984b3f892add8ea57564b7d661e8e89d52c`.
-- Exact-head Quality [53160668697](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668697) SUCCESS; exact-head Security [53160668694](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668694) SUCCESS. Quality's generated-Pages Login acceptance, Real DOM smoke, F02 access-control and About support steps all completed successfully. These are CI-generated-page tests, not the owner's authenticated sign-in.
-- Candidate callback hardening is present in commits `9afd9a4` and `07fba98`: manual recovery link preserves original query/fragment in the recovery fragment; generated recovery page restores the original callback on return. Tests assert both the link payload and exact return URL.
-- Fresh Chrome 159.0.8154.113 run on Aram used a newly created isolated profile. At the observed snapshot the public login form and email/password fields were present, but `document.readyState=loading`, login button disabled, and Service Worker controller/registrations were absent. This is a point-in-time production-page observation; no credentials were entered and no cause is inferred from this snapshot alone.
-- Local candidate validation on Aram is blocked by network: `git fetch` failed with `Could not resolve host: github.com`; `npm ci` failed with `ETIMEDOUT` fetching `playwright-core@1.65.2`. Local checkout remains at `c327257`; no claim of local Playwright or latest-head browser acceptance. A separate CDP monitoring attempt did not complete; no Network waterfall conclusion is claimed.
-- No merge, Pages deploy, Supabase/Auth, schema/RLS/role/grant, financial-data, DNS/TLS/Cloudflare/proxy changes. Issue #106 remains OPEN / NOT VERIFIED; PR #399 remains Draft.
+### 2027-01-01 — Latest P0 checkpoint
+- PR #399 code head `07fba98`: Quality [53160668697](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668697) and Security [53160668694](https://github.com/davoodmehraban89/Factor-easy/actions/runs/53160668694) passed; callback preservation tests included.
+- Aram Chrome 159 cold profile: login form visible, but document still loading, login disabled, no Service Worker controller/registration. Candidate not injected: GitHub DNS fetch failed; `npm ci` timed out. Local checkout remains `c327257`.
+- Next: restore Aram network access, fetch current PR head, repeat Chrome transport matrix and authorized owner acceptance. No credentials or production settings changed; Issue #106 remains NOT VERIFIED; PR stays Draft.
