@@ -66,7 +66,7 @@
 | # | کار | وضعیت |
 |---|---|---|
 | ۱ | PR #399: claim نسخه‌محور، retry manifest/قطعات، حفظ callback | head `c35003f`؛ Quality/Security exact-head موفق؛ 337-test Real DOM و Login/F02/About PASS؛ Draft؛ منتشر نشده؛ پذیرش مالک باز |
-| ۲ | آزمون head فعلی روی Aram و پذیرش واقعی مالک | NOT VERIFIED؛ GitHub DNS و npm timeout مانع fetch/Playwright شدند؛ latest-head injection و ورود مالک انجام نشده؛ checkout `c327257` |
+| ۲ | تشخیص زندهٔ سایت و پذیرش واقعی مالک | build و ۴۳ آزمون محلی PASS؛ live probe نتیجه نداد و Remote Agent آرام پاسخ‌گو نیست؛ ورود مالک/شرکت تأیید نشده؛ checkout اصلی `c327257` دست‌نخورده، worktree جدا `1b8d606` |
 | ۳ | #393: rollback، SQL/RPC/ACL/caller/tenant/search_path، legacy/replay | HOLD؛ پس از رفع P0 |
 | ۴ | Migration drift و preflight خواندنی Production | بدون apply |
 | ۵ | triage PR/Issue و Phase 2–5 | بعد از پذیرش گیت‌ها |
