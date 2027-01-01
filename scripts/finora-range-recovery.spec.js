@@ -368,7 +368,7 @@ test('generated recovery entry restores callback query and fragment without send
 
 test('generated recovery entry immediately proceeds when the exact worker already controls the page',async()=>{
   const html=fs.readFileSync(path.join(site,'recovery.html'),'utf8');
-  const match=html.match(/<script>([\\s\\S]*?)<\\/script>/i);
+  const match=html.match(/<script>([\s\S]*?)<\/script>/i);
   expect(match).toBeTruthy();
   const calls=[];
   const status={textContent:''};
@@ -378,7 +378,7 @@ test('generated recovery entry immediately proceeds when the exact worker alread
   let nextTimer=0,cleared=false;
   const location={origin:'https://factoreasy.ir',search:'',hash:'',replace(url){calls.push(url);}};
   const bootstrapTag=fs.readFileSync(path.join(site,'index.html'),'utf8')
-    .match(/<script src="js\\/finora-range-bootstrap\\.js\\?v=([^&"]+)&sw=([^"]+)"><\\/script>/);
+    .match(/<script src="js\/finora-range-bootstrap\.js\?v=([^&"]+)&sw=([^"]+)"><\/script>/);
   expect(bootstrapTag).toBeTruthy();
   const workerVersion=bootstrapTag[2];
   const workerUrl=new URL('/finora-range-sw.js?v='+bootstrapTag[1]+'&sw='+workerVersion,location.origin).href;
