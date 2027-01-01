@@ -231,7 +231,7 @@ test('root bootstrap preserves auth callback URLs and exposes a manual recovery 
 
 test('generated recovery entry restores callback query and fragment without sending them in the request URL',async()=>{
   const html=fs.readFileSync(path.join(site,'recovery.html'),'utf8');
-  const match=html.match(/<script>([\\s\\S]*?)<\\/script>/i);
+  const match=html.match(/<script>([\s\S]*?)<\/script>/i);
   expect(match).toBeTruthy();
   const calls=[];
   const status={textContent:''};
